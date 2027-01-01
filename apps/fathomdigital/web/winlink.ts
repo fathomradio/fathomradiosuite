@@ -23,8 +23,8 @@ export function sizeText(bytes: number): string {
 export function stateText(m: WinlinkEntry): string {
   switch (m.state) {
     case "waiting": return `Waits for the next connection${m.packed ? `, ${sizeText(m.packed)} to send` : ""}`
-    case "delivered": return "Delivered to a gateway. Whether it was read is unknown"
-    case "refused": return "The gateway refused it"
+    case "delivered": return m.station ? `Delivered to ${m.station}` : "Delivered to a gateway. Whether it was read is unknown"
+    case "refused": return "The other station refused it"
     case "received": return m.unread ? "New" : "Read"
   }
 }
@@ -54,7 +54,20 @@ export function wayOf(s: Settings): WinlinkWay {
 export function whyNotConnect(s: Settings, view: WinlinkView): string | null {
   if (!s.winlinkCall.trim()) return "Enter your callsign first"
   if (s.winlinkWay === "internet") return view.internet ? null : "Turn on Winlink over the internet first"
-  return s.winlinkTo.trim() ? null : "Enter the gateway first"
+  return s.winlinkTo.trim() ? null : s.winlinkPeer ? "Enter the station first" : "Enter the gateway first"
+}
+
+/** Why no call can be waited for now, or null. */
+export function whyNotWait(s: Settings): string | null {
+  if (!s.winlinkCall.trim()) return "Enter your callsign first"
+  // The modem gives what it receives to every program, and only one may answer.
+  return s.winlinkWay === "modem" && s.files ? "Turn off receiving files under Files first" : null
+}
+
+/** How many waiting messages a station gets that is no gateway: those for itself alone. */
+export function forStation(view: WinlinkView, to: string): number {
+  const base = (call: string) => call.trim().toUpperCase().split("-")[0]
+  return view.messages.filter((m) => m.state === "waiting" && [...m.to, ...m.cc].every((one) => base(one) === base(to))).length
 }
 
 /** What an answer to `m` begins with. */

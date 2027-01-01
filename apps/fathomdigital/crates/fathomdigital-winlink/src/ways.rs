@@ -8,6 +8,7 @@
 //!
 //! A TNC and the modem have to be on this computer.
 
+use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::AtomicBool;
@@ -30,6 +31,8 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(50);
 /// How long a radio may take until the other station answers a call.
 const CALLING: Duration = Duration::from_secs(120);
+/// How long to wait for a station to call, at most.
+const WAITING: Duration = Duration::from_secs(60 * 60);
 const HANG_UP: Duration = Duration::from_secs(20);
 /// Give up when nothing moved for this long.
 pub const PATIENCE_INTERNET: Duration = Duration::from_secs(90);
@@ -126,6 +129,7 @@ const MOST_FRAMES: usize = 8;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Frame {
+    port: u8,
     kind: u8,
     from: String,
     data: Vec<u8>,
@@ -150,6 +154,8 @@ fn frame(port: u8, kind: u8, from: &str, to: &str, data: &[u8]) -> Vec<u8> {
 struct Agw {
     stream: TcpStream,
     got: Vec<u8>,
+    /// Frames that came and were not looked at yet.
+    ready: VecDeque<Frame>,
     port: u8,
     call: String,
     to: String,
@@ -162,16 +168,32 @@ struct Agw {
 impl Agw {
     fn send(&mut self, kind: u8, data: &[u8]) -> Result<(), String> {
         let bytes = frame(self.port, kind, &self.call, &self.to, data);
+        self.write_all(&bytes)
+    }
+
+    /// Hang up on a station that is not to be answered.
+    fn refuse(&mut self, port: u8, other: &str) -> Result<(), String> {
+        let bytes = frame(port, b'd', &self.call, other, &[]);
+        self.write_all(&bytes)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.stream
-            .write_all(&bytes)
+            .write_all(bytes)
             .map_err(|e| format!("the TNC program went away: {e}"))
     }
 
-    /// The frames that came within a moment.
-    fn frames(&mut self) -> Result<Vec<Frame>, String> {
+    /// The next frame, if there is one within a moment.
+    fn next(&mut self) -> Result<Option<Frame>, String> {
+        if self.ready.is_empty() {
+            self.look()?;
+        }
+        Ok(self.ready.pop_front())
+    }
+
+    fn look(&mut self) -> Result<(), String> {
         let came = read_some(&mut self.stream, "the TNC program closed the connection")?;
         self.got.extend(came);
-        let mut frames = Vec::new();
         while let Some(length) = self.got.get(28..32) {
             let length = u32::from_le_bytes(length.try_into().expect("four bytes")) as usize;
             if length > 1 << 20 {
@@ -182,13 +204,14 @@ impl Agw {
             }
             let bytes: Vec<u8> = self.got.drain(..HEAD + length).collect();
             let call = bytes[8..18].split(|b| *b == 0).next().unwrap_or_default();
-            frames.push(Frame {
+            self.ready.push_back(Frame {
+                port: bytes[0],
                 kind: bytes[4],
                 from: String::from_utf8_lossy(call).trim().to_ascii_uppercase(),
                 data: bytes[HEAD..].to_vec(),
             });
         }
-        Ok(frames)
+        Ok(())
     }
 
     fn wait(
@@ -202,13 +225,41 @@ impl Agw {
             if stop.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err("stopped".into());
             }
-            for frame in self.frames()? {
+            if let Some(frame) = self.next()? {
                 if let Some(result) = done(&frame) {
                     return result;
                 }
             }
         }
         Err("no answer".into())
+    }
+}
+
+impl Agw {
+    /// Connect to the TNC program, and tell it our callsign.
+    fn open(tnc: SocketAddr, port: u8, call: &str, stop: &AtomicBool) -> Result<Self, String> {
+        local(tnc)?;
+        for_packet(call)?;
+        let mut agw = Self {
+            stream: dial(&tnc, &format!("TNC at {tnc}"))?,
+            got: Vec::new(),
+            ready: VecDeque::new(),
+            port,
+            call: call.into(),
+            to: String::new(),
+            up: false,
+            queued: 0,
+            asked: Instant::now(),
+        };
+        agw.send(b'X', &[])?;
+        agw.wait(TIMEOUT, stop, |f| {
+            (f.kind == b'X').then(|| match f.data.first() {
+                Some(1) => Ok(()),
+                _ => Err("the TNC program does not take this callsign".into()),
+            })
+        })
+        .map_err(|why| format!("TNC at {tnc}: {why}"))?;
+        Ok(agw)
     }
 }
 
@@ -219,8 +270,10 @@ impl Pipe for Agw {
             self.send(b'Y', &[])?;
         }
         let mut data = Vec::new();
-        for frame in self.frames()? {
+        self.look()?;
+        while let Some(frame) = self.ready.pop_front() {
             match frame.kind {
+                b'C' if frame.from != self.to => self.refuse(frame.port, &frame.from)?,
                 b'D' if frame.from == self.to => data.extend(frame.data),
                 b'Y' => {
                     if let Some(count) = frame.data.first_chunk() {
@@ -272,6 +325,49 @@ impl Drop for Agw {
     }
 }
 
+fn for_packet(call: &str) -> Result<(), String> {
+    if !is_call(call) || call.contains('/') || call.len() > 9 {
+        return Err(format!("{call:?} is no callsign for packet radio"));
+    }
+    Ok(())
+}
+
+/// Wait for a station that calls `call` by packet radio, on the radio `port`
+/// of the TNC program at `tnc`. From here on the TNC answers a call by itself.
+/// Returns who it was.
+///
+/// # Errors
+///
+/// The TNC does not do it, nobody called, or `stop` was set.
+pub fn packet_call<'a>(
+    tnc: SocketAddr,
+    port: u8,
+    call: &str,
+    stop: &'a AtomicBool,
+) -> Result<(Wire<'a>, String), String> {
+    let mut agw = Agw::open(tnc, port, call, stop)?;
+    let until = Instant::now() + WAITING;
+    while Instant::now() < until {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("stopped".into());
+        }
+        let Some(frame) = agw.next()? else { continue };
+        if frame.kind != b'C' {
+            continue;
+        }
+        if frame.port != port {
+            // The operator did not allow that radio.
+            agw.refuse(frame.port, &frame.from)?;
+            continue;
+        }
+        let other = frame.from;
+        agw.to.clone_from(&other);
+        agw.up = true;
+        return Ok((Wire::new(Box::new(agw), stop, PATIENCE_RADIO), other));
+    }
+    Err("nobody called".into())
+}
+
 /// Call `to` by packet radio through the TNC program at `tnc`. `port` counts
 /// its radios from 0, and `via` names digipeaters. This keys the radio.
 ///
@@ -286,33 +382,14 @@ pub fn packet<'a>(
     via: &[String],
     stop: &'a AtomicBool,
 ) -> Result<Wire<'a>, String> {
-    local(tnc)?;
-    for one in [call, to].into_iter().chain(via.iter().map(String::as_str)) {
-        if !is_call(one) || one.contains('/') || one.len() > 9 {
-            return Err(format!("{one:?} is no callsign for packet radio"));
-        }
+    for one in [to].into_iter().chain(via.iter().map(String::as_str)) {
+        for_packet(one)?;
     }
     if via.len() > 7 {
         return Err("at most seven digipeaters are possible".into());
     }
-    let mut agw = Agw {
-        stream: dial(&tnc, &format!("TNC at {tnc}"))?,
-        got: Vec::new(),
-        port,
-        call: call.into(),
-        to: to.into(),
-        up: false,
-        queued: 0,
-        asked: Instant::now(),
-    };
-    agw.send(b'X', &[])?;
-    agw.wait(TIMEOUT, stop, |f| {
-        (f.kind == b'X').then(|| match f.data.first() {
-            Some(1) => Ok(()),
-            _ => Err("the TNC program does not take this callsign".into()),
-        })
-    })
-    .map_err(|why| format!("TNC at {tnc}: {why}"))?;
+    let mut agw = Agw::open(tnc, port, call, stop)?;
+    agw.to = to.into();
     if via.is_empty() {
         agw.send(b'C', &[])?;
     } else {
@@ -423,6 +500,55 @@ impl Drop for Modem {
     }
 }
 
+/// A connection to the modem at `addr`, which has to run as `call`.
+fn modem_as(addr: SocketAddr, call: &str) -> Result<Link, String> {
+    let mut link = Link::open(addr)?;
+    let hello = link.ask(json!({"op": "hello"}))?;
+    let plain = |call: &str| call.split('-').next().unwrap_or_default().to_string();
+    let theirs = hello["call"].as_str().unwrap_or_default();
+    if plain(theirs) != plain(call) {
+        return Err(format!("the modem runs as {theirs}, not as {call}"));
+    }
+    Ok(link)
+}
+
+/// Wait for a station that calls the modem at `addr`. The modem answers calls
+/// by itself, and this talks to the station then. Returns who it was.
+///
+/// # Errors
+///
+/// The modem is not there or runs under another callsign, nobody called, or
+/// `stop` was set.
+pub fn modem_call<'a>(
+    addr: SocketAddr,
+    call: &str,
+    stop: &'a AtomicBool,
+) -> Result<(Wire<'a>, String), String> {
+    let mut link = modem_as(addr, call)?;
+    let until = Instant::now() + WAITING;
+    while Instant::now() < until {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("stopped".into());
+        }
+        let Some(event) = link.next(POLL)? else {
+            continue;
+        };
+        // A session that another program here started is not ours.
+        if event["event"] == json!("connected") && event["caller"] == json!(false) {
+            let other = event["remote"].as_str().unwrap_or_default();
+            let other = other.to_ascii_uppercase();
+            let modem = Modem {
+                link,
+                up: true,
+                given: 0,
+                unconfirmed: 0,
+            };
+            return Ok((Wire::new(Box::new(modem), stop, PATIENCE_RADIO), other));
+        }
+    }
+    Err("nobody called".into())
+}
+
 /// Call `to` through the modem at `addr`. This keys the radio.
 ///
 /// # Errors
@@ -435,13 +561,7 @@ pub fn modem<'a>(
     to: &str,
     stop: &'a AtomicBool,
 ) -> Result<Wire<'a>, String> {
-    let mut link = Link::open(addr)?;
-    let hello = link.ask(json!({"op": "hello"}))?;
-    let plain = |call: &str| call.split('-').next().unwrap_or_default().to_string();
-    let theirs = hello["call"].as_str().unwrap_or_default();
-    if plain(theirs) != plain(call) {
-        return Err(format!("the modem runs as {theirs}, not as {call}"));
-    }
+    let mut link = modem_as(addr, call)?;
     link.ask(json!({"op": "connect", "to": to}))?;
     let mut modem = Modem {
         link,

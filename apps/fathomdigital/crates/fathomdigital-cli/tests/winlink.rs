@@ -46,6 +46,9 @@ fn messages_wait_and_nothing_connects_until_it_is_allowed() {
     assert!(why.contains("turned off"), "{why}");
     let far = ["connect", "packet", "K1ABC", "--call", "N0CALL", "--tnc"];
     assert!(run(&[&far[..], &["192.0.2.1:8000"]].concat()).is_err());
+    assert!(run(&["wait", "internet", "--call", "N0CALL"]).is_err());
+    let wait = ["wait", "packet", "--call", "N0CALL", "--tnc"];
+    assert!(run(&[&wait[..], &["192.0.2.1:8000"]].concat()).is_err());
     run(&["remove", "1"]).unwrap();
     assert!(run(&["show", "1"]).is_err());
     std::fs::remove_dir_all(&dir).unwrap();

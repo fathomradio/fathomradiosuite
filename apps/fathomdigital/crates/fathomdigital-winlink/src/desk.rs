@@ -64,32 +64,49 @@ fn others(own: &str, also: &[Account]) -> Result<Vec<Account>, String> {
     Ok(others)
 }
 
-/// Do one session, and say how it went. `also` are other calls and tactical
-/// addresses whose messages are fetched with it. Only this connects or keys anything.
+/// A session that the operator asks for. It holds passwords, so it has no
+/// `Debug`.
+#[derive(Clone, PartialEq, Deserialize)]
+pub struct Plan {
+    #[serde(flatten)]
+    pub way: Way,
+    /// Who logs in.
+    #[serde(flatten)]
+    pub own: Account,
+    /// Other calls and tactical addresses whose messages are fetched with it.
+    #[serde(default)]
+    pub also: Vec<Account>,
+    /// The other station is no gateway, so it gets only what is for itself.
+    #[serde(default)]
+    pub peer: bool,
+}
+
+/// Do one session, and say how it went. Only this and [`wait`] connect or key
+/// anything.
 ///
 /// # Errors
 ///
 /// The internet is turned off, nobody answers, or the session broke off.
 pub fn connect(
     book: &Book,
-    way: &Way,
-    own: &Account,
-    also: &[Account],
+    plan: &Plan,
     stop: &AtomicBool,
     mut show: impl FnMut(&str, usize, usize),
 ) -> (Summary, Result<(), String>) {
+    let peer = plan.peer;
     let mut opened = || {
-        let call = own_call(&own.call)?;
-        let also = others(&call, also)?;
+        let call = own_call(&plan.own.call)?;
+        let also = others(&call, &plan.also)?;
         let claim = book.claim()?;
         let gateway = |to: &str| {
             let to = to.trim().to_ascii_uppercase();
             if to.is_empty() {
-                return Err("which station is the gateway?".to_string());
+                return Err("which station is to be called?".to_string());
             }
             Ok(to)
         };
-        let (wire, to) = match way {
+        let (wire, to) = match &plan.way {
+            Way::Internet { .. } if peer => return Err(BY_RADIO.into()),
             Way::Internet { server } => {
                 if !book.list()?.internet {
                     return Err("the internet is turned off for Winlink".into());
@@ -112,18 +129,77 @@ pub fn connect(
                 (ways::modem(*addr, &call, &to, stop)?, to)
             }
         };
-        let password = own.password.clone();
+        let password = plan.own.password.clone();
         let own = Account { call, password };
-        Ok((wire, Caller { own, also, to }, claim))
+        Ok((
+            wire,
+            Caller {
+                own,
+                also,
+                to,
+                peer,
+            },
+            claim,
+        ))
     };
     match opened() {
-        Ok((wire, caller, _claim)) => session::run(wire, &caller, &mut Desk { book, show }),
+        Ok((wire, caller, _claim)) => {
+            let station = peer.then(|| caller.to.clone());
+            let mut desk = Desk {
+                book,
+                station,
+                show,
+            };
+            session::run(wire, &caller, &mut desk)
+        }
         Err(why) => (Summary::default(), Err(why)),
     }
 }
 
-/// What the window can ask. Only `connect` leads to a connection or a
-/// transmission, once for each time. It holds a password, so it has no `Debug`.
+const BY_RADIO: &str = "stations reach each other by radio, not over the internet";
+
+/// Wait until a station calls `call`, do one session with it, and say how it
+/// went. The gateway in `way` does not matter. Nobody is answered without this,
+/// and only one station with it. It gets the messages for itself, and proves
+/// its callsign in no way.
+///
+/// # Errors
+///
+/// Nobody called, or the session broke off.
+pub fn wait(
+    book: &Book,
+    way: &Way,
+    call: &str,
+    stop: &AtomicBool,
+    mut show: impl FnMut(&str, usize, usize),
+) -> (Summary, Result<(), String>) {
+    let mut opened = || {
+        let call = own_call(call)?;
+        let claim = book.claim()?;
+        show(&format!("waiting for a call to {call}"), 0, 0);
+        let (wire, other) = match way {
+            Way::Internet { .. } => return Err(BY_RADIO.into()),
+            Way::Packet { tnc, port, .. } => ways::packet_call(*tnc, *port, &call, stop)?,
+            Way::Modem { addr, .. } => ways::modem_call(*addr, &call, stop)?,
+        };
+        Ok((wire, call, other, claim))
+    };
+    match opened() {
+        Ok((wire, call, other, _claim)) => {
+            let station = Some(other.clone());
+            let mut desk = Desk {
+                book,
+                station,
+                show,
+            };
+            session::answer(wire, &call, &other, &mut desk)
+        }
+        Err(why) => (Summary::default(), Err(why)),
+    }
+}
+
+/// What the window can ask. Only `connect` and `wait` lead to a connection or
+/// a transmission, for one session each time. It holds a password, so it has no `Debug`.
 #[derive(Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Ask {
@@ -153,14 +229,13 @@ pub enum Ask {
         index: usize,
         path: PathBuf,
     },
-    Connect {
+    /// The passwords are kept only until the session ends.
+    Connect(Plan),
+    /// Answer the next station that calls.
+    Wait {
         #[serde(flatten)]
         way: Way,
-        /// Its password is kept only until the session ends.
-        #[serde(flatten)]
-        own: Account,
-        #[serde(default)]
-        also: Vec<Account>,
+        call: String,
     },
     Stop,
 }
@@ -194,10 +269,13 @@ pub fn said(summary: Summary) -> String {
     } = summary;
     let left = match left {
         0 => String::new(),
-        left => format!(", {left} left at the gateway"),
+        left => format!(", {left} left at the other station"),
     };
     format!("{sent} sent, {received} received{left}")
 }
+
+/// Hears what goes on, and how many bytes of how many.
+type Progress<'a> = dyn FnMut(&str, usize, usize) + 'a;
 
 type Show = Box<dyn FnMut(View) + Send>;
 
@@ -292,7 +370,12 @@ impl Worker {
                 index,
                 path,
             } => book.save(number, index, &path),
-            Ask::Connect { way, own, also } => self.connect(way, own, also),
+            Ask::Connect(plan) => {
+                self.begin(move |book, stop, show| connect(book, &plan, stop, show))
+            }
+            Ask::Wait { way, call } => {
+                self.begin(move |book, stop, show| wait(book, &way, &call, stop, show))
+            }
             Ask::Stop => {
                 self.shared.stop.store(true, Ordering::SeqCst);
                 Ok(())
@@ -302,7 +385,13 @@ impl Worker {
         done
     }
 
-    fn connect(&self, way: Way, own: Account, also: Vec<Account>) -> Result<(), String> {
+    /// Do `job` on a thread of its own.
+    fn begin(
+        &self,
+        job: impl FnOnce(&Book, &AtomicBool, &mut Progress<'_>) -> (Summary, Result<(), String>)
+            + Send
+            + 'static,
+    ) -> Result<(), String> {
         let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         if session.as_ref().is_some_and(|s| !s.is_finished()) {
             return Err("a Winlink session is under way already".into());
@@ -315,7 +404,7 @@ impl Worker {
         let shared = Arc::clone(&self.shared);
         *session = Some(thread::spawn(move || {
             let mut shown: Option<(String, Instant)> = None;
-            let show = |what: &str, done: usize, total: usize| {
+            let mut show = |what: &str, done: usize, total: usize| {
                 let recent = |(last, at): &(String, Instant)| last == what && at.elapsed() < SHOW;
                 if shown.as_ref().is_some_and(recent) {
                     return;
@@ -325,7 +414,7 @@ impl Worker {
                 set(&shared, (Some(Doing { what, done, total }), None, None));
                 shared.show();
             };
-            let (summary, result) = connect(&shared.book, &way, &own, &also, &shared.stop, show);
+            let (summary, result) = job(&shared.book, &shared.stop, &mut show);
             set(&shared, (None, Some(said(summary)), result.err()));
             shared.show();
         }));

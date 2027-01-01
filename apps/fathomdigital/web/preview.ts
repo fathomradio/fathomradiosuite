@@ -385,7 +385,7 @@ export function preview(): Backend {
       if (ask.op === "position") write(["QTH"], "POSITION REPORT")
       if (ask.op === "seen") winlink.messages = winlink.messages.map((m) => (m.number === ask.number ? { ...m, unread: false } : m))
       if (ask.op === "remove") winlink.messages = winlink.messages.filter((m) => m.number !== ask.number)
-      if (ask.op === "connect") throw "The preview connects to nothing"
+      if (ask.op === "connect" || ask.op === "wait") throw "The preview connects to nothing"
       showWinlink(structuredClone(winlink))
     },
     winlinkRead: async () => "Check your batteries before Saturday.\n",

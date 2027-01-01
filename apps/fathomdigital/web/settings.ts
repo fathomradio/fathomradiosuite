@@ -134,6 +134,8 @@ export type Settings = {
   winlinkAlso: string
   winlinkWay: "internet" | "packet" | "modem"
   winlinkTo: string
+  /** The station is no gateway. */
+  winlinkPeer: boolean
   winlinkTnc: string
   winlinkPort: number
   winlinkVia: string
@@ -156,7 +158,7 @@ export const DEFAULTS: Settings = {
   pictureFolder: null,
   recordMin: 60, recordSmall: false, announce: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
-  winlinkCall: "", winlinkAlso: "", winlinkWay: "internet", winlinkTo: "", winlinkTnc: "127.0.0.1:8000", winlinkPort: 0, winlinkVia: "",
+  winlinkCall: "", winlinkAlso: "", winlinkWay: "internet", winlinkTo: "", winlinkPeer: false, winlinkTnc: "127.0.0.1:8000", winlinkPort: 0, winlinkVia: "",
   mapMinutes: 60, mapProjection: "mercator", units: "metric", followPicks: false,
 }
 
@@ -360,6 +362,7 @@ export function parseSettings(raw: string | null): Settings {
     winlinkAlso: text("winlinkAlso", ""),
     winlinkWay: v.winlinkWay === "packet" || v.winlinkWay === "modem" ? v.winlinkWay : "internet",
     winlinkTo: text("winlinkTo", ""),
+    winlinkPeer: v.winlinkPeer === true,
     winlinkTnc: addr("winlinkTnc"),
     winlinkPort: Number.isInteger(v.winlinkPort) && (v.winlinkPort as number) >= 0 && (v.winlinkPort as number) < 16 ? (v.winlinkPort as number) : 0,
     winlinkVia: text("winlinkVia", ""),

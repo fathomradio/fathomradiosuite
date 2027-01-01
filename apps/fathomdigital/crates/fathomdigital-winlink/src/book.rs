@@ -26,6 +26,9 @@ pub enum State {
     /// A gateway has it. Whether it was read is not known.
     Delivered {
         at_ms: i64,
+        /// Given to this station itself, and to no gateway.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        station: Option<String>,
     },
     /// A gateway did not want it.
     Refused {
@@ -340,16 +343,28 @@ impl Book {
     }
 }
 
+/// Whether every address of `m` is the station `call`, whatever its SSID.
+fn is_only_for(m: &Entry, call: &str) -> bool {
+    let plain = |call: &str| call.split('-').next().unwrap_or(call).to_ascii_uppercase();
+    let mut all = m.to.iter().chain(&m.cc).peekable();
+    all.peek().is_some() && all.all(|to| plain(to) == plain(call))
+}
+
 /// The messages during a session, and where its news go.
 pub struct Desk<'a, S> {
     pub book: &'a Book,
+    /// The other side, when it is no gateway.
+    pub station: Option<String>,
     pub show: S,
 }
 
 impl<S: FnMut(&str, usize, usize)> Post for Desk<'_, S> {
-    fn outgoing(&mut self) -> Result<Vec<Outgoing>, String> {
+    fn outgoing(&mut self, only: Option<&str>) -> Result<Vec<Outgoing>, String> {
         let list = self.book.list()?;
+        // One with other addresses would not reach those from there.
+        let fits = |m: &&Entry| only.is_none_or(|only| is_only_for(m, only));
         let waiting = list.messages.iter().filter(|m| m.state == State::Waiting);
+        let waiting = waiting.filter(fits);
         waiting
             .map(|entry| Outgoing::new(&self.book.read(entry.number)?))
             .collect()
@@ -358,7 +373,10 @@ impl<S: FnMut(&str, usize, usize)> Post for Desk<'_, S> {
     fn fate(&mut self, id: &str, fate: Fate) -> Result<(), String> {
         let at_ms = now_ms();
         let state = match fate {
-            Fate::Taken => State::Delivered { at_ms },
+            Fate::Taken => State::Delivered {
+                at_ms,
+                station: self.station.clone(),
+            },
             Fate::Refused => State::Refused { at_ms },
             Fate::Later => return Ok(()),
         };

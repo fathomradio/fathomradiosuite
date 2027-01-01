@@ -711,6 +711,12 @@ You need a callsign and a Winlink account. **Connect** makes one connection, sen
 - **Packet TNC.** The TNC program makes the AX.25 connection and keys the radio. It needs the AGWPE interface, usually at `127.0.0.1:8000`, and has to run on this computer. Digipeaters are used only when you name them.
 - **FathomModem.** The modem makes the session and keys the radio. The gateway has to use FathomModem as well.
 
+Two stations can also exchange messages without Winlink, by radio. One presses **Wait for a call**, or runs `winlink wait`, and the other connects with **This station is not a gateway** ticked, or with `--peer`. Each gives the other only the messages that are addressed to that station alone. All others stay in the outbox. Nothing proves that a station has the callsign it gives.
+
+- Nobody is answered unless you press **Wait for a call**. It answers one station, for up to an hour, and then ends. Closing the window ends it too.
+- A packet TNC answers a call to your callsign by itself from that moment on. One on another channel of the TNC is cut off.
+- FathomModem answers calls by itself whenever it runs. Turn off receiving files under **Files**, or end `files listen`, before you wait for a Winlink call, because both would answer.
+
 By radio, one press keys the radio many times until the session ends. **Stop** ends it. If you end the command line itself during a session through FathomModem, end the session in the modem too.
 
 - The password proves who you are and is never sent itself. The window forgets it when it closes. The command line reads it from the first line of the file you name, so that it is not in the list of running programs.

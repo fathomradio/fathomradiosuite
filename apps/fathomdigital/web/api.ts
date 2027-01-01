@@ -218,6 +218,8 @@ export type WinlinkEntry = {
   files: { name: string; size: number }[]
   at_ms?: number
   unread?: boolean
+  /** It went to this station itself and to no gateway. */
+  station?: string
   state: "waiting" | "delivered" | "refused" | "received"
 }
 
@@ -245,7 +247,9 @@ export type WinlinkAsk =
   | { op: "seen" | "again" | "remove"; number: number }
   | { op: "save"; number: number; index: number; path: string }
   /** Connects, or keys a radio. Only a press of the operator does this. The password is not saved. */
-  | ({ op: "connect"; also: WinlinkAccount[] } & WinlinkAccount & WinlinkWay)
+  | ({ op: "connect"; also: WinlinkAccount[]; peer: boolean } & WinlinkAccount & WinlinkWay)
+  /** Answers the next station that calls, and only one. */
+  | ({ op: "wait"; call: string } & WinlinkWay)
 
 export type Ask =
   | { op: "modem"; addr: string | null }

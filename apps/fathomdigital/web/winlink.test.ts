@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import type { WinlinkEntry, WinlinkView } from "./api.ts"
 import { parseSettings } from "./settings.ts"
-import { alsoOf, answerTo, degrees, listOf, stateText, unreadOf, wayOf, whyNotConnect } from "./winlink.ts"
+import { alsoOf, answerTo, degrees, forStation, listOf, stateText, unreadOf, wayOf, whyNotConnect, whyNotWait } from "./winlink.ts"
 
 const message = (over: Partial<WinlinkEntry>): WinlinkEntry => ({ number: 1, date_ms: 0, from: "SMTP:someone@example.org", to: ["N0CALL"], cc: [], subject: "Hello", packed: null, files: [], state: "received", unread: true, ...over })
 const view = (over: Partial<WinlinkView>): WinlinkView => ({ internet: false, messages: [], doing: null, ended: null, problem: null, ...over })
@@ -28,6 +28,21 @@ test("other calls are fetched for once, and without one's own", () => {
   const settings = parseSettings(JSON.stringify({ winlinkCall: "n0call", winlinkAlso: "ocann, K1ABC ocann;N0CALL" }))
   assert.deepEqual(alsoOf(settings), ["OCANN", "K1ABC"])
   assert.deepEqual(alsoOf(parseSettings(null)), [])
+})
+
+test("a call is waited for only where no other part would answer", () => {
+  const settings = { ...parseSettings(null), winlinkCall: "N0CALL", winlinkWay: "modem" as const }
+  assert.equal(whyNotWait(settings), null)
+  assert.match(whyNotWait({ ...settings, files: true })!, /Files/)
+  assert.equal(whyNotWait({ ...settings, files: true, winlinkWay: "packet" }), null)
+  assert.match(whyNotWait({ ...settings, winlinkCall: " " })!, /callsign/)
+})
+
+test("a station that is no gateway gets what is for itself alone", () => {
+  const waiting = { state: "waiting" as const, unread: undefined }
+  const messages = [message({ ...waiting, to: ["K1ABC-7"] }), message({ ...waiting, to: ["K1ABC", "K1ABD"] }), message({ ...waiting, to: ["K1ABC"], cc: ["SMTP:a@example.org"] }), message({ to: ["K1ABC"] })]
+  assert.equal(forStation(view({ messages }), "k1abc"), 1)
+  assert.equal(stateText(message({ state: "delivered", station: "K1ABC" })), "Delivered to K1ABC")
 })
 
 test("a message at the gateway does not count as read", () => {

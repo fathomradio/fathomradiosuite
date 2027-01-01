@@ -1,5 +1,6 @@
 //! One session with a gateway: log in, hand over what waits, take what is
-//! there, and hang up.
+//! there, and hang up. Or one with another station, called or calling, which
+//! gets only the messages for itself.
 //!
 //! The commands and blocks are those of the FBB forwarding protocol, version 1
 //! ("Protocole utilise pour le forward automatique", F6FBB), with the changes
@@ -22,6 +23,8 @@ use crate::{login, words};
 const SOH: u8 = 1;
 const STX: u8 = 2;
 const EOT: u8 = 4;
+/// Lines before the first command, at most.
+const MOST_LINES: usize = 50;
 /// Messages offered in one turn.
 const MOST_OFFERS: usize = 5;
 /// The data of a block, as the network's own description has it.
@@ -84,8 +87,8 @@ pub enum Fate {
 
 /// Where the messages come from and go to.
 pub trait Post {
-    /// All that waits to go out.
-    fn outgoing(&mut self) -> Result<Vec<Outgoing>, String>;
+    /// What waits to go out: all of it, or only what is for one station.
+    fn outgoing(&mut self, only: Option<&str>) -> Result<Vec<Outgoing>, String>;
     fn fate(&mut self, id: &str, fate: Fate) -> Result<(), String>;
     /// Whether the message `id` came before.
     fn has(&mut self, id: &str) -> Result<bool, String>;
@@ -119,6 +122,20 @@ pub struct Caller {
     /// Others whose messages are fetched too.
     pub also: Vec<Account>,
     pub to: String,
+    /// `to` is no gateway and passes nothing on.
+    pub peer: bool,
+}
+
+/// What this program is and can do.
+fn features() -> String {
+    format!("[FathomDigital-{}-B2FHM$]", fathomdigital_core::version())
+}
+
+/// Whether `line` lists features, and then whether B2 is among them.
+fn knows_b2(line: &str) -> Option<bool> {
+    let inside = line.strip_prefix('[')?.strip_suffix(']')?;
+    let features = inside.rsplit('-').next().unwrap_or_default();
+    Some(features.to_ascii_uppercase().contains("B2"))
 }
 
 impl Caller {
@@ -133,8 +150,7 @@ impl Caller {
                 None => lines += &format!(" {}", one.call),
             }
         }
-        let version = fathomdigital_core::version();
-        lines += &format!("\r[FathomDigital-{version}-B2FHM$]\r");
+        lines += &format!("\r{}\r", features());
         if let Some(challenge) = challenge {
             let answer = self.own.answer(challenge);
             let answer = answer.ok_or("the gateway asks for the password of your account")?;
@@ -160,7 +176,7 @@ struct Offer {
 }
 
 fn offer(line: &str) -> Result<Offer, String> {
-    let odd = || format!("the gateway offered a message in an unknown way: {line}");
+    let odd = || format!("the other station offered a message in an unknown way: {line}");
     let words: Vec<&str> = line.split_whitespace().collect();
     // FC, kind, ID, length, packed length.
     if !line.starts_with("FC") {
@@ -223,16 +239,21 @@ struct Session<'a, 'b, P> {
     waiting: Vec<Outgoing>,
     /// Sent, and not confirmed yet.
     unsure: Vec<String>,
+    /// A command that came before its turn. It is still the wire's last line.
+    early: Option<String>,
 }
 
 impl<P: Post> Session<'_, '_, P> {
     /// The next line that is no remark.
     fn command(&mut self) -> Result<String, String> {
+        if let Some(line) = self.early.take() {
+            return Ok(line);
+        }
         loop {
             let line = self.wire.line()?;
             if line.starts_with("***") {
                 self.wire.over = true;
-                return Err(format!("the gateway ended the session: {line}"));
+                return Err(format!("the other station ended the session: {line}"));
             }
             if !line.starts_with(';') {
                 return Ok(line);
@@ -243,24 +264,66 @@ impl<P: Post> Session<'_, '_, P> {
     /// Everything up to the gateway's prompt, and the lines that answer it.
     fn begin(&mut self, caller: &Caller) -> Result<(), String> {
         self.post.show("logging in", 0, 0);
-        let (mut knows_b2, mut challenge) = (None, None);
+        let (mut knows, mut challenge) = (None, None);
         loop {
             let line = self.wire.line()?;
-            if let Some(inside) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                let features = inside.rsplit('-').next().unwrap_or_default();
-                knows_b2 = Some(features.to_ascii_uppercase().contains("B2"));
+            if let Some(b2) = knows_b2(&line) {
+                knows = Some(b2);
             } else if let Some(code) = line.strip_prefix(";PQ:") {
                 challenge = Some(code.trim().to_string());
-            } else if line.ends_with('>') && knows_b2.is_some() {
+            } else if line.ends_with('>') && knows.is_some() {
                 // The prompt of a node on the way has no list of features
                 // before it.
                 break;
             }
         }
-        if knows_b2 != Some(true) {
+        if knows != Some(true) {
             return Err("the other station does not know Winlink messages".into());
         }
         self.wire.say(&caller.hello(challenge.as_deref())?)
+    }
+
+    /// Greet `other`, which called, and hear what it is, up to its first
+    /// command.
+    fn greet(&mut self, call: &str, other: &str) -> Result<(), String> {
+        self.post.show(&format!("{other} called"), 0, 0);
+        self.wire
+            .say(&format!("{}\r; {other} DE {call}>", features()))?;
+        let mut knows = None;
+        for _ in 0..MOST_LINES {
+            let line = self.command()?;
+            match knows_b2(&line) {
+                Some(b2) => knows = Some(b2),
+                None if knows.is_some() && line.starts_with('F') => {
+                    if knows != Some(true) {
+                        break;
+                    }
+                    self.early = Some(line);
+                    return Ok(());
+                }
+                None => {}
+            }
+        }
+        Err("the other station does not know Winlink messages".into())
+    }
+
+    /// The turns, until both sides are done. The station that called is first.
+    fn turns(&mut self, mut ours: bool) -> Result<(), String> {
+        let (mut none, mut turns) = (false, 0);
+        loop {
+            if ours {
+                if self.give(none)? {
+                    return Ok(());
+                }
+            } else {
+                let finished = turns > 0 && self.waiting.is_empty();
+                if self.take(&mut none, finished)? {
+                    return Ok(());
+                }
+                turns += 1;
+            }
+            ours = !ours;
+        }
     }
 
     /// Our turn. True when both sides are done.
@@ -310,7 +373,7 @@ impl<P: Post> Session<'_, '_, P> {
         } else {
             // The first bytes always go, then the rest from the place asked for.
             let rest = message.packed.get(TOP + place..);
-            let rest = rest.ok_or("the gateway asked for a part that does not exist")?;
+            let rest = rest.ok_or("the other station asked for a part that does not exist")?;
             (&message.packed[..TOP], rest)
         };
         let total = top.len() + rest.len();
@@ -332,7 +395,7 @@ impl<P: Post> Session<'_, '_, P> {
     /// `finished` is that we have nothing more either, after a turn of theirs.
     fn take(&mut self, none: &mut bool, finished: bool) -> Result<bool, String> {
         let (mut offers, mut sum) = (Vec::<Offer>::new(), Vec::new());
-        self.post.show("waiting for the gateway", 0, 0);
+        self.post.show("waiting for the other station", 0, 0);
         loop {
             let line = match self.command() {
                 // Its last word can get lost when it hangs up right after it.
@@ -341,7 +404,7 @@ impl<P: Post> Session<'_, '_, P> {
             };
             let known = ["FA", "FB", "FC", "FF", "FQ", "F>"];
             if !line.get(..2).is_some_and(|c| known.contains(&c)) {
-                return Err(format!("the gateway said something unknown: {line}"));
+                return Err(format!("the other station said something unknown: {line}"));
             }
             // Any command says that what we sent arrived.
             for id in std::mem::take(&mut self.unsure) {
@@ -367,7 +430,7 @@ impl<P: Post> Session<'_, '_, P> {
                     sum.push(b'\r');
                     offers.push(offer(&line)?);
                     if offers.len() > 100 {
-                        return Err("the gateway offers messages without an end".into());
+                        return Err("the other station offers messages without an end".into());
                     }
                 }
             }
@@ -412,7 +475,7 @@ impl<P: Post> Session<'_, '_, P> {
             b'*' => {
                 let why = self.wire.line()?;
                 self.wire.over = true;
-                return Err(format!("the gateway ended the session: {why}"));
+                return Err(format!("the other station ended the session: {why}"));
             }
             _ => return Err(damaged()),
         }
@@ -461,11 +524,42 @@ impl<P: Post> Session<'_, '_, P> {
 /// It broke off. What was confirmed until then stays so, and the rest waits
 /// for another time.
 pub fn run<P: Post>(
-    mut wire: Wire<'_>,
+    wire: Wire<'_>,
     caller: &Caller,
     post: &mut P,
 ) -> (Summary, Result<(), String>) {
-    let waiting = match post.outgoing() {
+    let only = caller.peer.then_some(caller.to.as_str());
+    exchange(wire, post, only, |session| {
+        session.begin(caller)?;
+        session.turns(true)
+    })
+}
+
+/// Do one whole session with `other`, which called, and hang up. It gets only
+/// the messages for itself.
+///
+/// # Errors
+///
+/// As for [`run`].
+pub fn answer<P: Post>(
+    wire: Wire<'_>,
+    call: &str,
+    other: &str,
+    post: &mut P,
+) -> (Summary, Result<(), String>) {
+    exchange(wire, post, Some(other), |session| {
+        session.greet(call, other)?;
+        session.turns(false)
+    })
+}
+
+fn exchange<'b, P: Post>(
+    mut wire: Wire<'b>,
+    post: &mut P,
+    only: Option<&str>,
+    talk: impl FnOnce(&mut Session<'_, 'b, P>) -> Result<(), String>,
+) -> (Summary, Result<(), String>) {
+    let waiting = match post.outgoing(only) {
         Ok(waiting) => waiting,
         Err(why) => return (Summary::default(), Err(why)),
     };
@@ -475,18 +569,9 @@ pub fn run<P: Post>(
         summary: Summary::default(),
         waiting,
         unsure: Vec::new(),
+        early: None,
     };
-    let done = session.begin(caller).and_then(|()| {
-        let (mut none, mut turns) = (false, 0);
-        loop {
-            let finished = turns > 0 && session.waiting.is_empty();
-            if session.give(none)? || session.take(&mut none, finished)? {
-                break;
-            }
-            turns += 1;
-        }
-        Ok(())
-    });
+    let done = talk(&mut session);
     let summary = session.summary;
     if done.is_err() {
         // The reason stays here: it can name a file of this computer.

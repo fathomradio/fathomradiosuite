@@ -867,15 +867,18 @@ fn transfers(
     }
 }
 
-/// Winlink messages. `connect` is the only thing here that connects or keys,
-/// from a press of the operator and once for each.
+/// Winlink messages. Only `connect` and `wait` connect or key here, from a
+/// press of the operator and for one session each.
 #[tauri::command(async)]
 fn winlink(
     state: State<'_, Winlink>,
     hidden: State<'_, Hidden>,
     ask: winlink_desk::Ask,
 ) -> Result<(), String> {
-    if matches!(ask, winlink_desk::Ask::Connect { .. }) {
+    if matches!(
+        ask,
+        winlink_desk::Ask::Connect(_) | winlink_desk::Ask::Wait { .. }
+    ) {
         hidden.may_send()?;
     }
     match &*state.0.lock().unwrap_or_else(PoisonError::into_inner) {

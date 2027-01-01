@@ -1,7 +1,8 @@
 //! `fathomdigital winlink`: Winlink messages in a local inbox and outbox.
 //!
 //! Writing, listing and showing connect to nothing. `connect` makes one
-//! session with a gateway, over the internet or by radio. The internet is
+//! session with a gateway, over the internet or by radio, and `wait` answers
+//! one station that calls. The internet is
 //! refused until the operator turned it on.
 
 use std::io::Write;
@@ -11,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use fathomdigital_rig::{ModemEndpoint, TncEndpoint, TncKind};
 use fathomdigital_winlink::book::{Book, Draft, Entry, State};
-use fathomdigital_winlink::desk::{connect, said, Way};
+use fathomdigital_winlink::desk::{connect, said, wait, Plan, Way};
 use fathomdigital_winlink::message::date;
 use fathomdigital_winlink::session::Account;
 
@@ -20,6 +21,9 @@ use crate::keyboard::io_err;
 
 /// Where TNC programs have their AGWPE interface.
 const AGWPE: &str = "127.0.0.1:8000";
+
+/// In place of a gateway, when a station is waited for.
+const WAITS: &str = "";
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -35,6 +39,7 @@ struct Options {
     port: u8,
     via: Vec<String>,
     also: Vec<String>,
+    peer: bool,
     password: Option<PathBuf>,
     dir: Option<PathBuf>,
 }
@@ -45,6 +50,10 @@ fn parse(args: &[String]) -> Result<Options, String> {
     while let Some(arg) = args.next() {
         if !arg.starts_with("--") {
             options.words.push(arg.clone());
+            continue;
+        }
+        if arg == "--peer" {
+            options.peer = true;
             continue;
         }
         let value = args.next().ok_or(USAGE)?;
@@ -122,6 +131,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             book.allow_internet(*word == "on")?;
             format!("Winlink over the internet is {word}")
         }
+        ["wait", way @ ("packet" | "modem")] => return call(&book, &[way, WAITS], &options, out),
+        ["connect", _, WAITS] => return Err(USAGE.into()),
         ["connect", way @ ..] => return call(&book, way, &options, out),
         _ => return Err(USAGE.into()),
     };
@@ -176,21 +187,37 @@ fn call(book: &Book, way: &[&str], options: &Options, out: &mut dyn Write) -> Re
             String::from_utf8(text).map_err(|_| format!("{}: not text", path.display()))?
         }
     };
+    let waits = matches!(&way, Way::Packet { to, .. } | Way::Modem { to, .. } if to == WAITS);
     let (own, also) = accounts(options, &secrets);
     let mut said_last = String::new();
-    let (summary, result) = connect(book, &way, &own, &also, &STOP, |what, _, _| {
+    let show = |what: &str, _: usize, _: usize| {
         if what != said_last && writeln!(out, "{what}").is_err() {
             // Nobody reads this any more.
             STOP.store(true, Ordering::SeqCst);
         }
         what.clone_into(&mut said_last);
-    });
+    };
+    let (summary, result) = if waits {
+        wait(book, &way, &own.call, &STOP, show)
+    } else {
+        let peer = options.peer;
+        let plan = Plan {
+            way,
+            own,
+            also,
+            peer,
+        };
+        connect(book, &plan, &STOP, show)
+    };
     writeln!(out, "{}", said(summary)).map_err(io_err)?;
     result
 }
 
 fn state(entry: &Entry) -> &'static str {
     match entry.state {
+        State::Delivered {
+            station: Some(_), ..
+        } => "at the station",
         State::Waiting => "waits to be sent",
         State::Delivered { .. } => "at the gateway",
         State::Refused { .. } => "refused by the gateway",

@@ -121,7 +121,7 @@ The message format is B2F, from the published [Winlink B2F description](https://
 | ARDOP | `ardop` | FathomModem |
 | VARA, PACTOR, CLOVER, G-TOR | `*-bridge` | External TNC. KISS and AGWPE are the open transports (`TncKind`) |
 
-A Winlink session is connect, transfer, disconnect over whichever path the operator picked. It does not key the radio by itself. Compared on 2026-12-30 on one computer: whole sessions with the library of Pat over TCP, the same through two Dire Wolf TNCs joined by their sound, and a session over FathomModem's channel simulator. Compressed files made by another program were read. No Winlink server, account or radio was used. That is a check in [#57](https://github.com/fathomradio/fathomdigital/issues/57). Not built: being called by another station, the list of gateways, and VARA, PACTOR and ARDOP programs as a way to a gateway.
+A Winlink session is connect, transfer, disconnect over whichever path the operator picked. It does not key the radio by itself. Compared on 2026-12-30 on one computer: whole sessions with the library of Pat over TCP, the same through two Dire Wolf TNCs joined by their sound, and a session over FathomModem's channel simulator. Compressed files made by another program were read. No Winlink server, account or radio was used. That is a check in [#57](https://github.com/fathomradio/fathomdigital/issues/57). A station that calls is answered while the operator waits for it, and gets only what is for itself. Left out: the list of gateways, because Winlink gives it to programs only with an access key that has to be asked for. Not built: VARA, PACTOR and ARDOP programs as a way to a gateway.
 
 ## Utility
 

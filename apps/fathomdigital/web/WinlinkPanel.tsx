@@ -5,7 +5,7 @@ import type { Backend, WinlinkAsk, WinlinkEntry, WinlinkView } from "./api.ts"
 import { utcTime } from "./decodes.ts"
 import { FIELD } from "./Layer.tsx"
 import { fileName, isLocal, type Settings } from "./settings.ts"
-import { alsoOf, answerTo, degrees, isWritten, listOf, nameOf, NOTHING, sizeText, stateText, wayOf, whyNotConnect, type Written } from "./winlink.ts"
+import { alsoOf, answerTo, degrees, forStation, isWritten, listOf, nameOf, NOTHING, sizeText, stateText, wayOf, whyNotConnect, whyNotWait, type Written } from "./winlink.ts"
 
 /** No callsign is called so. */
 const OWN = ""
@@ -47,6 +47,8 @@ export function WinlinkPanel({ backend, view, settings, onSettings, passwords, o
   const call = settings.winlinkCall.trim().toUpperCase()
   const also = alsoOf(settings)
   const radio = settings.winlinkWay !== "internet"
+  const peer = radio && settings.winlinkPeer
+  const notWait = whyNotWait(settings)
   const why = whyNotConnect(settings, view)
   const waiting = view.messages.filter((m) => m.state === "waiting").length
   const [lat, lon] = [degrees(place.lat, 90), degrees(place.lon, 180)]
@@ -136,8 +138,14 @@ export function WinlinkPanel({ backend, view, settings, onSettings, passwords, o
         )}
         {radio && (
           <label className="flex items-center justify-between gap-2">
-            Gateway
-            <input className={cn(FIELD, "w-44 font-mono uppercase placeholder:normal-case")} maxLength={9} placeholder="Gateway callsign" value={settings.winlinkTo} onChange={(e) => onSettings({ winlinkTo: e.target.value })} />
+            {settings.winlinkPeer ? "Station" : "Gateway"}
+            <input className={cn(FIELD, "w-44 font-mono uppercase placeholder:normal-case")} maxLength={9} placeholder="Its callsign" value={settings.winlinkTo} onChange={(e) => onSettings({ winlinkTo: e.target.value })} />
+          </label>
+        )}
+        {radio && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={settings.winlinkPeer} onChange={(e) => onSettings({ winlinkPeer: e.target.checked })} />
+            This station is not a gateway
           </label>
         )}
         {settings.winlinkWay === "packet" && (
@@ -179,16 +187,19 @@ export function WinlinkPanel({ backend, view, settings, onSettings, passwords, o
         <div className="flex items-center gap-2">
           {doing
             ? <Button size="sm" variant="outline" onClick={() => void ask({ op: "stop" })}>Stop</Button>
-            : <Button size="sm" disabled={busy || why !== null} title={radio ? "Transmits with the radio" : "Connects once over the internet"} onClick={() => ask({ op: "connect", call, password: passwords[OWN] ?? "", also: also.map((name) => ({ call: name, password: passwords[name] ?? "" })), ...wayOf(settings) })}>Connect</Button>}
+            : <Button size="sm" disabled={busy || why !== null} title={radio ? "Transmits with the radio" : "Connects once over the internet"} onClick={() => ask({ op: "connect", call, password: passwords[OWN] ?? "", also: also.map((name) => ({ call: name, password: passwords[name] ?? "" })), peer, ...wayOf(settings) })}>Connect</Button>}
+          {!doing && radio && (
+            <Button size="sm" variant="outline" disabled={busy || notWait !== null} title={notWait ?? "Answers the next station that calls within an hour. The radio will transmit then"} onClick={() => ask({ op: "wait", call, ...wayOf(settings) })}>Wait for a call</Button>
+          )}
           <span role="status" className="text-xs text-muted">
             {doing
               ? `${doing.what || "Starting"}${doing.total ? `, ${Math.floor((100 * doing.done) / doing.total)}%` : ""}`
-              : why ?? (radio ? "The radio will transmit several times." : `${waiting ? `${waiting} to send.` : "Nothing to send."} New messages are fetched.`)}
+              : why ?? (radio ? `${peer ? `${forStation(view, settings.winlinkTo)} for this station. ` : ""}The radio will transmit several times.` : `${waiting ? `${waiting} to send.` : "Nothing to send."} New messages are fetched.`)}
           </span>
         </div>
         {!doing && view.ended && <p className="text-xs text-muted">Last connection: {view.ended}.</p>}
         {view.problem && <p role="alert" className="text-sm text-amber">{view.problem}</p>}
-        <p className="text-xs text-muted">Every message in the outbox goes to the gateway you connect to. Winlink messages are not encrypted, and by radio anyone can read them.</p>
+        <p className="text-xs text-muted">Every message in the outbox goes to the gateway you connect to. A station that is not a gateway, or that calls you, gets only messages addressed to itself alone. Its callsign is not checked. Winlink messages are not encrypted, and by radio anyone can read them.</p>
       </section>
 
       <form

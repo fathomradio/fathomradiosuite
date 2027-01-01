@@ -206,10 +206,14 @@ Options:
   fathomdigital winlink connect packet GATEWAY --call CALL [--tnc ADDRESS]
                               [--port N] [--via CALL,CALL]
   fathomdigital winlink connect modem GATEWAY --call CALL [--modem ADDRESS]
+  fathomdigital winlink wait packet --call CALL [--tnc ADDRESS] [--port N]
+  fathomdigital winlink wait modem --call CALL [--modem ADDRESS]
 
 Keeps Winlink messages. write only adds one to the outbox. connect sends the
-outbox and fetches new messages. With packet or modem this transmits. Winlink
-messages are not encrypted.
+outbox and fetches new messages. With packet or modem this transmits. wait
+answers the next station that calls within an hour, which transmits too. That
+station gets only messages addressed to itself alone. Winlink messages are not
+encrypted.
 
   NUMBER             The number that list shows
   again              Put a message back in the outbox
@@ -219,6 +223,8 @@ Options:
   --password-file FILE
                      File with your Winlink password, for connect. Lines after
                      the first can be CALL PASSWORD, for --also
+  --peer             The station is no gateway. It gets only messages addressed
+                     to itself alone
   --also CALL,CALL   Fetch for these callsigns and tactical addresses too
   --tnc ADDRESS      AGWPE TNC. Default 127.0.0.1:8000
   --port N           Channel of the TNC. Default 0

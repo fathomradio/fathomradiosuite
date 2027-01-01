@@ -281,10 +281,10 @@ The CLI's `mail` saves `sending` before the first byte leaves and `sent` after t
 `fathomdigital-winlink` is one client, for the window and the command line.
 
 - `message` and `lzhuf` turn a message into the bytes of a B2F message and back. A length, a CRC and a checksum of each block have to match before a message is kept.
-- `session` is one exchange as the calling station, over any `Pipe`. The two sides take turns. A message counts as delivered when the next command of the gateway comes, because nothing before that says that it arrived whole.
+- `session` is one exchange over any `Pipe`, as the calling station or the one that is called. Only a gateway gets all that waits. Another station gets what is addressed to itself alone. The two sides take turns. A message counts as delivered when the next command of the gateway comes, because nothing before that says that it arrived whole.
 - `ways` opens a `Pipe`: TCP, a TNC program with the AGWPE interface, or a session of FathomModem over its native port. The last two take loopback addresses only.
 - `book` keeps a list and one file for each message. Each change is made under a lock, and one session at a time has a claim on the folder.
-- `desk` serves the window. Its `Connect` is the only request that opens a connection or keys anything, once for each. The shell refuses it while the window is hidden, and hiding or closing the window ends a session.
+- `desk` serves the window. Its `Connect` and `Wait` are the only requests that open a connection or key anything, for one session each. The shell refuses both while the window is hidden, and hiding or closing the window ends a session.
 
 The internet is refused in `desk` until the operator turned it on, whatever asks. The password is held for one session and is in no file, log or message. FathomModem tells every program on its port about a session, so `fathomdigital-files` leaves alone one that another program started.
 

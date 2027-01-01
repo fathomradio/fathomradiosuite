@@ -13,7 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use fathomdigital_files::link::{bytes, Link};
 use fathomdigital_winlink::book::{Book, Draft, State};
-use fathomdigital_winlink::desk::{connect, Ask, Way, Worker};
+use fathomdigital_winlink::desk::{connect, wait, Ask, Plan, Way, Worker};
 use fathomdigital_winlink::lzhuf::{compress, expand};
 use fathomdigital_winlink::message::Message;
 use fathomdigital_winlink::session::{Account, Summary};
@@ -178,16 +178,18 @@ fn account(call: &str, password: Option<&str>) -> Account {
     Account { call, password }
 }
 
+fn plan(way: &Way, own: Account, also: &[Account]) -> Plan {
+    Plan {
+        way: way.clone(),
+        own,
+        also: also.to_vec(),
+        peer: false,
+    }
+}
+
 fn session(book: &Book, way: &Way) -> (Summary, Result<(), String>) {
-    let stop = AtomicBool::new(false);
-    connect(
-        book,
-        way,
-        &account("N0CALL", Some("FooBar")),
-        &[],
-        &stop,
-        |_, _, _| {},
-    )
+    let plan = plan(way, account("N0CALL", Some("FooBar")), &[]);
+    connect(book, &plan, &AtomicBool::new(false), |_, _, _| {})
 }
 
 fn incoming(id: &str, files: &str) -> Vec<u8> {
@@ -394,15 +396,8 @@ fn a_wrong_password_and_an_odd_station_are_told() {
         far.say("[WL2K-5.0-B2FWIHJM$]\r;PQ: 23753528\rCMS>\r");
         assert!(far.line().starts_with("***"));
     });
-    let why = connect(
-        &book,
-        &way,
-        &account("N0CALL", None),
-        &[],
-        &stop,
-        |_, _, _| {},
-    )
-    .1;
+    let plan = plan(&way, account("N0CALL", None), &[]);
+    let why = connect(&book, &plan, &stop, |_, _, _| {}).1;
     far.join().unwrap();
     assert!(why.unwrap_err().contains("password"));
     assert_eq!(states(&book), [State::Waiting]);
@@ -682,22 +677,20 @@ impl Drop for Program {
     }
 }
 
-/// Two stations on `FathomModem`'s channel simulator. Needs a built modem:
+/// Two stations on `FathomModem`'s channel simulator, N0CALL and K1ABC. Needs
+/// a built modem:
 /// `FATHOMMODEM=/path/to/fathommodem cargo test -p fathomdigital-winlink -- --ignored`
-#[test]
-#[ignore = "needs a FathomModem program"]
-fn a_gateway_is_reached_over_the_simulated_channel() {
+fn channel() -> (Program, SocketAddr, SocketAddr) {
     use std::process::{Command, Stdio};
-    let folder = Folder::new("channel");
     let program = std::env::var("FATHOMMODEM").expect("FATHOMMODEM names the modem");
-    let words = "serve --sim --call N0CALL --sim-station K1ABC --port 8440 --speed 20";
+    let words = "serve --sim --call N0CALL --sim-station K1ABC --port 0 --speed 20";
     let mut child = Command::new(program)
         .args(words.split(' '))
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let _running = Program(child);
+    let running = Program(child);
     let mut native = || loop {
         let line = lines.next().expect("the modem started").unwrap();
         if let Some((_, port)) = line.rsplit_once("native ") {
@@ -705,7 +698,50 @@ fn a_gateway_is_reached_over_the_simulated_channel() {
         }
     };
     let (near, far) = (native(), native());
+    // It may say more, and nobody has to read that.
+    thread::spawn(move || lines.for_each(drop));
+    (running, near, far)
+}
 
+#[test]
+#[ignore = "needs a FathomModem program"]
+fn two_stations_talk_over_the_simulated_channel() {
+    let (near, far) = (Folder::new("caller"), Folder::new("called"));
+    let (_running, caller, called) = channel();
+    let ours = Book::open(&near.0).unwrap();
+    let theirs = Book::open(&far.0).unwrap();
+    for n in 0..2 {
+        ours.write(&note("N0CALL", &["K1ABC"], &format!("There {n}")))
+            .unwrap();
+    }
+    theirs
+        .write(&note("K1ABC", &["N0CALL"], "And back"))
+        .unwrap();
+    theirs.write(&note("K1ABC", &["K1ABD"], "Not yet")).unwrap();
+    let modem = |addr, to: &str| Way::Modem {
+        addr,
+        to: to.into(),
+    };
+    let answering = thread::spawn(move || {
+        let (stop, way) = (AtomicBool::new(false), modem(called, ""));
+        wait(&theirs, &way, "K1ABC", &stop, |_, _, _| {})
+    });
+    thread::sleep(Duration::from_millis(500));
+    let mut plan = plan(&modem(caller, "K1ABC"), account("N0CALL", None), &[]);
+    plan.peer = true;
+    let (summary, result) = connect(&ours, &plan, &AtomicBool::new(false), |_, _, _| {});
+    result.unwrap();
+    assert_eq!((summary.sent, summary.received), (2, 1));
+    let (summary, result) = answering.join().unwrap();
+    result.unwrap();
+    assert_eq!((summary.sent, summary.received), (1, 2));
+}
+
+#[test]
+#[ignore = "needs a FathomModem program"]
+fn a_gateway_is_reached_over_the_simulated_channel() {
+    let folder = Folder::new("channel");
+    let (_running, near, far) = channel();
     let mut link = Link::open(far).unwrap();
     link.ask(json!({"op": "hello"})).unwrap();
     let radio = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -759,7 +795,7 @@ fn the_window_can_name_each_way() {
     let ask = |ask: Value| serde_json::from_value::<Ask>(ask).unwrap();
     let packet = json!({"op": "connect", "call": "N0CALL", "password": "", "way": "packet",
         "tnc": "127.0.0.1:8000", "port": 1, "to": "K1ABC-10", "via": ["K1ABD"]});
-    let Ask::Connect { way, .. } = ask(packet) else {
+    let Ask::Connect(Plan { way, .. }) = ask(packet) else {
         unreachable!()
     };
     let tnc = "127.0.0.1:8000".parse().unwrap();
@@ -770,10 +806,11 @@ fn the_window_can_name_each_way() {
         "addr": "127.0.0.1:8303", "to": "K1ABC"});
     assert!(matches!(
         ask(modem),
-        Ask::Connect {
+        Ask::Connect(Plan {
             way: Way::Modem { .. },
+            peer: false,
             ..
-        }
+        })
     ));
 }
 
@@ -801,18 +838,191 @@ fn messages_for_other_calls_are_asked_for_in_the_same_session() {
         assert_eq!(far.line(), "FF");
         far.say("FQ\r");
     });
-    connect(&book, &way, &own, &also, &stop, |_, _, _| {})
+    connect(&book, &plan(&way, own.clone(), &also), &stop, |_, _, _| {})
         .1
         .unwrap();
     far.join().unwrap();
 
     let odd = [account("no call", None)];
-    let why = connect(&book, &way, &own, &odd, &stop, |_, _, _| {}).1;
+    let why = connect(&book, &plan(&way, own.clone(), &odd), &stop, |_, _, _| {}).1;
     assert!(why.unwrap_err().contains("no callsign"));
     let ask = json!({"op": "connect", "way": "internet", "call": "N0CALL", "password": "x",
         "also": [{"call": "OCANN", "password": "y"}]});
-    let Ask::Connect { own, also, .. } = serde_json::from_value(ask).unwrap() else {
+    let Ask::Connect(Plan { own, also, .. }) = serde_json::from_value(ask).unwrap() else {
         unreachable!()
     };
     assert!(own == account("N0CALL", Some("x")) && also == [account("OCANN", Some("y"))]);
+}
+
+/// A TNC program that carries the frames of two stations to each other. It
+/// gives back the calls that were connected and hung up.
+fn air() -> (SocketAddr, JoinHandle<Vec<String>>) {
+    let port = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = port.local_addr().unwrap();
+    let (to, came) = mpsc::channel::<(usize, [u8; 36], Vec<u8>)>();
+    let thread = thread::spawn(move || {
+        let mut apps = Vec::new();
+        for at in 0..2 {
+            let mut app = port.accept().unwrap().0;
+            apps.push(app.try_clone().unwrap());
+            let to = to.clone();
+            thread::spawn(move || loop {
+                let mut head = [0; 36];
+                if app.read_exact(&mut head).is_err() {
+                    return;
+                }
+                let mut data = vec![0; u32::from_le_bytes(head[28..32].try_into().unwrap()) as _];
+                app.read_exact(&mut data).unwrap();
+                to.send((at, head, data)).unwrap();
+            });
+        }
+        drop(to);
+        let mut log = Vec::new();
+        for (at, mut head, data) in came {
+            let text = |from: usize| {
+                let bytes = head[from..from + 10].split(|b| *b == 0).next();
+                String::from_utf8(bytes.unwrap().to_vec()).unwrap()
+            };
+            let (from, other) = (text(8), text(18));
+            let kind = head[4];
+            let mut give = |to: usize, data: &[u8]| {
+                head[28..32].copy_from_slice(&(data.len() as u32).to_le_bytes());
+                // One write, so that frames can come close together.
+                let _ = apps[to].write_all(&[&head[..], data].concat());
+            };
+            match kind {
+                b'X' => give(at, &[1]),
+                b'Y' => give(at, &[0; 4]),
+                b'C' => {
+                    log.push(format!("{from} called {other}"));
+                    give(1 - at, b"*** CONNECTED To Station N0CALL\r\0");
+                    head[8..28].rotate_left(10);
+                    let words = b"*** CONNECTED With Station K1ABC\r\0";
+                    head[28..32].copy_from_slice(&(words.len() as u32).to_le_bytes());
+                    apps[at].write_all(&[&head[..], words].concat()).unwrap();
+                }
+                b'D' => give(1 - at, &data),
+                b'd' => {
+                    log.push(format!("{from} hung up on {other}"));
+                    give(1 - at, b"*** DISCONNECTED\r\0");
+                    give(at, b"*** DISCONNECTED\r\0");
+                }
+                kind => panic!("frame {kind}"),
+            }
+        }
+        log
+    });
+    (addr, thread)
+}
+
+fn packet(tnc: SocketAddr, to: &str) -> Way {
+    let (to, via) = (to.into(), Vec::new());
+    Way::Packet {
+        tnc,
+        port: 0,
+        to,
+        via,
+    }
+}
+
+fn note(call: &str, to: &[&str], subject: &str) -> Draft {
+    Draft {
+        call: call.into(),
+        to: to.iter().map(ToString::to_string).collect(),
+        ..draft(subject)
+    }
+}
+
+#[test]
+fn two_stations_give_each_other_only_what_is_for_them() {
+    let (near, far) = (Folder::new("near"), Folder::new("far"));
+    let (ours, theirs) = (near.0.join("winlink"), far.0.join("winlink"));
+    let (ours, theirs) = (Book::open(&ours).unwrap(), Book::open(&theirs).unwrap());
+    for (book, call, other) in [(&ours, "N0CALL", "K1ABC"), (&theirs, "K1ABC", "N0CALL")] {
+        book.write(&note(call, &["a@example.org"], "For the internet"))
+            .unwrap();
+        book.write(&note(call, &[other, "K1ABD"], "For two"))
+            .unwrap();
+        for n in 1..=6 {
+            book.write(&note(call, &[other], &format!("{call} {n}")))
+                .unwrap();
+        }
+    }
+    let (tnc, air) = air();
+    let (say, heard) = mpsc::channel();
+    let answering = thread::spawn(move || {
+        let stop = AtomicBool::new(false);
+        let (summary, result) = wait(&theirs, &packet(tnc, ""), "K1ABC", &stop, |what, _, _| {
+            let _ = say.send(what.to_string());
+        });
+        (theirs, summary, result)
+    });
+    assert_eq!(heard.recv().unwrap(), "waiting for a call to K1ABC");
+    // The TNC has to know its callsign before anybody calls it.
+    thread::sleep(Duration::from_millis(300));
+    let mut plan = plan(&packet(tnc, "K1ABC"), account("N0CALL-7", None), &[]);
+    plan.peer = true;
+    let (summary, result) = connect(&ours, &plan, &AtomicBool::new(false), |_, _, _| {});
+    result.unwrap();
+    assert_eq!((summary.sent, summary.received), (6, 6));
+    let (theirs, summary, result) = answering.join().unwrap();
+    result.unwrap();
+    assert_eq!((summary.sent, summary.received), (6, 6));
+    assert_eq!(heard.recv().unwrap(), "N0CALL-7 called");
+    for (book, other) in [(&ours, "K1ABC"), (&theirs, "N0CALL-7")] {
+        let states = states(book);
+        assert_eq!(states[..2], [State::Waiting, State::Waiting]);
+        for state in &states[2..8] {
+            let State::Delivered { station, .. } = state else {
+                panic!("{state:?}")
+            };
+            assert_eq!(station.as_deref(), Some(other));
+        }
+        assert_eq!(states.len(), 14);
+    }
+    let log = air.join().unwrap();
+    assert_eq!(log[0], "N0CALL-7 called K1ABC");
+}
+
+#[test]
+fn waiting_for_a_call_ends_when_it_is_stopped_and_needs_a_radio() {
+    let folder = Folder::new("waiting");
+    let book = Book::open(&folder.0).unwrap();
+    let stop = AtomicBool::new(false);
+    let way = Way::Internet { server: None };
+    let why = wait(&book, &way, "N0CALL", &stop, |_, _, _| {}).1;
+    assert!(why.unwrap_err().contains("by radio"));
+    let mut plan = plan(&way, account("N0CALL", None), &[]);
+    plan.peer = true;
+    let why = connect(&book, &plan, &stop, |_, _, _| {}).1;
+    assert!(why.unwrap_err().contains("by radio"));
+
+    let port = TcpListener::bind("127.0.0.1:0").unwrap();
+    let way = packet(port.local_addr().unwrap(), "");
+    let tnc = thread::spawn(move || {
+        let mut app = port.accept().unwrap().0;
+        let mut head = [0; 36];
+        app.read_exact(&mut head).unwrap();
+        let mut answer = head.to_vec();
+        answer[28] = 1;
+        answer.push(1);
+        // And a call on a radio that the operator did not allow.
+        let mut call = head.to_vec();
+        call[0] = 3;
+        call[4] = b'C';
+        call[8..18].copy_from_slice(b"K1ABC\0\0\0\0\0");
+        app.write_all(&[answer, call].concat()).unwrap();
+        app.read_exact(&mut head).unwrap();
+        assert_eq!((head[0], head[4], &head[18..23]), (3, b'd', &b"K1ABC"[..]));
+        // Nothing else was said.
+        assert_eq!(app.read(&mut head).unwrap(), 0);
+    });
+    let (result, ()) = thread::scope(|scope| {
+        let waiting = scope.spawn(|| wait(&book, &way, "N0CALL", &stop, |_, _, _| {}).1);
+        thread::sleep(Duration::from_millis(500));
+        stop.store(true, Ordering::SeqCst);
+        (waiting.join().unwrap(), ())
+    });
+    assert_eq!(result.unwrap_err(), "stopped");
+    tnc.join().unwrap();
 }
