@@ -105,7 +105,7 @@ impl Script {
             let mut choice = state.choice.clone();
             change(&mut choice);
             let text = serde_json::to_vec_pretty(&choice).map_err(|e| e.to_string())?;
-            std::fs::write(&self.file, text)
+            crate::keep::write(&self.file, text)
                 .map_err(|e| format!("cannot keep the choice of script: {e}"))?;
             state.choice = choice;
             // One that waited was for the old choice.

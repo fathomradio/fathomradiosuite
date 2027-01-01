@@ -458,7 +458,8 @@ impl Voice {
             next.tape_since = None;
         }
         let text = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text).map_err(problem_of("cannot keep the voice settings"))?;
+        crate::keep::write(&self.file, text)
+            .map_err(problem_of("cannot keep the voice settings"))?;
         if !next.on || next.radio != state.settings.radio {
             state.past.clear();
             state.level = Level::default();

@@ -29,6 +29,14 @@ pub trait LogbookStore: Send {
     /// disagrees, a store that persists reviews keeps the offer for the
     /// operator.
     fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError>;
+    /// [`insert_qso_once`](Self::insert_qso_once) for each, all or none. The
+    /// answers are in the order of `qsos`. For a large import, in parts short
+    /// enough not to hold up a contact logged meanwhile.
+    fn insert_qsos_once(&mut self, qsos: &[(SourceKey, Qso)]) -> Result<Vec<Saved>, StoreError> {
+        qsos.iter()
+            .map(|(key, qso)| self.insert_qso_once(key, qso))
+            .collect()
+    }
     /// A contact that is in the log. A deleted contact reads as `None`.
     fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError>;
     /// Edit, delete or restore a contact, recording the change as a new
@@ -524,6 +532,10 @@ enum Job {
         qso: Box<Qso>,
         ack: Sender<Result<Saved, StoreError>>,
     },
+    InsertAllOnce {
+        qsos: Vec<(SourceKey, Qso)>,
+        ack: Sender<Result<Vec<Saved>, StoreError>>,
+    },
     Get {
         id: QsoId,
         ack: Sender<Result<Option<Qso>, StoreError>>,
@@ -694,6 +706,10 @@ enum Job {
     Shutdown,
 }
 
+/// How many contacts of an import are stored at a time. Each time waits for
+/// the disk, which for every contact alone takes minutes on a slow one.
+const IMPORT_PART: usize = 200;
+
 /// Handle to the logbook thread. Dropping it asks the thread to stop and joins it.
 pub struct LogbookHandle {
     tx: Sender<Job>,
@@ -718,6 +734,22 @@ impl LogbookHandle {
             ack,
         })?;
         recv(rx)
+    }
+
+    /// Store each contact once under its fingerprint, a part at a time, so a
+    /// contact logged meanwhile gets its turn.
+    pub fn import_qsos(&self, qsos: &[Qso]) -> Result<Vec<Saved>, StoreError> {
+        let mut saved = Vec::with_capacity(qsos.len());
+        for part in qsos.chunks(IMPORT_PART) {
+            let (ack, rx) = mpsc::channel();
+            let qsos = part
+                .iter()
+                .map(|qso| (SourceKey::fingerprint(qso), qso.clone()))
+                .collect();
+            self.send(Job::InsertAllOnce { qsos, ack })?;
+            saved.extend(recv(rx)?);
+        }
+        Ok(saved)
     }
 
     pub fn get_qso(&self, id: QsoId) -> Result<Option<Qso>, StoreError> {
@@ -1147,6 +1179,9 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::InsertOnce { key, qso, ack } => {
                 let _ = ack.send(store.insert_qso_once(&key, &qso));
+            }
+            Job::InsertAllOnce { qsos, ack } => {
+                let _ = ack.send(store.insert_qsos_once(&qsos));
             }
             Job::Get { id, ack } => {
                 let _ = ack.send(store.get_qso(id));

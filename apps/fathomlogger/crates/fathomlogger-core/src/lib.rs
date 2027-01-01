@@ -91,7 +91,7 @@ pub use heard::{Happened, Heard, HEARD_KEEP_MS, STAY_GAP_MS, STAY_TOLERANCE_HZ};
 pub use mode::{Mode, ModeFamily};
 pub use prefix::wpx_prefix;
 pub use qsl::{qsl_cards, QslCard, QslMark, QslRoute};
-pub use qso::{QslSource, Qso, QsoId};
+pub use qso::{check_report, QslSource, Qso, QsoId};
 pub use qtc::{QtcLine, QtcRule, QtcSeries, QTC_SERIES};
 pub use rates::{contest_rates, ContestRates, HourCount};
 pub use refs::{iota_ok, parse_park_list, FloraRef, ParkRef, SummitRef};

@@ -90,6 +90,17 @@ impl AdifFile {
     }
 }
 
+/// The text of a file another program wrote, in UTF-8 or the older Windows
+/// code page.
+pub fn read_text(file: &std::path::Path) -> std::io::Result<String> {
+    std::fs::read(file).map(fathom_adif::text)
+}
+
+/// The same for an answer from the network.
+pub fn text(bytes: Vec<u8>) -> String {
+    fathom_adif::text(bytes)
+}
+
 pub fn parse(input: &str) -> Result<AdifFile, AdifError> {
     let file = fathom_adif::parse(without_end_mark(input))?;
     let convert = |fields: Vec<fathom_adif::Field>| {

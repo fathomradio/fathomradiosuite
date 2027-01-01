@@ -2,13 +2,17 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::DomainError;
 
-/// A 4- or 6-character Maidenhead locator.
+/// A 4- or 6-character Maidenhead locator. One with more characters is cut to
+/// the subsquare it lies in.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Grid(String);
 
 impl Grid {
     pub fn parse(raw: &str) -> Result<Self, DomainError> {
-        let s = raw.trim().to_ascii_uppercase();
+        let mut s = raw.trim().to_ascii_uppercase();
+        if finer(&s) {
+            s.truncate(6);
+        }
         if maidenhead(&s) {
             Ok(Self(s))
         } else {
@@ -104,6 +108,16 @@ impl<'de> Deserialize<'de> for Grid {
     }
 }
 
+/// Whether `s` goes on after the subsquare as a locator does: a pair of digits,
+/// then perhaps a pair of letters.
+fn finer(s: &str) -> bool {
+    let b = s.as_bytes();
+    s.is_ascii()
+        && matches!(b.len(), 8 | 10)
+        && b[6..8].iter().all(u8::is_ascii_digit)
+        && b[8..].iter().all(|c| (b'A'..=b'X').contains(c))
+}
+
 fn maidenhead(s: &str) -> bool {
     let b = s.as_bytes();
     let field = |c: u8| (b'A'..=b'R').contains(&c);
@@ -130,6 +144,18 @@ mod tests {
     fn accepts_field_and_subsquare() {
         assert_eq!(Grid::parse("fn31").unwrap().as_str(), "FN31");
         assert_eq!(Grid::parse("FN31pr").unwrap().square(), "FN31");
+        for finer in ["FN31pr12", "FN31pr12ab"] {
+            assert_eq!(Grid::parse(finer).unwrap().as_str(), "FN31PR");
+        }
+        for bad in [
+            "FN31pr1",
+            "FN31prab",
+            "FN31pr12zz",
+            "FN31zz12",
+            "FN31p\u{e9}1",
+        ] {
+            assert!(Grid::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::path::Path;
 
 use crate::help::USAGE;
 use fathomlogger_adif::AdifFile;
-use fathomlogger_core::{spawn_logbook, LogbookHandle, Qso, Saved, SourceKey};
+use fathomlogger_core::{spawn_logbook, LogbookHandle, Qso, Saved};
 use fathomlogger_db::SqliteLogbook;
 
 /// Rows `search` prints unless `--limit` says otherwise.
@@ -31,7 +31,7 @@ pub fn import(args: Vec<String>) -> Result<String, String> {
     let [db, file] = args.as_slice() else {
         return Err(USAGE.into());
     };
-    let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let text = fathomlogger_adif::read_text(Path::new(file)).map_err(|e| format!("{file}: {e}"))?;
     let adif = fathomlogger_adif::parse(&text).map_err(|e| format!("{file}: {e}"))?;
     // Check the whole file first, so a bad record leaves the logbook as it was.
     let qsos = adif.valid_qsos().map_err(|errors| {
@@ -55,11 +55,11 @@ pub fn import(args: Vec<String>) -> Result<String, String> {
         .add_user_defs(&adif.user_defs())
         .map_err(|e| format!("{db}: {e}"))?;
     let (mut new, mut filled, mut same, mut held) = (0, 0, 0, 0);
-    for qso in &qsos {
-        match logbook
-            .insert_qso_once(&SourceKey::fingerprint(qso), qso)
-            .map_err(|e| format!("{db}: {e}"))?
-        {
+    for saved in logbook
+        .import_qsos(&qsos)
+        .map_err(|e| format!("{db}: {e}"))?
+    {
+        match saved {
             Saved::Inserted(_) => new += 1,
             Saved::Filled(_) => filled += 1,
             Saved::AlreadyStored { differs: false, .. } => same += 1,

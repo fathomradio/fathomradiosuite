@@ -12,7 +12,6 @@ mod listen;
 mod logbook;
 mod telnet;
 use std::env;
-use std::fs;
 use std::process::ExitCode;
 
 use help::USAGE;
@@ -72,7 +71,8 @@ fn start(command: &str, args: Vec<String>) -> Result<String, String> {
         ),
         "check-adif" => {
             let path = args.first().ok_or(USAGE)?;
-            let text = fs::read_to_string(path).map_err(|err| format!("{path}: {err}"))?;
+            let text = fathomlogger_adif::read_text(path.as_ref())
+                .map_err(|err| format!("{path}: {err}"))?;
             let file = fathomlogger_adif::parse(&text).map_err(|err| err.to_string())?;
             let qsos = file.qsos().map_err(|err| err.to_string())?;
             Ok(format!("records: {}", qsos.len()))
@@ -97,7 +97,8 @@ fn from_cabrillo(args: Vec<String>) -> Result<String, String> {
         }
     }
     let path = path.ok_or(USAGE)?;
-    let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
+    let text =
+        fathomlogger_adif::read_text(path.as_ref()).map_err(|err| format!("{path}: {err}"))?;
     let log = fathomlogger_adif::read_cabrillo(&text, digital.as_deref())?;
     Ok(fathomlogger_adif::write(
         &fathomlogger_adif::AdifFile::export(&log.qsos, env!("CARGO_PKG_VERSION"), &[]),
@@ -144,7 +145,8 @@ fn cabrillo(args: Vec<String>) -> Result<String, String> {
         .map(|v| v.parse::<i64>())
         .transpose()
         .map_err(|_| "invalid --score")?;
-    let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
+    let text =
+        fathomlogger_adif::read_text(path.as_ref()).map_err(|err| format!("{path}: {err}"))?;
     let file = fathomlogger_adif::parse(&text).map_err(|err| err.to_string())?;
     let qsos = file.qsos().map_err(|err| err.to_string())?;
     let builtins = fathomlogger_core::builtin_contests();
@@ -229,6 +231,7 @@ mod tests {
     use super::*;
     use fathomlogger_core::Mode;
     use fathomlogger_ipc::wsjtx::{decode, encode, WsjtxMessage};
+    use std::fs;
 
     #[test]
     fn validate_accepts_a_cw_contact_and_rejects_the_wrong_band() {

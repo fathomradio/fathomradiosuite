@@ -475,7 +475,7 @@ pub(crate) fn read_up_to(
     let (status, bytes) = bytes_up_to(sent, most)?;
     Ok(Answer {
         status,
-        text: String::from_utf8_lossy(&bytes).into_owned(),
+        text: fathomlogger_adif::text(bytes),
     })
 }
 

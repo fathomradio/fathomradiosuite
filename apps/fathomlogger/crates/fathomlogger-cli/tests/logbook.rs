@@ -168,3 +168,34 @@ fn a_bad_record_leaves_the_logbook_unchanged() {
     assert!(ok(&["search", db]).contains("no contacts"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A log as other programs write it: text in the older Windows code page,
+/// lengths counted in characters, and values this log has no place for.
+#[test]
+fn a_log_of_another_program_comes_in_whole_and_goes_out_as_it_came() {
+    let dir = scratch("logbook-other");
+    let db = dir.join("log.sqlite");
+    let db = db.to_str().unwrap();
+    let start = "<QSO_DATE:8>20261217<TIME_ON:4>1944<BAND:3>20M<MODE:2>CW";
+    let old = [
+        b"Another program<EOH>\r\n<CALL:6>N0CALL<NAME:6>J\xfcrgen".as_slice(),
+        start.as_bytes(),
+        b"<STATE:2>13<GRIDSQUARE:8>FN31PR12<OPERATOR:3>Sam<EOR>\r\n",
+    ]
+    .concat();
+    let counted = format!("<EOH><CALL:5>K1ABC<NAME:6>J\u{fc}rgen{start}<EOR>");
+    for (name, bytes) in [("old.adi", old), ("counted.adi", counted.into_bytes())] {
+        let file = dir.join(name);
+        std::fs::write(&file, bytes).unwrap();
+        let said = ok(&["import", db, file.to_str().unwrap()]);
+        assert!(said.contains("1 new"), "{said}");
+    }
+    let out = dir.join("out.adi");
+    ok(&["export", db, out.to_str().unwrap()]);
+    let text = std::fs::read_to_string(out).unwrap();
+    assert_eq!(text.matches("<NAME:7>J\u{fc}rgen").count(), 2, "{text}");
+    for kept in ["<STATE:2>13", "<GRIDSQUARE:8>FN31PR12", "<OPERATOR:3>Sam"] {
+        assert!(text.contains(kept), "{kept} in {text}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

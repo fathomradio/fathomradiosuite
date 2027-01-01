@@ -1636,9 +1636,7 @@ fn profile_view(p: &StationProfile) -> Profile {
 
 /// Write beside `file`, then rename, so a failed write leaves no half file.
 fn write_atomically(file: &Path, text: &str) -> Result<(), String> {
-    let partial = file.with_extension("partial");
-    std::fs::write(&partial, text).map_err(|e| format!("{}: {e}", partial.display()))?;
-    std::fs::rename(&partial, file).map_err(|e| format!("{}: {e}", file.display()))
+    crate::keep::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -2229,12 +2227,9 @@ impl Desk {
         let mut added = Vec::new();
         let mut ids = Vec::new();
         let mut left = 0;
-        for qso in missing {
-            match self
-                .logbook
-                .insert_qso_once(&SourceKey::fingerprint(&qso), &qso)
-                .map_err(err)?
-            {
+        let saved = self.logbook.import_qsos(&missing).map_err(err)?;
+        for (qso, saved) in missing.into_iter().zip(saved) {
+            match saved {
                 Saved::Inserted(id) => {
                     ids.push(id);
                     added.push(qso);
@@ -4648,7 +4643,8 @@ impl Desk {
     /// valid or nothing stored, each contact once under its fingerprint.
     pub fn import(&self, file: &Path) -> Result<String, String> {
         let _changed = self.writing();
-        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let text =
+            fathomlogger_adif::read_text(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let adif = fathomlogger_adif::parse(&text).map_err(err)?;
         let qsos = adif.valid_qsos().map_err(|errors| {
             format!(
@@ -4676,7 +4672,8 @@ impl Desk {
         file: &Path,
         source: QslSource,
     ) -> Result<ConfirmedView, String> {
-        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let text =
+            fathomlogger_adif::read_text(file).map_err(|e| format!("{}: {e}", file.display()))?;
         self.take_confirmations(&text, source)
     }
 
@@ -4767,7 +4764,8 @@ impl Desk {
     /// twice; a line that cannot be read refuses the whole file.
     pub fn import_cabrillo(&self, file: &Path, digital: Option<&str>) -> Result<String, String> {
         let _changed = self.writing();
-        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let text =
+            fathomlogger_adif::read_text(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let log = fathomlogger_adif::read_cabrillo(&text, digital)
             .map_err(|e| format!("{e}, so nothing was imported"))?;
         let mut said = self.store_imported(&log.qsos)?;
@@ -4784,12 +4782,8 @@ impl Desk {
     fn store_imported(&self, qsos: &[Qso]) -> Result<String, String> {
         let (mut new, mut same, mut filled, mut held) = (0, 0, 0, 0);
         let mut stored = Vec::new();
-        for qso in qsos {
-            match self
-                .logbook
-                .insert_qso_once(&SourceKey::fingerprint(qso), qso)
-                .map_err(err)?
-            {
+        for saved in self.logbook.import_qsos(qsos).map_err(err)? {
+            match saved {
                 Saved::Inserted(id) => {
                     new += 1;
                     stored.push(id);
@@ -5129,7 +5123,8 @@ impl Desk {
     /// Add the contacts of a recovery folder's log that this one lacks. The
     /// computer that made them sends them to the services, not this one.
     pub fn take_recovered(&self, file: &Path) -> Result<usize, String> {
-        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let text =
+            fathomlogger_adif::read_text(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let adif = fathomlogger_adif::parse(&text).map_err(err)?;
         self.logbook.add_user_defs(&adif.user_defs()).map_err(err)?;
         let (added, _) = self.add_missing(&logfiles::read_backup(file)?, false)?;

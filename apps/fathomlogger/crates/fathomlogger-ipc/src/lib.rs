@@ -204,8 +204,15 @@ fn from_fields(n: &QsoNotice) -> Result<Qso, DomainError> {
     }
     qso.mode = non_empty(&n.mode).map(Mode::parse);
     qso.grid = non_empty(&n.grid).and_then(|g| Grid::parse(g).ok());
-    qso.rst_sent = non_empty(&n.rst_sent).map(str::to_string);
-    qso.rst_rcvd = non_empty(&n.rst_rcvd).map(str::to_string);
+    // A report too long to be one never costs the contact.
+    for (to, report) in [
+        (&mut qso.rst_sent, &n.rst_sent),
+        (&mut qso.rst_rcvd, &n.rst_rcvd),
+    ] {
+        *to = non_empty(report)
+            .filter(|r| fathomlogger_core::check_report(r).is_ok())
+            .map(str::to_string);
+    }
     Ok(qso)
 }
 

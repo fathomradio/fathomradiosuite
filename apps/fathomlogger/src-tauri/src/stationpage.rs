@@ -89,7 +89,7 @@ impl StationPage {
             *now = may;
         }
         let text = serde_json::to_string(&may).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text)
+        crate::keep::write(&self.file, text)
             .map_err(|e| format!("this choice could not be saved: {e}"))?;
         *now = may;
         Ok(())

@@ -613,7 +613,7 @@ mod tests {
         assert_eq!(field(|f| f.mhz = "13.000".into()), "mhz");
         assert_eq!(field(|f| f.grid = "ZZ99".into()), "grid");
         assert_eq!(field(|f| f.their_ref = "nowhere".into()), "theirRef");
-        assert_eq!(field(|f| f.state = "MAS".into()), "state");
+        assert_eq!(field(|f| f.state = "Mass".into()), "state");
     }
 
     #[test]

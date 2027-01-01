@@ -373,7 +373,7 @@ impl ContestLog {
             return Err("the port must be 1024 or more".into());
         }
         let text = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text)
+        crate::keep::write(&self.file, text)
             .map_err(|e| format!("cannot keep the N1MM settings: {e}"))?;
         let mut view = self.lock();
         view.settings = settings;

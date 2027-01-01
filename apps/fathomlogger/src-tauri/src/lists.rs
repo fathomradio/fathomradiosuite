@@ -276,7 +276,7 @@ impl Lists {
             .collect();
         let text = serde_json::to_vec(&fresh).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&self.folder)
-            .and_then(|()| std::fs::write(self.folder.join("fresh.json"), text))
+            .and_then(|()| crate::keep::write(&self.folder.join("fresh.json"), text))
             .map_err(|e| format!("cannot keep the choice: {e}"))
     }
 

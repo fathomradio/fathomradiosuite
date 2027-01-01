@@ -207,7 +207,7 @@ impl Phone {
             .map(|(s, stand)| (*s, stand.choice.clone()))
             .collect();
         let text = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text).map_err(|e| format!("cannot keep the choice: {e}"))
+        crate::keep::write(&self.file, text).map_err(|e| format!("cannot keep the choice: {e}"))
     }
 
     pub fn set(&self, service: Service, on: bool, feeds: Feeds) -> Result<(), String> {

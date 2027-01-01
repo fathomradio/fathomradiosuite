@@ -93,6 +93,8 @@ A `Qso` is the contact the logger queries: call, station call, operator, UTC dat
 
 `Qso::validate` rejects a frequency outside the selected band, a malformed report, an out-of-range entity or zone, a bad IOTA reference, a bad state token, and a POTA or SOTA reference that does not match the shape. Band ranges are the union of the usual regional allocations so a QSO that was legal somewhere else still imports. They are not a license to transmit.
 
+`Qso::from_fields` needs a readable `CALL`, `QSO_DATE` and `TIME_ON`. Any other value that does not fit its column, such as a region of another country in `STATE`, stays out of the column and in `adif_fields`, and export writes it as it came.
+
 `Callsign` is uppercase and allows a portable designator (`K1AMXT/P`). `Grid` is a 4- or 6-character Maidenhead locator. `UtcDate` and `UtcTime` speak ADIF (`YYYYMMDD`, `HHMM` or `HHMMSS`). Frequency conversion is decimal, so `14.025` and `14.02500` are both `14_025_000` hertz.
 
 `StationProfile` is the operator's side of the contact: call, operator, grid, entity, power, antenna, rig, and the default MY_SIG. One profile is the default.
@@ -144,7 +146,7 @@ EDI (`REG1TEST;1`) is the log file of VHF contests in IARU Region 1, as section 
 - `synchronous = FULL`
 
 WAL is set outside a transaction. FULL asks SQLite to sync the WAL on
-each commit. This can slow bulk imports. Power-loss durability still
+each commit. An import stores 200 contacts in each commit. Power-loss durability still
 depends on storage honoring the flush. The process-exit test reopens
 a real file without a clean close. It does not simulate hardware failure.
 
@@ -188,7 +190,7 @@ describes the workflow.
 
 ### Migrations
 
-`schema_migrations(version, applied_at)` records applied scripts. `sql/001_init.sql` is version 1. Opening a database applies any missing version inside a transaction and records it. Opening twice is a no-op the second time. A later schema change is a new file, never an edit to a shipped script.
+`schema_migrations(version, applied_at)` records applied scripts. `sql/001_init.sql` is version 1. Opening a database applies any missing version inside a transaction and records it. Opening twice is a no-op the second time. A logbook with a version this program does not know is refused and left as it is. A later schema change is a new file, never an edit to a shipped script.
 
 ### Tables
 
@@ -285,7 +287,7 @@ Fields outside the known set are compared one by one, by name: the same name wit
 
 `fathomlogger profile DB` shows the default station profile and changes it: options not given keep their value, `--park` and `--summit` set the activation (`MY_SIG`/`MY_SIG_INFO`) and `--home` clears it. The window's settings drawer edits the same profile through `ProfileEdit` in `fathomlogger-core`, so both check values the same way and a refused value changes nothing. `parks import DB FILE.csv` and `summits import DB FILE.csv` load a catalog the operator already has, in one transaction. The header is the first row with a reference column (`reference`, or `SummitCode` for summits), so a title line above it is skipped; rows without a valid reference are skipped and reported. Nothing is downloaded. `parks search` and `summits search` match the reference, name and location.
 
-`fathomlogger import DB FILE` checks every record first and imports nothing if one is not a valid contact. It stores each contact once under its fingerprint, so a second import of the same file, or a contact that also came over the bus without an event id, leaves one record; a record that differs from the stored one is held for `review`. `search DB [QUERY]` uses the FTS5 index, newest first. `export DB FILE` writes every contact, oldest first, with the fields it was imported with, and will not replace a file without `--force`. All three go through `spawn_logbook`.
+`fathomlogger import DB FILE` checks every record first and imports nothing if one is not a valid contact. A file that is not UTF-8 is read as Windows-1252. It stores each contact once under its fingerprint, so a second import of the same file, or a contact that also came over the bus without an event id, leaves one record; a record that differs from the stored one is held for `review`. `search DB [QUERY]` uses the FTS5 index, newest first. `export DB FILE` writes every contact, oldest first, with the fields it was imported with, and will not replace a file without `--force`. All three go through `spawn_logbook`.
 
 `fathomlogger listen DB` connects to the station on loopback and stores each `qso_logged` with `ingest`. It sends nothing after its hello, so it never tunes or keys the radio. When the station is absent or drops, it retries every 2 s; the replay after a reconnect is stored once. `fathomlogger review DB` lists held offers next to the stored contact, and `--dismiss ID` drops one.
 

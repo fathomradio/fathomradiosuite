@@ -40,13 +40,15 @@ impl<'de> Deserialize<'de> for ParkRef {
     }
 }
 
-/// Split a POTA `SIG_INFO` or `MY_SIG_INFO` list (`US-9998,US-9999`).
+/// Split a POTA `SIG_INFO` or `MY_SIG_INFO` list (`US-9998,US-9999`). ADIF
+/// lets a park in several states say which one, as in `US-9998@US-NH`. The
+/// park is the same.
 pub fn parse_park_list(raw: &str) -> Result<Vec<ParkRef>, DomainError> {
     let refs: Vec<ParkRef> = raw
         .split(',')
         .map(str::trim)
         .filter(|part| !part.is_empty())
-        .map(ParkRef::parse)
+        .map(|part| ParkRef::parse(part.split_once('@').map_or(part, |(park, _)| park)))
         .collect::<Result<_, _>>()?;
     if refs.is_empty() {
         return Err(DomainError::Park(raw.trim().to_string()));

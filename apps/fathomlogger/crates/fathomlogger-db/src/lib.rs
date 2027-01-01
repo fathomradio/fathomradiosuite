@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fathomlogger_core::{
     reconcile, refused, AdifField, AntennaStay, Band, Callsign, ChangeKind, Changed, DomainError,
@@ -16,12 +16,17 @@ use fathomlogger_core::{
     UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
-use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
+use rusqlite::{
+    params, Connection, ErrorCode, OptionalExtension, Row, Statement, TransactionBehavior,
+};
 
 mod antenna;
 pub mod field;
 mod heard;
 mod qtc;
+
+/// How long another program that writes is waited for.
+const BUSY: Duration = Duration::from_secs(5);
 
 const MIGRATIONS: &[&str] = &[
     include_str!("../sql/001_init.sql"),
@@ -414,6 +419,65 @@ fn write(conn: &Connection, qso: &Qso, existing: Option<QsoId>) -> Result<QsoId,
     }
 }
 
+/// Store `qso` under `key` unless there is a contact for it already.
+fn insert_once(tx: &Connection, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError> {
+    let found: Option<i64> = tx
+        .query_row(
+            "SELECT qso_id FROM qso_sources WHERE source_key = ?1",
+            params![key.as_str()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sql)?;
+    Ok(match found {
+        Some(id) => {
+            let stored = tx
+                .query_row(
+                    &format!("SELECT {QSO_COLUMNS} FROM qsos WHERE id = ?1"),
+                    params![id],
+                    qso_from_row,
+                )
+                .optional()
+                .map_err(sql)?;
+            let outcome = match &stored {
+                Some(stored) => reconcile(stored, qso),
+                None => Reconcile::Conflict,
+            };
+            if let Reconcile::Fills(merged) = &outcome {
+                update(tx, QsoId(id), merged)?;
+            }
+            let differs = outcome == Reconcile::Conflict;
+            if differs {
+                let mut offered = qso.clone();
+                offered.id = None;
+                let offered = serde_json::to_string(&offered).map_err(json)?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO qso_reviews (source_key, qso_id, offered_json)
+                     VALUES (?1, ?2, ?3)",
+                    params![key.as_str(), id, offered],
+                )
+                .map_err(sql)?;
+            }
+            match outcome {
+                Reconcile::Fills(_) => Saved::Filled(QsoId(id)),
+                _ => Saved::AlreadyStored {
+                    id: QsoId(id),
+                    differs,
+                },
+            }
+        }
+        None => {
+            let id = insert(tx, qso)?;
+            tx.execute(
+                "INSERT INTO qso_sources (source_key, qso_id) VALUES (?1, ?2)",
+                params![key.as_str(), id.0],
+            )
+            .map_err(sql)?;
+            Saved::Inserted(id)
+        }
+    })
+}
+
 fn save_job(conn: &Connection, job: &SyncJob) -> Result<(), StoreError> {
     let (qso_id, callsign) = match &job.subject {
         SyncSubject::Qso(id) => (Some(id.0), None),
@@ -477,61 +541,17 @@ impl LogbookStore for SqliteLogbook {
 
     fn insert_qso_once(&mut self, key: &SourceKey, qso: &Qso) -> Result<Saved, StoreError> {
         let tx = self.conn.transaction().map_err(sql)?;
-        let found: Option<i64> = tx
-            .query_row(
-                "SELECT qso_id FROM qso_sources WHERE source_key = ?1",
-                params![key.as_str()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sql)?;
-        let saved = match found {
-            Some(id) => {
-                let stored = tx
-                    .query_row(
-                        &format!("SELECT {QSO_COLUMNS} FROM qsos WHERE id = ?1"),
-                        params![id],
-                        qso_from_row,
-                    )
-                    .optional()
-                    .map_err(sql)?;
-                let outcome = match &stored {
-                    Some(stored) => reconcile(stored, qso),
-                    None => Reconcile::Conflict,
-                };
-                if let Reconcile::Fills(merged) = &outcome {
-                    update(&tx, QsoId(id), merged)?;
-                }
-                let differs = outcome == Reconcile::Conflict;
-                if differs {
-                    let mut offered = qso.clone();
-                    offered.id = None;
-                    let offered = serde_json::to_string(&offered).map_err(json)?;
-                    tx.execute(
-                        "INSERT OR IGNORE INTO qso_reviews (source_key, qso_id, offered_json)
-                         VALUES (?1, ?2, ?3)",
-                        params![key.as_str(), id, offered],
-                    )
-                    .map_err(sql)?;
-                }
-                match outcome {
-                    Reconcile::Fills(_) => Saved::Filled(QsoId(id)),
-                    _ => Saved::AlreadyStored {
-                        id: QsoId(id),
-                        differs,
-                    },
-                }
-            }
-            None => {
-                let id = insert(&tx, qso)?;
-                tx.execute(
-                    "INSERT INTO qso_sources (source_key, qso_id) VALUES (?1, ?2)",
-                    params![key.as_str(), id.0],
-                )
-                .map_err(sql)?;
-                Saved::Inserted(id)
-            }
-        };
+        let saved = insert_once(&tx, key, qso)?;
+        tx.commit().map_err(sql)?;
+        Ok(saved)
+    }
+
+    fn insert_qsos_once(&mut self, qsos: &[(SourceKey, Qso)]) -> Result<Vec<Saved>, StoreError> {
+        let tx = self.conn.transaction().map_err(sql)?;
+        let saved = qsos
+            .iter()
+            .map(|(key, qso)| insert_once(&tx, key, qso))
+            .collect::<Result<_, _>>()?;
         tx.commit().map_err(sql)?;
         Ok(saved)
     }
@@ -659,15 +679,15 @@ impl LogbookStore for SqliteLogbook {
     }
 
     fn save_profile(&mut self, profile: &StationProfile) -> Result<i64, StoreError> {
+        // All or nothing, so that a refused change never leaves no default.
+        let tx = self.conn.transaction().map_err(sql)?;
         if profile.is_default {
-            self.conn
-                .execute("UPDATE station_profiles SET is_default = 0", [])
+            tx.execute("UPDATE station_profiles SET is_default = 0", [])
                 .map_err(sql)?;
         }
         let values = profile_values(profile);
         if let Some(id) = profile.id {
-            let changed = self
-                .conn
+            let changed = tx
                 .execute(
                     "UPDATE station_profiles SET
                         callsign = ?1, operator = ?2, grid = ?3, dxcc = ?4, power_w = ?5,
@@ -691,10 +711,10 @@ impl LogbookStore for SqliteLogbook {
             if changed == 0 {
                 return Err(StoreError::Storage(format!("unknown profile {id}")));
             }
+            tx.commit().map_err(sql)?;
             return Ok(id);
         }
-        self.conn
-            .execute(
+        tx.execute(
                 "INSERT INTO station_profiles (
                     callsign, operator, grid, dxcc, power_w, antenna, rig, my_sig, my_sig_info, is_default
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -712,7 +732,9 @@ impl LogbookStore for SqliteLogbook {
                 ],
             )
             .map_err(sql)?;
-        Ok(self.conn.last_insert_rowid())
+        let id = tx.last_insert_rowid();
+        tx.commit().map_err(sql)?;
+        Ok(id)
     }
 
     fn shifts(&self, limit: usize) -> Result<Vec<Shift>, StoreError> {
@@ -1054,12 +1076,28 @@ fn profile_values(profile: &StationProfile) -> ProfileValues {
     }
 }
 
+/// Turn on the write-ahead log. SQLite does not wait by itself for another
+/// program that does the same to a new file.
+fn write_ahead(conn: &Connection) -> Result<(), StoreError> {
+    let since = Instant::now();
+    loop {
+        match conn.pragma_update(None, "journal_mode", "WAL") {
+            Err(why)
+                if why.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+                    && since.elapsed() < BUSY =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done => return done.map_err(sql),
+        }
+    }
+}
+
 fn init(conn: &mut Connection) -> Result<(), StoreError> {
-    conn.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
+    conn.busy_timeout(BUSY).map_err(sql)?;
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(sql)?;
-    conn.pragma_update(None, "journal_mode", "WAL")
-        .map_err(sql)?;
+    write_ahead(conn)?;
     conn.pragma_update(None, "synchronous", "FULL")
         .map_err(sql)?;
     conn.execute_batch(
@@ -1069,19 +1107,24 @@ fn init(conn: &mut Connection) -> Result<(), StoreError> {
         )",
     )
     .map_err(sql)?;
-    let current: i64 = conn
-        .query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(sql)?;
+    // A change that reads before it writes waits its turn from the start.
+    // Otherwise it fails at once when another program wrote in between.
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
+    if schema(conn)? > MIGRATIONS.len() as i64 {
+        return Err(StoreError::Storage(
+            "a newer FathomLogger has used this log. Update this one to open it".into(),
+        ));
+    }
     for (index, script) in MIGRATIONS.iter().enumerate() {
         let version = index as i64 + 1;
-        if version <= current {
+        if version <= schema(conn)? {
             continue;
         }
         let tx = conn.transaction().map_err(sql)?;
+        // Another program may have done it meanwhile.
+        if version <= schema(&tx)? {
+            continue;
+        }
         tx.execute_batch(script).map_err(sql)?;
         tx.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 'applied')",
@@ -1091,6 +1134,16 @@ fn init(conn: &mut Connection) -> Result<(), StoreError> {
         tx.commit().map_err(sql)?;
     }
     Ok(())
+}
+
+/// The number of the last migration the log has had.
+fn schema(conn: &Connection) -> Result<i64, StoreError> {
+    conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(sql)
 }
 
 const SHIFT_COLUMNS: &str = "station_callsign, operator, helper, position, start_ms, end_ms";
@@ -1877,6 +1930,49 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 0);
         assert!(db.insert_qso_once(&key, &sample()).unwrap().inserted());
+    }
+
+    #[test]
+    fn a_log_of_a_newer_version_is_refused_and_left_alone() {
+        let dir = TempDb::new();
+        let mut db = dir.open();
+        db.insert_qso(&sample()).unwrap();
+        let next = MIGRATIONS.len() as i64 + 1;
+        db.conn
+            .execute(
+                "INSERT INTO schema_migrations VALUES (?1, 'applied')",
+                [next],
+            )
+            .unwrap();
+        drop(db);
+        let refused = SqliteLogbook::open(&dir.path).err().unwrap();
+        assert!(refused.to_string().contains("newer"), "{refused}");
+        let conn = Connection::open(&dir.path).unwrap();
+        assert_eq!(schema(&conn).unwrap(), next);
+    }
+
+    #[test]
+    fn programs_that_write_at_once_wait_for_each_other() {
+        let dir = TempDb::new();
+        // Each makes the log when it finds none, and both may find none.
+        let writers: Vec<_> = (0..4)
+            .map(|writer| {
+                let path = dir.path.clone();
+                std::thread::spawn(move || {
+                    let mut db = SqliteLogbook::open(&path).unwrap();
+                    for n in 0..25 {
+                        let mut qso = sample();
+                        qso.time_on = UtcTime::new(writer, n, 0).unwrap();
+                        let key = SourceKey::fingerprint(&qso);
+                        db.insert_qso_once(&key, &qso).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        assert_eq!(dir.open().contacts().unwrap().len(), 100);
     }
 
     #[test]

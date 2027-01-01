@@ -146,7 +146,8 @@ impl RadioHolder {
     pub fn set(&self, mut settings: Settings) -> Result<(), String> {
         settings.address = local(&settings.address)?.to_string();
         let text = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text).map_err(|e| format!("cannot keep this choice: {e}"))?;
+        crate::keep::write(&self.file, text)
+            .map_err(|e| format!("cannot keep this choice: {e}"))?;
         let mut view = self.lock();
         *view = View {
             stored: view.stored,

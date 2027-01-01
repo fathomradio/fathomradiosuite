@@ -13,6 +13,7 @@ mod desk;
 mod diary;
 mod flora;
 mod holder;
+mod keep;
 mod lists;
 mod live;
 mod logfiles;
@@ -2451,6 +2452,35 @@ fn leave(app: &tauri::AppHandle) {
     practice::clear();
 }
 
+/// Say why there is no window, in one that waits to be read: a program started
+/// from its icon has no other place for it.
+fn not_opened(why: &str) -> ! {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    let said = format!(
+        "FathomLogger cannot open its log, so it did not start. The log was not changed.\n\n{why}"
+    );
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            app.dialog()
+                .message(said)
+                .title("FathomLogger")
+                .kind(MessageDialogKind::Error)
+                .show(move |_| handle.exit(1));
+            Ok(())
+        })
+        .build(context());
+    if let Ok(app) = app {
+        app.run(|_, _| {});
+    }
+    std::process::exit(1)
+}
+
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 fn main() {
     practice::choose();
     if practice::folder().is_none() {
@@ -2470,7 +2500,7 @@ fn main() {
         Err(err) => {
             eprintln!("cannot open the logbook: {err}");
             log::error!("cannot open the logbook: {err}");
-            std::process::exit(1);
+            not_opened(&err);
         }
     };
     let mut bus = Bus::new(false);
@@ -2905,7 +2935,7 @@ fn main() {
             updates::updates_install,
             updates::updates_open
         ])
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("the window failed to start");
     app.run(|app, event| {
         if let RunEvent::Exit = event {

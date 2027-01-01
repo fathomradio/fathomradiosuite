@@ -337,7 +337,7 @@ impl Lookups {
 
     fn keep_settings(&self, state: &mut State, next: Settings) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text)
+        crate::keep::write(&self.file, text)
             .map_err(|e| format!("cannot keep the lookup settings: {e}"))?;
         state.settings = next;
         Ok(())

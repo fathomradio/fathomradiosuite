@@ -201,7 +201,7 @@ impl Uploads {
         let mut next = now.clone();
         change(&mut next);
         let text = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text)
+        crate::keep::write(&self.file, text)
             .map_err(|e| format!("cannot keep the upload settings: {e}"))?;
         *now = next;
         Ok(())

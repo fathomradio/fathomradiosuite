@@ -10,7 +10,7 @@ use crate::error::DomainError;
 use crate::freq::{mhz_string, parse_mhz_to_hz};
 use crate::grid::Grid;
 use crate::mode::Mode;
-use crate::refs::iota_ok;
+use crate::refs::{iota_ok, parse_park_list, SummitRef};
 use crate::time::{UtcDate, UtcTime};
 
 /// Stable primary key assigned by a [`crate::LogbookStore`].
@@ -149,39 +149,44 @@ impl Qso {
         }
     }
 
+    /// A contact from an ADIF record. The call, the date and the time must be
+    /// right. Any other value that has no place here, such as a band this log
+    /// does not know, is left out of its column and stays in `adif_fields` as
+    /// it was written, so one odd field never costs the contact.
     pub fn from_fields(fields: &[AdifField]) -> Result<Self, DomainError> {
         let call = required_call(fields, "CALL")?;
         let qso_date = UtcDate::parse_adif(required(fields, "QSO_DATE")?)?;
         let time_on = UtcTime::parse_adif(required(fields, "TIME_ON")?)?;
         let mut qso = Self::new(call, qso_date, time_on);
-        qso.station_call = optional_call(fields, "STATION_CALLSIGN")?;
-        qso.operator = optional_call(fields, "OPERATOR")?;
-        qso.time_off = optional(fields, "TIME_OFF")
-            .map(UtcTime::parse_adif)
-            .transpose()?;
-        qso.band = optional(fields, "BAND").map(Band::parse).transpose()?;
+        qso.station_call = readable(fields, "STATION_CALLSIGN", Callsign::parse);
+        qso.operator = readable(fields, "OPERATOR", Callsign::parse);
+        qso.time_off = readable(fields, "TIME_OFF", UtcTime::parse_adif);
+        qso.band = readable(fields, "BAND", Band::parse);
         qso.mode = optional(fields, "MODE").map(Mode::parse);
         qso.submode = optional(fields, "SUBMODE").map(str::to_string);
-        qso.freq_hz = optional(fields, "FREQ").map(parse_mhz_to_hz).transpose()?;
-        if qso.band.is_none() {
-            if let Some(hz) = qso.freq_hz {
-                qso.band = Band::from_hz(hz);
-            }
+        qso.freq_hz = readable(fields, "FREQ", parse_mhz_to_hz);
+        match (qso.band, qso.freq_hz) {
+            (None, Some(hz)) => qso.band = Band::from_hz(hz),
+            (Some(band), Some(hz)) if !band.contains_hz(hz) => qso.freq_hz = None,
+            _ => {}
         }
-        qso.rst_sent = optional(fields, "RST_SENT").map(str::to_string);
-        qso.rst_rcvd = optional(fields, "RST_RCVD").map(str::to_string);
-        qso.grid = optional(fields, "GRIDSQUARE")
-            .map(Grid::parse)
-            .transpose()?;
+        let report = |name| {
+            optional(fields, name)
+                .filter(|r| check_report(r).is_ok())
+                .map(str::to_string)
+        };
+        qso.rst_sent = report("RST_SENT");
+        qso.rst_rcvd = report("RST_RCVD");
+        qso.grid = readable(fields, "GRIDSQUARE", Grid::parse);
         // 0 says the station is in no entity. See `in_no_entity`.
-        qso.dxcc = optional_u16(fields, "DXCC")?.filter(|entity| *entity != 0);
-        qso.state = optional(fields, "STATE").map(|s| s.trim().to_ascii_uppercase());
-        qso.cqz = optional_u8(fields, "CQZ")?;
-        qso.ituz = optional_u8(fields, "ITUZ")?;
-        qso.iota = optional(fields, "IOTA").map(|s| s.trim().to_ascii_uppercase());
-        qso.sig = optional(fields, "SIG").map(|s| s.trim().to_ascii_uppercase());
+        qso.dxcc = number(fields, "DXCC").filter(|n| dxcc_ok(*n));
+        qso.state = upper(fields, "STATE").filter(|s| state_ok(s));
+        qso.cqz = number(fields, "CQZ").filter(|n| CQ_ZONES.contains(n));
+        qso.ituz = number(fields, "ITUZ").filter(|n| ITU_ZONES.contains(n));
+        qso.iota = upper(fields, "IOTA").filter(|s| iota_ok(s));
+        qso.sig = upper(fields, "SIG");
         qso.sig_info = optional(fields, "SIG_INFO").map(str::to_string);
-        qso.my_sig = optional(fields, "MY_SIG").map(|s| s.trim().to_ascii_uppercase());
+        qso.my_sig = upper(fields, "MY_SIG");
         qso.my_sig_info = optional(fields, "MY_SIG_INFO").map(str::to_string);
         // A file with only the POTA-, SOTA- or WWFF-specific field still names
         // the place. The first of these wins when a record carries several.
@@ -201,6 +206,15 @@ impl Qso {
                     qso.my_sig = Some(program.into());
                     qso.my_sig_info = Some(reference.to_string());
                 }
+            }
+        }
+        // A park or summit in no known form names no place.
+        for (sig, info) in [
+            (&mut qso.sig, &mut qso.sig_info),
+            (&mut qso.my_sig, &mut qso.my_sig_info),
+        ] {
+            if !place_ok(sig.as_deref(), info.as_deref()) {
+                (*sig, *info) = (None, None);
             }
         }
         qso.comment = optional(fields, "COMMENT").map(str::to_string);
@@ -234,17 +248,17 @@ impl Qso {
             check_report(report)?;
         }
         if let Some(dxcc) = self.dxcc {
-            if dxcc == 0 || dxcc > 2000 {
+            if !dxcc_ok(dxcc) {
                 return Err(DomainError::Message(format!("dxcc entity {dxcc}")));
             }
         }
         if let Some(zone) = self.cqz {
-            if !(1..=40).contains(&zone) {
+            if !CQ_ZONES.contains(&zone) {
                 return Err(DomainError::Message(format!("cq zone {zone}")));
             }
         }
         if let Some(zone) = self.ituz {
-            if !(1..=90).contains(&zone) {
+            if !ITU_ZONES.contains(&zone) {
                 return Err(DomainError::Message(format!("itu zone {zone}")));
             }
         }
@@ -254,7 +268,7 @@ impl Qso {
             }
         }
         if let Some(state) = &self.state {
-            if state.len() != 2 || !state.chars().all(|c| c.is_ascii_alphabetic()) {
+            if !state_ok(state) {
                 return Err(DomainError::Message(format!("invalid state `{state}`")));
             }
         }
@@ -269,8 +283,9 @@ impl Qso {
     /// ADIF fields for export.
     ///
     /// An unchanged imported field keeps its original text and type indicator.
-    /// A value the operator edited is rewritten. Fields that were never part of
-    /// the ADIF vocabulary stay in their original order.
+    /// A value the operator edited is rewritten, and one that has no place in
+    /// a column stays as it came. Fields that were never part of the ADIF
+    /// vocabulary stay in their original order.
     pub fn to_fields(&self) -> Vec<AdifField> {
         if self.adif_fields.is_empty() {
             return KNOWN
@@ -280,6 +295,9 @@ impl Qso {
         }
         let mut out = Vec::with_capacity(self.adif_fields.len());
         let mut seen = BTreeSet::new();
+        // The record as it was read, to tell a value that never had a place in
+        // a column from one the operator took out.
+        let as_read = std::cell::OnceCell::new();
         for existing in &self.adif_fields {
             if !is_known(&existing.name) {
                 out.push(existing.clone());
@@ -298,7 +316,18 @@ impl Qso {
                         .or_else(|| type_for(&existing.name).map(str::to_string)),
                     value,
                 }),
-                None => {}
+                None if existing.value.trim().is_empty() => {}
+                // Read in any form. Its words may have gone to the other field.
+                None if is_exchange(&existing.name) => {}
+                None => {
+                    let as_read = as_read.get_or_init(|| Self::from_fields(&self.adif_fields).ok());
+                    if as_read
+                        .as_ref()
+                        .is_some_and(|q| q.canonical(&existing.name).is_none())
+                    {
+                        out.push(existing.clone());
+                    }
+                }
             }
         }
         for name in KNOWN {
@@ -393,6 +422,10 @@ impl Qso {
             .then(|| field(&self.adif_fields, ref_name).map(str::to_string))
             .flatten()
     }
+}
+
+fn is_exchange(name: &str) -> bool {
+    matches!(name, "STX" | "STX_STRING" | "SRX" | "SRX_STRING")
 }
 
 /// Whether an exchange is a number alone, which ADIF keeps in `STX` and
@@ -518,8 +551,10 @@ fn equivalent(name: &str, original: &str, canonical: &str) -> bool {
         return true;
     }
     match name {
-        "CALL" | "STATION_CALLSIGN" | "OPERATOR" | "GRIDSQUARE" | "MODE" | "BAND" | "SIG"
-        | "MY_SIG" | "STATE" | "IOTA" => original.trim().eq_ignore_ascii_case(canonical),
+        // A longer locator than is kept here.
+        "GRIDSQUARE" => Grid::parse(original).is_ok_and(|g| g.as_str() == canonical),
+        "CALL" | "STATION_CALLSIGN" | "OPERATOR" | "MODE" | "BAND" | "SIG" | "MY_SIG" | "STATE"
+        | "IOTA" => original.trim().eq_ignore_ascii_case(canonical),
         "QSO_DATE" => {
             UtcDate::parse_adif(original)
                 .ok()
@@ -571,33 +606,50 @@ fn required_call(fields: &[AdifField], name: &'static str) -> Result<Callsign, D
     Callsign::parse(required(fields, name)?)
 }
 
-fn optional_call(fields: &[AdifField], name: &str) -> Result<Option<Callsign>, DomainError> {
-    optional(fields, name).map(Callsign::parse).transpose()
+/// The value when it can be read as what the field is for.
+fn readable<T>(
+    fields: &[AdifField],
+    name: &str,
+    read: impl Fn(&str) -> Result<T, DomainError>,
+) -> Option<T> {
+    optional(fields, name).and_then(|value| read(value).ok())
 }
 
-fn optional_u16(fields: &[AdifField], name: &'static str) -> Result<Option<u16>, DomainError> {
-    match optional(fields, name) {
-        None => Ok(None),
-        Some(value) => value
-            .trim()
-            .parse()
-            .map(Some)
-            .map_err(|_| DomainError::Message(format!("invalid {name} `{value}`"))),
+fn number<T: std::str::FromStr>(fields: &[AdifField], name: &str) -> Option<T> {
+    optional(fields, name)?.trim().parse().ok()
+}
+
+fn upper(fields: &[AdifField], name: &str) -> Option<String> {
+    optional(fields, name)
+        .map(|value| value.trim().to_ascii_uppercase())
+        .filter(|value| !value.is_empty())
+}
+
+const CQ_ZONES: std::ops::RangeInclusive<u8> = 1..=40;
+const ITU_ZONES: std::ops::RangeInclusive<u8> = 1..=90;
+
+fn dxcc_ok(entity: u16) -> bool {
+    (1..=2000).contains(&entity)
+}
+
+/// ADIF's code of a state, province or other part of a country, such as `NH`,
+/// `13` in Japan or `NSW` in Australia.
+fn state_ok(state: &str) -> bool {
+    (1..=3).contains(&state.len()) && state.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// Whether a program's reference has the form that program uses.
+fn place_ok(sig: Option<&str>, info: Option<&str>) -> bool {
+    let info = info.unwrap_or("");
+    match sig {
+        Some("POTA") => parse_park_list(info).is_ok(),
+        Some("SOTA") => SummitRef::parse(info).is_ok(),
+        _ => true,
     }
 }
 
-fn optional_u8(fields: &[AdifField], name: &'static str) -> Result<Option<u8>, DomainError> {
-    match optional(fields, name) {
-        None => Ok(None),
-        Some(value) => value
-            .trim()
-            .parse()
-            .map(Some)
-            .map_err(|_| DomainError::Message(format!("invalid {name} `{value}`"))),
-    }
-}
-
-fn check_report(report: &str) -> Result<(), DomainError> {
+/// Whether a signal report can be kept: 1 to 8 characters.
+pub fn check_report(report: &str) -> Result<(), DomainError> {
     if (1..=8).contains(&report.len()) && !report.chars().any(|c| c.is_control()) {
         Ok(())
     } else {
@@ -912,6 +964,77 @@ mod tests {
         let fields = both.to_fields();
         assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("US-9998"));
         assert_eq!(get(&fields, "SOTA_REF").as_deref(), Some("W1/HA-001"));
+    }
+
+    #[test]
+    fn a_value_with_no_place_here_stays_in_the_record_and_costs_nothing() {
+        let odd = [
+            ("BAND", "630M"),
+            ("FREQ", "0.4742"),
+            ("STATION_CALLSIGN", "club station"),
+            ("OPERATOR", "Sam"),
+            ("TIME_OFF", "2460"),
+            ("RST_SENT", "599 001 NH"),
+            ("RST_RCVD", "579"),
+            ("GRIDSQUARE", "FN"),
+            ("DXCC", "none"),
+            ("STATE", "Ontario"),
+            ("CQZ", "0"),
+            ("ITUZ", "99"),
+            ("IOTA", "NA-5"),
+            ("SIG", "POTA"),
+            ("SIG_INFO", "some park"),
+            ("MY_SOTA_REF", "a hill"),
+        ];
+        let fields = record(&odd);
+        let mut qso = Qso::from_fields(&fields).unwrap();
+        qso.validate().unwrap();
+        assert_eq!((qso.band, qso.freq_hz), (None, Some(474_200)));
+        assert_eq!(qso.rst_rcvd.as_deref(), Some("579"));
+        assert!(qso.operator.is_none() && qso.sig.is_none() && qso.my_sig.is_none());
+        assert_eq!(qso.to_fields(), fields);
+
+        // What the operator puts in goes in its place, and a value that was
+        // read and is taken out is gone.
+        qso.band = Some(Band::M20);
+        qso.freq_hz = None;
+        qso.rst_rcvd = None;
+        let now = qso.to_fields();
+        assert_eq!(get(&now, "BAND").as_deref(), Some("20M"));
+        assert_eq!(get(&now, "FREQ"), None);
+        assert_eq!(get(&now, "RST_RCVD"), None);
+        assert_eq!(get(&now, "STATE").as_deref(), Some("Ontario"));
+    }
+
+    #[test]
+    fn values_of_other_countries_and_finer_places_are_read() {
+        for state in ["13", "NSW", "M", "108"] {
+            let qso = Qso::from_fields(&record(&[("STATE", state)])).unwrap();
+            assert_eq!(qso.state.as_deref(), Some(state));
+        }
+        // The band and the frequency disagree: the band counts.
+        let fields = record(&[("BAND", "20M"), ("FREQ", "7.03")]);
+        let qso = Qso::from_fields(&fields).unwrap();
+        assert_eq!((qso.band, qso.freq_hz), (Some(Band::M20), None));
+        assert_eq!(qso.to_fields(), fields);
+        // 60 m is wider in some countries than in the ITU table.
+        let uk = Qso::from_fields(&record(&[("BAND", "60M"), ("FREQ", "5.2625")])).unwrap();
+        assert_eq!(uk.freq_hz, Some(5_262_500));
+
+        let fields = record(&[
+            ("GRIDSQUARE", "FN31pr12"),
+            ("SIG", "POTA"),
+            ("SIG_INFO", "US-9998@US-NH,US-9999"),
+        ]);
+        let qso = Qso::from_fields(&fields).unwrap();
+        assert_eq!(qso.grid.as_ref().unwrap().as_str(), "FN31PR");
+        let parks = qso.activity().unwrap().pota.unwrap().their_parks;
+        assert_eq!(parks.len(), 2);
+        assert_eq!(parks[0].as_str(), "US-9998");
+        assert_eq!(
+            get(&qso.to_fields(), "GRIDSQUARE").as_deref(),
+            Some("FN31pr12")
+        );
     }
 
     /// ADIF writes `DXCC` 0 for a station in no entity, such as one at sea.

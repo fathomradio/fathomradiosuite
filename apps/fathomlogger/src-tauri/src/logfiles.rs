@@ -139,7 +139,7 @@ impl LogFiles {
         let mut choice = self.choice.clone();
         change(&mut choice);
         let text = serde_json::to_vec_pretty(&choice).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text)
+        crate::keep::write(&self.file, text)
             .map_err(|e| format!("cannot keep the list of log files: {e}"))?;
         self.choice = choice;
         Ok(())
@@ -376,7 +376,7 @@ fn read(path: &Path, now_ms: i64) -> Result<Loaded, String> {
     if !about.is_file() || about.len() > MAX_FILE {
         return Err(told(&"not a log file of a usual size"));
     }
-    let text = std::fs::read_to_string(path).map_err(|e| told(&e))?;
+    let text = fathomlogger_adif::read_text(path).map_err(|e| told(&e))?;
     let adif = fathomlogger_adif::parse(&text).map_err(|e| told(&e))?;
     let all = adif.records.len();
     let mut qsos = Vec::with_capacity(all);
