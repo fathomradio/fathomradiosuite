@@ -672,7 +672,7 @@ export type MessageSent =
   | { kind: "oldStation" }
   | { kind: "refused"; problem: string }
 
-export type SyncTarget = "lotw" | "qrz" | "club_log" | "eqsl" | "hrdlog" | "pota"
+export type SyncTarget = "lotw" | "qrz" | "club_log" | "eqsl" | "hrdlog"
 
 /** The services the Logger reaches itself. */
 export type ServiceTarget = "qrz" | "club_log" | "eqsl" | "hrdlog"
@@ -711,7 +711,7 @@ export type AutoSend = { target: SyncTarget; held: string }
 export type TargetView = {
   target: SyncTarget
   name: string
-  /** What the target takes: every contact, or park activations. */
+  /** What the target takes, such as every contact. */
   takes: string
   on: boolean
   /** Waiting to be sent, including those waiting to retry. */

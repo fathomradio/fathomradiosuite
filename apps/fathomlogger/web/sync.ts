@@ -20,7 +20,6 @@ export const SYNC_TARGETS: readonly (readonly [SyncTarget, string, string])[] = 
   ["club_log", "Club Log", "every contact"],
   ["eqsl", "eQSL", "every contact"],
   ["hrdlog", "HRDLOG.net", "every contact"],
-  ["pota", "POTA", "park activations"],
 ]
 
 const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

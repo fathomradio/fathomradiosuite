@@ -5067,7 +5067,7 @@ function SyncSection({ backend, logged, own, onSaid }: { backend: Backend; logge
   return (
     <SettingsGroup title="Online logs">
       <p className="mb-2 text-xs text-muted">
-        All are off until you turn them on. While one is on, each contact you log or correct waits in its queue. Nothing is sent until you press Send now or turn on automatic sending. POTA cannot be sent to from here yet: export its contacts and upload the file.
+        All are off until you turn them on. While one is on, each contact you log or correct waits in its queue. Nothing is sent until you press Send now or turn on automatic sending. For POTA, save the file for each park and upload it on the POTA site.
       </p>
       <ul className="flex flex-col gap-2">
         {targets.map((t) => (

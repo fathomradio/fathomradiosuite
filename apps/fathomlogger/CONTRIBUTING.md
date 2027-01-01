@@ -63,7 +63,7 @@ The station computer includes a Raspberry Pi 5. The logger has to run there on i
 
 ## Product rules
 
-- **Privacy.** LoTW, QRZ Logbook, ClubLog, eQSL, POTA uploads, spot sources, and callsign lookup are off until the operator enables that target. No telemetry.
+- **Privacy.** LoTW, QRZ Logbook, ClubLog, eQSL, spot sources, and callsign lookup are off until the operator enables that target. No telemetry.
 - **Radio.** Serial line settings follow the radio's driver defaults unless the operator set them.
 - **Log.** SQLite on disk is the source of truth. `spawn_logbook` owns the connection. Import and export keep every ADIF field, including application-defined and user-defined fields.
 

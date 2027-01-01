@@ -262,9 +262,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const voiceMessages: Record<string, VoiceMessage[]> = {}
   let radioHolder: RadioHolderView = { on: false, kind: "n3fjp", address: "127.0.0.1:1100", tune: false, fill: false, contacts: false, connected: false, program: "", freqHz: 0, stored: 0, problem: "" }
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
-  const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
   const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {
-    for (const t of targets) if (takes(t, r)) waiting.get(t)!.add(r.id)
+    for (const t of targets) waiting.get(t)!.add(r.id)
   }
   const syncStatus = async (): Promise<TargetView[]> =>
     SYNC_TARGETS.map(([target, name, what]) => ({

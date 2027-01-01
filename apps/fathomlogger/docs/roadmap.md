@@ -10,7 +10,7 @@ The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with
 
 On 2027-01-01.
 
-- **To build:** the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 451 of 547 are built.
+- **To build:** the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 451 of 546 are built.
 - **Goals:** nothing is left to build in this app. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for data:** the status of QSL bureaus, for which no public list was found (L016).
 - **Decided against on 2027-01-01,** as they need someone's permission first: a live SOTA feed ([#221](https://github.com/fathomradio/fathomlogger/issues/221), L046) and sending spots to the Parks on the Air site ([#222](https://github.com/fathomradio/fathomlogger/issues/222)). Spots still go out through a cluster, and the POTA and WWFF sites are still read.
@@ -129,14 +129,13 @@ The queue in `fathomlogger-sync` gains real transports. Each target has its own 
 - ClubLog.
 - eQSL.
 - HRDLOG.net.
-- POTA uploads.
 - Callsign lookup with a local cache so a later lookup works offline.
 
 Retries, the lease, and conflicts stay in the queue. A conflict is shown to the operator. The logger does not overwrite either side on its own.
 
 Acceptance: with the network disabled, a logged QSO sits in `sync_jobs` until the target is enabled. A forced conflict stays in `conflict` and is absent from `due`.
 
-Status: the settings drawer's Sync section has one switch per upload target (LoTW, QRZ Logbook, Club Log, eQSL, HRDLOG.net, POTA), all off by default and kept in the logbook file (schema 008). While a target is on, every contact saved from the entry line, an import or the station bus is queued for it as an ADIF record. POTA takes park activations only. A correction or bulk correction updates a waiting job, or queues the contact again once it was sent. Delete withdraws a waiting job and restore queues it again. Changes to confirmation and upload-status fields send nothing. **Queue earlier** adds the contacts from before the switch, once. Each target shows waiting, sent, failed and conflict counts and the last error, and **Retry failed** starts failed jobs again from the first attempt. Off keeps the queue. **Send now** sends the LoTW queue by TQSL, for one station call and location at a time. QRZ Logbook, Club Log, eQSL and HRDLOG.net are sent to directly, with the operator's own key for each. Each can also send by itself, off by default, and the waiting contacts can be listed and exported. POTA only queues contacts. For its site the window saves a file for each park and day, which the operator uploads there. Callsign lookup asks QRZ, HamQTH and Callook in the operator's order, keeps the answers beside the logbook and uses the log last.
+Status: the settings drawer's Sync section has one switch per upload target (LoTW, QRZ Logbook, Club Log, eQSL, HRDLOG.net), all off by default and kept in the logbook file (schema 008). While a target is on, every contact saved from the entry line, an import or the station bus is queued for it as an ADIF record. A correction or bulk correction updates a waiting job, or queues the contact again once it was sent. Delete withdraws a waiting job and restore queues it again. Changes to confirmation and upload-status fields send nothing. **Queue earlier** adds the contacts from before the switch, once. Each target shows waiting, sent, failed and conflict counts and the last error, and **Retry failed** starts failed jobs again from the first attempt. Off keeps the queue. **Send now** sends the LoTW queue by TQSL, for one station call and location at a time. QRZ Logbook, Club Log, eQSL and HRDLOG.net are sent to directly, with the operator's own key for each. Each can also send by itself, off by default, and the waiting contacts can be listed and exported. There is no upload to the POTA site, decided on 2027-01-01. For it the window saves a file for each park and day, which the operator uploads there. Callsign lookup asks QRZ, HamQTH and Callook in the operator's order, keeps the answers beside the logbook and uses the log last.
 
 ## Phase 6 — Suite hub
 

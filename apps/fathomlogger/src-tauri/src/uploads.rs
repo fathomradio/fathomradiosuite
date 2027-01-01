@@ -738,7 +738,7 @@ mod tests {
         let qrz = SyncTarget::Qrz;
         assert!(uploads.login(qrz).is_err(), "nothing saved");
         assert!(uploads
-            .set_account(SyncTarget::Pota, "N0CALL", "", "x")
+            .set_account(SyncTarget::CallsignLookup, "N0CALL", "", "x")
             .is_err());
         assert!(uploads.set_account(qrz, "N0CALL", "", "a\nb").is_err());
         uploads.set_account(qrz, "n0call", "", "ABCD-1234").unwrap();

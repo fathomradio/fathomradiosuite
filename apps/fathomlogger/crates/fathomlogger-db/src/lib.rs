@@ -38,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/012_shifts.sql"),
     include_str!("../sql/013_antennas.sql"),
     include_str!("../sql/014_qtcs.sql"),
+    include_str!("../sql/015_no_pota_queue.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -1905,6 +1906,44 @@ mod tests {
         assert!(db.insert_qso_once(&key, &sample()).unwrap().inserted());
         assert!(!db.insert_qso_once(&key, &sample()).unwrap().inserted());
         assert_eq!(db.search("", 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_log_with_the_old_pota_queue_opens_without_it() {
+        let file = TempDb::new();
+        {
+            let mut conn = Connection::open(&file.path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
+            )
+            .unwrap();
+            for (i, script) in MIGRATIONS[..14].iter().enumerate() {
+                let tx = conn.transaction().unwrap();
+                tx.execute_batch(script).unwrap();
+                tx.execute(
+                    "INSERT INTO schema_migrations VALUES (?1, 'applied')",
+                    params![i as i64 + 1],
+                )
+                .unwrap();
+                tx.commit().unwrap();
+            }
+            insert(&conn, &sample()).unwrap();
+            conn.execute_batch(
+                "INSERT INTO sync_targets (target, enabled_at_ms) VALUES ('lotw', 5), ('pota', 6);
+                 INSERT INTO sync_jobs (target, qso_id, state, attempts, max_attempts, next_attempt_ms, payload)
+                 VALUES ('lotw', 1, 'pending', 0, 3, 0, 'a'), ('pota', 1, 'pending', 0, 3, 0, 'a');",
+            )
+            .unwrap();
+        }
+        let db = file.open();
+        assert_eq!(
+            LogbookStore::sync_targets(&db).unwrap(),
+            vec![(SyncTarget::Lotw, 5)]
+        );
+        let jobs = LogbookStore::sync_jobs(&db).unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].target, SyncTarget::Lotw);
+        assert_eq!(db.search("", 10).unwrap().len(), 1, "the contact stays");
     }
 
     #[test]

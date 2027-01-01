@@ -241,7 +241,7 @@ mod tests {
             got
         };
         assert_eq!(tick(SETTLE_MS * 9, Outcome::Sent), 0, "off to begin with");
-        assert!(uploads.set_auto(SyncTarget::Pota, true).is_err());
+        assert!(uploads.set_auto(SyncTarget::CallsignLookup, true).is_err());
         uploads.set_auto(target, true).unwrap();
         assert_eq!(tick(SETTLE_MS / 2, Outcome::Sent), 0, "not settled");
         let first = SETTLE_MS + 1_000;

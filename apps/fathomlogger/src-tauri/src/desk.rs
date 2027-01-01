@@ -271,7 +271,6 @@ const UPLOAD_TARGETS: &[(SyncTarget, &str, &str)] = &[
     (SyncTarget::ClubLog, "Club Log", "every contact"),
     (SyncTarget::Eqsl, "eQSL", "every contact"),
     (SyncTarget::Hrdlog, "HRDLOG.net", "every contact"),
-    (SyncTarget::Pota, "POTA", "park activations"),
 ];
 
 /// One upload target in the Sync settings.
@@ -280,7 +279,7 @@ const UPLOAD_TARGETS: &[(SyncTarget, &str, &str)] = &[
 pub struct TargetView {
     pub target: SyncTarget,
     pub name: String,
-    /// What the target takes: every contact, or park activations.
+    /// What the target takes, such as every contact.
     pub takes: String,
     pub on: bool,
     /// Waiting to be sent, including those waiting to retry.
@@ -304,19 +303,8 @@ fn status_field(name: &str) -> bool {
         || name.contains("_QSO_DOWNLOAD")
 }
 
-/// The ADIF record `target` would receive for `qso`, or `None` when it does
-/// not take the contact.
-fn upload_payload(qso: &Qso, target: SyncTarget) -> Option<String> {
-    if target == SyncTarget::Pota {
-        let activates = qso
-            .activity()
-            .ok()
-            .and_then(|a| a.pota)
-            .is_some_and(|p| !p.my_parks.is_empty());
-        if !activates {
-            return None;
-        }
-    }
+/// The ADIF record `target` would receive for `qso`.
+fn upload_payload(qso: &Qso, target: SyncTarget) -> String {
     let record = qso
         .to_fields()
         .into_iter()
@@ -326,10 +314,10 @@ fn upload_payload(qso: &Qso, target: SyncTarget) -> Option<String> {
                 || SHARED_FIELDS.iter().any(|n| f.name.eq_ignore_ascii_case(n))
         })
         .collect();
-    Some(fathomlogger_adif::write(&AdifFile {
+    fathomlogger_adif::write(&AdifFile {
         header: Vec::new(),
         records: vec![record],
-    }))
+    })
 }
 
 /// How long contacts wait when a service cannot be reached.
@@ -2941,7 +2929,7 @@ impl Desk {
         for &target in targets {
             let items: Vec<_> = contacts
                 .iter()
-                .map(|(id, q)| (*id, q.as_ref().and_then(|q| upload_payload(q, target))))
+                .map(|(id, q)| (*id, q.as_ref().map(|q| upload_payload(q, target))))
                 .collect();
             let done = queue.refresh(target, &items, now_ms());
             save.extend(done.saved.iter().filter_map(|id| queue.job(*id).cloned()));
@@ -6199,7 +6187,7 @@ mod tests {
         );
         // These notes are the club's own, so no upload carries them.
         for (target, _, _) in UPLOAD_TARGETS {
-            let sent = upload_payload(&helped, *target).unwrap_or_default();
+            let sent = upload_payload(&helped, *target);
             assert!(!sent.contains("POSITION") && !sent.contains("ENTERED_BY"));
         }
         assert!(helped
@@ -6669,11 +6657,10 @@ mod tests {
         let before = saved(desk.log(&line("K1ABC"), false, at("190000")).unwrap());
         // Every target starts off, and nothing is queued while it is.
         let off = desk.sync_status().unwrap();
-        assert_eq!(off.len(), 6);
+        assert_eq!(off.len(), 5);
         assert!(off.iter().all(|t| !t.on && t.waiting == 0));
 
         desk.set_sync_target(SyncTarget::Lotw, true).unwrap();
-        desk.set_sync_target(SyncTarget::Pota, true).unwrap();
         let after = saved(desk.log(&line("W1AMXY"), false, at("190100")).unwrap());
         let lotw = |desk: &Desk| {
             desk.sync_status()
@@ -6683,9 +6670,6 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(lotw(&desk).waiting, 1, "only the contact after the switch");
-        // POTA takes park activations only.
-        let pota = desk.sync_status().unwrap()[5].clone();
-        assert_eq!((pota.target, pota.waiting), (SyncTarget::Pota, 0));
 
         // Earlier contacts join on request, once.
         assert_eq!(
