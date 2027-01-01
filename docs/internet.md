@@ -16,6 +16,7 @@ Everything the suite needs to receive, decode, send, log and show a map is on th
 | FathomLogger | Live contest score | Contest Online ScoreBoard | Your account, and the score, categories and place of your entry |
 | FathomLogger | Space weather, aurora, highest usable frequency and the picture of the sun | NOAA | Nothing about you |
 | FathomLogger | US weather radar | NOAA's public store at Amazon | Nothing about you |
+| FathomLogger | Street map, and areas of it kept for use offline | OpenFreeMap | Which part of the map you look at or keep |
 | FathomLogger | New versions | fathomradio.com, and GitHub for a version you download | Nothing about you |
 | FathomSatellite, its local app | Orbital elements and transmitters | CelesTrak, AMSAT, SatNOGS, or an address you add | Your account where one is needed |
 | FathomSatellite, its local app | Announcements on a phone | The address you enter | The words of the announcement |

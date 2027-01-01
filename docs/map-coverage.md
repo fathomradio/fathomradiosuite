@@ -14,15 +14,15 @@ Sorted on 2026-12-30. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
-| Done | M002, M006, M007, M009, M010, M012, M021, M022, M025, M029, M030 | 11 |
+| Done | M002, M006, M007, M009, M010, M011, M012, M021, M022, M025, M029, M030 | 12 |
 | Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M001, M004, M005, M013, M015, M017, M018, M019, M020, M023, M024, M027, M028 | 13 |
-| To build | M008, M011 | 2 |
+| To build | M008 | 1 |
 | Waits for a document, data, a license or a decision | M003, M014, M026 | 3 |
 | Decided against for now | M016 | 1 |
 
 **To build**
 
-- M008, M011: street maps and the borders of time zones, from OpenStreetMap data.
+- M008: terrain, ocean depth and imagery, from a public domain source that is still to be found. Street maps are built.
 
 **Waits for a document**
 
@@ -41,10 +41,10 @@ Sorted on 2026-12-30. The rows below have the details.
 - [ ] **M005** Fit the view to incoming calls and outline directed CQ regions. Offer labeled entity-level context for missing grids without fabricating a station coordinate. Progress: **Fit** shows the stations heard or calling. The map package outlines the continent, state or province a directed CQ is for, and the entity of a station without a grid, labeled as what the call stands for. FathomLogger shows both. Open: a check with real traffic (#7).
 - [x] **M006** Draw separate own, third-party and reception paths. Adjust line style and direction animation, including a static reduced-motion view.
 - [x] **M007** Switch between Mercator and a home-centered azimuthal equidistant projection. Validate bearing, poles, date line and antipodal behavior.
-- [ ] **M008** Offer more than 35 licensed street, terrain, ocean, imagery, dark and light choices. Include offline maps, attribution, brightness, background and automatic night switching.
+- [ ] **M008** Offer more than 35 licensed street, terrain, ocean, imagery, dark and light choices. Include offline maps, attribution, brightness, background and automatic night switching. Progress: street maps in eight light and dark styles, with brightness, names, another style while the sun is down at home, and credit to OpenStreetMap on the map. They are off until turned on. FathomLogger gets them from OpenFreeMap and keeps chosen areas for use offline. Mercator maps only, with main roads and not every street. Open: terrain, ocean depth and imagery, more choices, and a look in the installed app (#7).
 - [x] **M009** Render adjustable night shading at horizon, civil, nautical and astronomical thresholds.
 - [x] **M010** Draw configurable range rings, major parallels and meridians and labeled Maidenhead lines with independent styling.
-- [ ] **M011** Inspect time-zone boundaries, UTC offsets and the local date and time at a point. Progress: the map package gives the date, time and offset at any cell, from the public domain tz database, and ship's time at sea. FathomLogger and FathomDigital show it. Open: boundaries, which may come from OpenStreetMap data since 2027-01-01, as the only public domain outlines are of 2012.
+- [x] **M011** Inspect time-zone boundaries, UTC offsets and the local date and time at a point. Progress: the map package gives the date, time and offset at any cell, from the public domain tz database and the outline of the zone, and ship's time at sea. FathomLogger and FathomDigital show it. The borders of the time zones in use in 2026 can be drawn, and the local time follows them. They come from OpenStreetMap data, with its credit.
 - [x] **M012** Plot the sublunar point. Show lunar azimuth and elevation from home with below-horizon and low-elevation warnings.
 - [ ] **M013** Overlay US weather radar with ten-minute refresh, timestamp and stale-state handling. Progress: FathomLogger draws rain in three strengths from NOAA's radar mosaic, only when turned on. It asks every ten minutes, gives the time of the picture, warns after 15 minutes and takes the rain off the map after 30. It covers the 48 contiguous states, not Alaska, Hawaii or the territories. Read with real pictures from NOAA. Open: a check in the installed app (#7).
 - [ ] **M014** Cycle or directly select MUF, NVIS critical frequency, sporadic E, aurora probability, VHF ducting and 6 m Es layers. Include legends, opacity and an eleven-hour Es time offset either way. Progress: FathomLogger draws the aurora over the map in three levels with a legend, from NOAA's forecast and only when turned on, as faint or strong as the operator likes. It draws the highest usable frequency over 3000 km or straight up (NVIS), worked out from NOAA's GloTEC model of the present state, with a legend by band. Open: sporadic E and VHF ducting, which need a public domain source, and the time offset.
