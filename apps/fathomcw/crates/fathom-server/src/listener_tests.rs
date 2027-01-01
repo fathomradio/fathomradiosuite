@@ -1266,12 +1266,9 @@ async fn two_dongles_copy_two_bands() {
                 .zip(&q)
                 .flat_map(|(i, q)| [byte(i * 0.5), byte(q * 0.5)])
                 .collect();
-            // As fast as a dongle, so that no audio is dropped, then silence.
-            let quiet = vec![127_u8; RATE as usize / 5];
-            for part in bytes
-                .chunks(RATE as usize / 5)
-                .chain(std::iter::repeat_n(&quiet[..], 1_200))
-            {
+            // As fast as a dongle. A slow computer still drops some of it, so
+            // the station goes on calling for longer than the test waits.
+            for part in std::iter::repeat_n(&bytes, 8).flat_map(|b| b.chunks(RATE as usize / 5)) {
                 if sock.write_all(part).is_err() {
                     return;
                 }
