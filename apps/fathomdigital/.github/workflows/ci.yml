@@ -9,6 +9,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push to main takes the place of a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rust:
     runs-on: ubuntu-latest
