@@ -257,7 +257,7 @@ MT63 sends 64 carriers at once and spreads each character over all of them and o
 
 Text comes late: 3 s at 1000 Hz with `short` and 6 s with `long`, half of that at 2000 Hz and twice at 500 Hz. The carriers share the power, so keep the level low enough that the ALC does not move. Only plain letters, digits and signs can be sent.
 
-In simulated noise the narrow kinds read down to about −10 dB in 2500 Hz, those of 1000 Hz to about −7 dB and those of 2000 Hz to about −4 dB. Clean recordings that another program made of 500 S, 500 L, 1000 L, 2000 S and 2000 L read. In the one of 1000 S the beginning was garbled.
+In simulated noise the narrow kinds read down to about −10 dB in 2500 Hz, those of 1000 Hz to about −7 dB and those of 2000 Hz to about −4 dB. Clean recordings that another program made in all six kinds read.
 
 ### Hell
 
@@ -495,7 +495,7 @@ A received message is shown again after each period with all of it so far. `…`
 
 In the window, choose one of the speeds under **Mode**. All stations have to use the same one to read each other. Click a message to start an answer: a report for a station that called, or both calls for you to go on from when the message was for you. The program never answers by itself, also not to commands such as `SNR?`, and it does not relay or keep messages for others. The messages are not given to the station.
 
-JS8 is written from the description and tables in the [js8](https://github.com/ibelinp/js8) project by Pieter Ibelings, under the MIT License. A two-minute recording made with other software was read in full. Nothing was tried on the air.
+JS8 is written from the description and tables in the [js8](https://github.com/ibelinp/js8) project by Pieter Ibelings, under the MIT License. A two-minute recording made with other software was read in full, and JS8Call and FathomDigital read each other at all four speeds. Nothing was tried on the air.
 
 ### JT65, JT9 and JT4
 
