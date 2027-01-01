@@ -8,7 +8,7 @@ import { arrowHead, dashes, observationShapes } from "./overlays.ts"
 import { trafficPaths, type TrafficKind } from "./paths.ts"
 import { byRank, groupMarkers } from "./groups.ts"
 import { DEFAULT_PINS, pinColor } from "./pins.ts"
-import { borders, type Region } from "./places.ts"
+import { borders, TIMEZONES_ATTRIBUTION, timezoneBorders, type Region } from "./places.ts"
 import { DEFAULT_DISPLAY, gridLabels, nightLayers, ringDistances, SQUARES_ZOOM, viewBounds, type LineKind, type MapDisplay } from "./display.ts"
 import { greatCirclePath, parseLocator, solarPosition, toLocator, type LatLon } from "./geo.ts"
 import {
@@ -189,6 +189,7 @@ export function MapView({
   const coastline = display ? display.lines.coast.on : plainCoast
   const showCountries = display?.lines.countries.on ?? false
   const showStates = display?.lines.states.on ?? false
+  const showZones = display?.lines.zones.on ?? false
   const maidenhead = display ? display.lines.grid.on : plainGrid
   const graticuleDeg = display ? (display.lines.meridians.on ? display.spacingDeg : 0) : plainSpacing
   const showParallels = display ? display.lines.parallels.on : plainParallels
@@ -219,11 +220,12 @@ export function MapView({
       coast: coastline ? coastlines().map(ln).join("") : "",
       countries: showCountries ? borders("countries").map(ln).join("") : "",
       states: showStates ? borders("states").map(ln).join("") : "",
+      zones: showZones ? timezoneBorders().map(ln).join("") : "",
       graticule: graticuleDeg > 0 ? graticule(graticuleDeg).map(ln).join("") : "",
       fields: maidenhead ? maidenheadLines(1).map(ln).join("") : "",
       parallels: showParallels ? majorParallels().map((p) => ln(p.line)).join("") : "",
     }
-  }, [projection, coastline, showCountries, showStates, graticuleDeg, maidenhead, showParallels])
+  }, [projection, coastline, showCountries, showStates, showZones, graticuleDeg, maidenhead, showParallels])
 
   const painted = useMemo(
     () =>
@@ -457,6 +459,7 @@ export function MapView({
           <path vectorEffect="non-scaling-stroke" d={base.parallels} {...drawn("parallels")} strokeDasharray="6 4" />
           <path vectorEffect="non-scaling-stroke" d={base.states} {...drawn("states")} />
           <path vectorEffect="non-scaling-stroke" d={base.countries} {...drawn("countries")} />
+          <path vectorEffect="non-scaling-stroke" d={base.zones} {...drawn("zones")} strokeDasharray="8 3" />
           <path vectorEffect="non-scaling-stroke" d={base.coast} {...drawn("coast")} />
           <path vectorEffect="non-scaling-stroke" d={base.fields} {...drawn("grid")} />
           {squares ? <path vectorEffect="non-scaling-stroke" d={squares} {...drawn("grid")} strokeWidth={drawn("grid").strokeWidth / 2} /> : null}
@@ -677,7 +680,7 @@ export function MapView({
               ? ` · ${formatDistance(cursor.distanceKm, distanceUnit)} · ${formatBearing(cursor.bearing)}`
               : "")
           : "\u00a0"}
-        {coastline ? <span className="float-right">{BASE_ATTRIBUTION}</span> : null}
+        {coastline || showZones ? <span className="float-right">{[coastline && BASE_ATTRIBUTION, showZones && TIMEZONES_ATTRIBUTION].filter(Boolean).join(" · ")}</span> : null}
       </figcaption>
     </figure>
   )

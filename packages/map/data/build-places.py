@@ -1,14 +1,11 @@
 """Rebuild src/places-data.ts from public domain sources:
 
-Natural Earth 1:110m countries, 1:50m states and provinces and 1:10m time
-zones, and the list of zones of the tz database. Usage:
+Natural Earth 1:110m countries and 1:50m states and provinces, and the list
+of zones of the tz database. Usage:
   python3 -I data/build-places.py ne_110m_admin_0_countries.geojson \
-    ne_50m_admin_1_states_provinces.geojson ne_10m_time_zones.geojson \
-    zone1970.tab NE_COMMIT TZ_COMMIT > src/places-data.ts
+    ne_50m_admin_1_states_provinces.geojson zone1970.tab NE_COMMIT TZ_COMMIT > src/places-data.ts
 
-Neighbors share each border once, so no gap opens between them. The zones of
-Natural Earth are those of 2012. Only North America is taken, where they
-still hold.
+Neighbors share each border once, so no gap opens between them.
 """
 import json
 import re
@@ -20,7 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from outlines import build, packed
 
-countries, states, areas_2012, zones, ne, tz = sys.argv[1:7]
+countries, states, zones, ne, tz = sys.argv[1:6]
 def show(name, arcs, areas):
     print(f"export const {name}_ARCS =\n  {json.dumps(packed(arcs))}")
     print(f"export const {name}: readonly (readonly [string, string, string])[] = [")
@@ -45,18 +42,6 @@ inner.sort(key=lambda one: one[0])
 land.sort(key=lambda one: one[0][1])
 
 
-def touches(geometry, west, south, east, north):
-    polygons = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
-    return any(west < lon < east and south < lat < north for polygon in polygons for lon, lat in polygon[0])
-
-
-old = [
-    ((str(round(f["properties"]["zone"] * 60)), f["properties"]["name"]), f["geometry"])
-    for f in json.load(open(areas_2012))["features"]
-    if -600 <= f["properties"]["zone"] * 60 <= -210 and touches(f["geometry"], -170, 24, -52, 72)
-]
-
-
 def degrees(text):
     sign = -1 if text[0] == "-" else 1
     digits = text[1:]
@@ -79,8 +64,6 @@ print(f"// nvkelso/natural-earth-vector@{ne[:12]}. Zones in use: tz database, eg
 print("// Arcs are delta-encoded lon,lat pairs in hundredths of a degree.")
 show("COUNTRIES", *build(land, 0, 0))
 show("STATES", *build(inner, 6, 400))
-print("/** Standard time in 2012, in minutes from UTC, in North America. */")
-show("OFFSETS", *build(old, 6, 400))
 SHORT = {"Africa": "AF", "Antarctica": "AN", "Asia": "AS", "Europe": "EU", "North America": "NA", "Oceania": "OC", "South America": "SA"}
 parts = {}
 for f in json.load(open(countries))["features"]:

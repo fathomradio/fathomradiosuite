@@ -1,5 +1,5 @@
 import { CELL_LABELS, describePrecision, type CellInspection } from "./cells.ts"
-import { describeLocalTime, placeAt } from "./places.ts"
+import { describeLocalTime, placeAt, TIMEZONES_ATTRIBUTION } from "./places.ts"
 import { formatAge, formatBearing, formatDistance } from "./stations.ts"
 
 export interface CellCardProps {
@@ -84,6 +84,7 @@ export function CellCard({ inspection, distanceUnit = "km", now, onLookup, onDet
         <dt className="text-muted">Status</dt>
         <dd>{status.length ? status.join(", ") : "not worked or heard"}</dd>
       </dl>
+      {place && place.zone.kind === "listed" ? <p className="text-xs text-muted">{TIMEZONES_ATTRIBUTION}</p> : null}
       {coarser ? (
         <p className="text-xs text-muted">
           These stations gave only {cell.locator}, which contains {inspection.locator}.

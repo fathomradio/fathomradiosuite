@@ -91,6 +91,7 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
         {line("coast")}
         {line("countries")}
         {line("states")}
+        {line("zones")}
         {line("meridians", (
           <select aria-label="Degrees between lines" className={box} value={display.spacingDeg} onChange={(e) => set({ spacingDeg: Number(e.currentTarget.value) })}>
             {SPACINGS_DEG.map((d) => <option key={d} value={d}>{d}°</option>)}

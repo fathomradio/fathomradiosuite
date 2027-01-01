@@ -1,15 +1,19 @@
 /**
  * What is at a place: the country, the state or province in the United States,
- * Canada and Australia, and the local time. All of it is bundled and public domain, so nothing is
- * fetched. The borders are coarse, up to some tens of kilometres off for
+ * Canada and Australia, and the local time. All of it is bundled, so nothing is
+ * fetched. The borders are public domain, and the outlines of the time zones
+ * are from OpenStreetMap: show `TIMEZONES_ATTRIBUTION` beside a local time. The borders are coarse, up to some tens of kilometres off for
  * countries, and are no statement about who owns what. A country here is not
  * a DXCC entity, and a callsign never gives a place.
  */
 
 import { isValidPosition, path, type LatLon } from "./geo.ts"
-import { COUNTRIES, COUNTRIES_ARCS, OFFSETS, OFFSETS_ARCS, STATES, STATES_ARCS, ZONES } from "./places-data.ts"
+import { COUNTRIES, COUNTRIES_ARCS, STATES, STATES_ARCS, ZONES } from "./places-data.ts"
+import { TIMEZONES, TIMEZONES_ARCS } from "./timezones-data.ts"
 
 export const PLACES_ATTRIBUTION = "Borders: Natural Earth (public domain)"
+/** The license asks for it wherever the outlines, or a time found with them, are shown. */
+export const TIMEZONES_ATTRIBUTION = "Time zones: © OpenStreetMap contributors (ODbL)"
 
 /** A country or a state with its outline. */
 export interface Region {
@@ -54,11 +58,11 @@ export function unpack(arcText: string, packed: Packed): Outlines {
 
 let countrySet: Outlines | undefined
 let stateSet: Outlines | undefined
-let offsetSet: Outlines | undefined
+let zoneSet: Outlines | undefined
+let zoneLines: LatLon[][] | undefined
 const land = () => (countrySet ??= unpack(COUNTRIES_ARCS, COUNTRIES))
 const inner = () => (stateSet ??= unpack(STATES_ARCS, STATES))
-
-const offsets = () => (offsetSet ??= unpack(OFFSETS_ARCS, OFFSETS)).regions
+const clocks = () => (zoneSet ??= unpack(TIMEZONES_ARCS, TIMEZONES))
 
 /** The countries, decoded once and shared. */
 export const countries = (): readonly Region[] => land().regions
@@ -66,6 +70,24 @@ export const countries = (): readonly Region[] => land().regions
 export const states = (): readonly Region[] => inner().regions
 /** Every border once, as lines: those of the countries, or of the states and provinces. */
 export const borders = (of: "countries" | "states"): readonly LatLon[][] => (of === "countries" ? land() : inner()).arcs
+
+/**
+ * The time zones on land and near its coasts. The code of each is one place in
+ * it, and places that will keep the same time from now on are one zone.
+ */
+export const timezones = (): readonly Region[] => clocks().regions
+/** The borders between time zones, each once. The edge along a coast is none. */
+export function timezoneBorders(): readonly LatLon[][] {
+  if (!zoneLines) {
+    const uses = new Map<number, number>()
+    for (const word of TIMEZONES.flatMap(([, , rings]) => rings.split(/[;,]/))) {
+      const n = Number(word)
+      uses.set(n < 0 ? ~n : n, (uses.get(n < 0 ? ~n : n) ?? 0) + 1)
+    }
+    zoneLines = clocks().arcs.filter((_, n) => uses.get(n) === 2)
+  }
+  return zoneLines
+}
 
 /**
  * The edge around regions taken together, without the borders between them.
@@ -128,64 +150,33 @@ export interface Place {
   zone: PlaceZone
 }
 
-/** Off a coast, a listed place this near still gives the time. */
-const COAST_KM = 300
-
-/** Provinces and states that keep one time, which the outlines of 2012 or the distance to a city could miss. */
-const ONE_ZONE: Record<string, string> = {
-  "US-AZ": "America/Phoenix",
-  "CA-YT": "America/Whitehorse",
-  "CA-SK": "America/Regina",
-  "AU-WA": "Australia/Perth",
-  "AU-NT": "Australia/Darwin",
-  "AU-SA": "Australia/Adelaide",
-  "AU-QLD": "Australia/Brisbane",
-  "AU-NSW": "Australia/Sydney",
-  "AU-ACT": "Australia/Sydney",
-  "AU-VIC": "Australia/Melbourne",
-  "AU-TAS": "Australia/Hobart",
-}
-/** Zones that a single state or province has. They count nowhere else. */
-const ONLY_IN: Record<string, string> = {
-  "America/Phoenix": "US-AZ",
-  "America/Regina": "CA-SK",
-  "America/Swift_Current": "CA-SK",
-  "America/Whitehorse": "CA-YT",
-  "America/Dawson": "CA-YT",
-  "America/Dawson_Creek": "CA-BC",
-  "America/Fort_Nelson": "CA-BC",
-}
+/** Off a coast, a listed place this near still gives the time for an island that the outlines lack. */
+const COAST_KM = 30
 
 /** Minutes from UTC in January and July, the lower one being standard time. */
 function habits(zone: Listed): readonly [number, number] {
   if (!zone.habits) {
-    const [a, b] = [0, 6].map((month) => localTime(listing(zone), new Date(Date.UTC(2026, month, 1)))?.offsetMinutes ?? NaN)
+    const [a, b] = [0, 6].map((month) => localTime(listing(zone), new Date(Date.UTC(2027, month, 1)))?.offsetMinutes ?? NaN)
     zone.habits = [a, b]
   }
   return zone.habits
 }
 
-const listing = ({ id }: Listed): PlaceZone => ({ kind: "listed", id, name: id.split("/").at(-1)!.replaceAll("_", " ") })
+const listing = ({ id }: Pick<Listed, "id">): PlaceZone => ({ kind: "listed", id, name: id.split("/").at(-1)!.replaceAll("_", " ") })
 
 function nearest(at: LatLon, among: readonly Listed[]): { zone: Listed; km: number } {
   return among.map((zone) => ({ zone, km: path(at, zone.at).distanceKm })).reduce((a, b) => (b.km < a.km ? b : a))
 }
 
-function zoneIn(at: LatLon, country: string, state: string | undefined): PlaceZone | undefined {
-  const one = state && zones().find((z) => z.id === ONE_ZONE[state])
-  if (one) return listing(one)
-  let own = zones().filter((z) => z.countries.includes(country) && (!ONLY_IN[z.id] || ONLY_IN[z.id] === state))
-  if (country === "US" || country === "CA") {
-    // The nearest city can keep another time: Wichita is nearer to Denver than to Chicago.
-    const area = offsets().find((r) => isInside(r, at))
-    const same = area ? own.filter((z) => Math.min(...habits(z)) === Number(area.code)) : []
-    if (same.length) own = same
-  }
-  if (!own.length) return undefined
+/** The clock of an outline, named after a place in the country where there is one. */
+function zoneIn(at: LatLon, area: Region, country: string | undefined): PlaceZone {
+  const [winter, summer] = habits({ id: area.code, at, countries: [] })
+  // An island that the outlines of countries lack is named after a place on it.
+  const there = (z: Listed) => (country ? z.countries.includes(country) : path(at, z.at).distanceKm <= COAST_KM)
+  const alike = zones().filter((z) => there(z) && habits(z)[0] === winter && habits(z)[1] === summer)
+  if (!alike.length) return listing({ id: area.code })
   // Of the places with the same clock the list has the best known first.
-  const [winter, summer] = habits(nearest(at, own).zone)
-  const alike = own.filter((z) => habits(z)[0] === winter && habits(z)[1] === summer)
-  return listing(alike.find((z) => z.countries[0] === country) ?? alike[0] ?? nearest(at, own).zone)
+  return listing(alike.find((z) => z.countries[0] === country) ?? alike[0]!)
 }
 
 /** What is at a position, or undefined when it is none. */
@@ -196,9 +187,10 @@ export function placeAt(at: LatLon): Place | undefined {
   const country = state ? countries().find((r) => r.code === state.code.slice(0, 2)) : countries().find((r) => isInside(r, at))
   const brief = (r: Region | undefined) => r && { code: r.code, name: r.name }
   const near = nearest(at, zones())
-  const zone =
-    (country?.code ? zoneIn(at, country.code, state?.code) : undefined) ??
-    (country || near.km <= COAST_KM ? listing(near.zone) : { kind: "sea" as const, offsetHours: Math.round(at.lon / 15) || 0 })
+  const area = timezones().find((r) => isInside(r, at))
+  const zone = area
+    ? zoneIn(at, area, country?.code)
+    : (country || near.km <= COAST_KM ? listing(near.zone) : { kind: "sea" as const, offsetHours: Math.round(at.lon / 15) || 0 })
   return { country: brief(country), state: brief(state), zone }
 }
 
