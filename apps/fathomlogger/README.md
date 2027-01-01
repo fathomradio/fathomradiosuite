@@ -785,7 +785,7 @@ each time the logger starts.
   no, and after 30 CQs without a key press. Only a key press starts it again.
 - It never picks or answers a station, tunes, or logs without your key press. The rules of
   these contests do not allow an unattended station, so stay at the radio.
-- CW needs FathomCW with sending armed, and phone needs `fathom-voice`. The repeated CQ
+- CW needs FathomCW with transmitting allowed, and phone needs `fathom-voice`. The repeated CQ
   needs a station with API 1.35 and a sender that says when a message ended.
 
 While a contest is set up, the spot list, tiles, band map, map and alerts show what a station
