@@ -335,7 +335,7 @@ impl std::fmt::Display for ScanError {
         f.write_str(match self {
             Self::NoMemories => "no memory to scan",
             Self::Settings => "scan timings and thresholds must be positive",
-            Self::UnknownCenter => "the capture's centre frequency is unknown",
+            Self::UnknownCenter => "the capture's center frequency is unknown",
         })
     }
 }
@@ -458,7 +458,7 @@ impl Scanner {
     /// Scan through a block. Audio of an open squelch is appended to
     /// `audio`, at the rate the last `Tuned` event gave.
     ///
-    /// A block from a new capture centre, or one after a gap, restarts the
+    /// A block from a new capture center, or one after a gap, restarts the
     /// noise measurement and the current memory's dwell. A new sample rate
     /// starts over from scratch.
     ///

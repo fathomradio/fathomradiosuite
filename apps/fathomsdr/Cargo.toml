@@ -13,8 +13,8 @@ publish = false
 unsafe_code = "forbid"
 
 [workspace.dependencies]
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "1e3bea69bf1f801844d637db5b6c4c8fd60feb34" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "1e3bea69bf1f801844d637db5b6c4c8fd60feb34" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "1e3bea69bf1f801844d637db5b6c4c8fd60feb34" }
-fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "1e3bea69bf1f801844d637db5b6c4c8fd60feb34" }
-fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "1e3bea69bf1f801844d637db5b6c4c8fd60feb34" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
+fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
+fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }

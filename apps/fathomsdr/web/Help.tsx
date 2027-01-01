@@ -1,8 +1,8 @@
 import { applyTheme } from "@fathom/theme"
-import { isThemeName, THEME_GROUPS, themeLabel, type ThemeName } from "@fathom/theme/names"
-import { Button, dismissOnBackdrop, InternetList, KeyList, Manual, SupportReport } from "@fathom/ui"
+import { isThemeName, type ThemeName } from "@fathom/theme/names"
+import { DisplaySettings, HelpWindow, Manual, SidePanel, SupportReport, type HelpTab } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
-import { useRef, useState } from "react"
+import { useState } from "react"
 
 import CARGO from "../Cargo.toml?raw"
 import README from "../README.md?raw"
@@ -22,48 +22,42 @@ export function keptTheme(): ThemeName {
   }
 }
 
-const KEYS = [{ title: "On the waterfall", keys: [
-  ["Arrow keys", "Tune the selected receiver by one step"],
-  ["Shift+arrow keys", "By ten steps"],
-  ["Page Up / Page Down", "By ten steps"],
-] }] as const
+const KEYS = [
+  { title: "Playback", keys: [["Space", "Play or pause"]] },
+  { title: "Waterfall, when it has the focus", keys: [
+    ["Arrow keys", "Tune the selected receiver by one step"],
+    ["Shift+arrow keys", "Tune by ten steps"],
+    ["Page Up / Page Down", "Tune by ten steps"],
+  ] },
+] as const
 
-/** The manual, in a window beside the recording. It plays on. */
-export function Help({ report, known }: { report: (version: string) => string; known?: readonly string[] }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+const START = [
+  "Press **Open recording…** and select both files of a SigMF recording. To try the app without one, open one of the samples.",
+  "Click a signal in the waterfall. A receiver is tuned there. Press **Play** to hear it.",
+  "Choose the mode that fits the signal: AM or FM for voice channels, USB or LSB for amateur voice, CW for Morse code, FM broadcast for radio stations.",
+  "Drag the edges of the marked passband to make it wider or narrower. Drag its middle to retune.",
+  "Add more receivers to hear several signals at once. Each has its own volume, squelch and noise filters.",
+]
+
+/** Help, in a window over the recording. It plays on. */
+export function Help({ report, known, open, onClose }: { report: (version: string) => string; known?: readonly string[]; open: HelpTab | null; onClose: () => void }) {
+  return (
+    <HelpWindow app="FathomSDR" version={VERSION} start={START} keys={KEYS} open={open} onClose={onClose}
+      manual={<Manual articles={MANUAL} storageKey="fathomsdr.help.place" />}
+      about={<SupportReport make={() => report(VERSION)} known={known} name="fathomsdr-report" />} />
+  )
+}
+
+export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [theme, setTheme] = useState(keptTheme)
-  const choose = (name: string) => {
-    if (!isThemeName(name)) return
+  const choose = (name: ThemeName) => {
     applyTheme(name)
     setTheme(name)
     try { localStorage.setItem(THEME, name) } catch { /* It lasts as long as the page. */ }
   }
   return (
-    <>
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => dialog.current?.showModal()}>Help</Button>
-      <dialog ref={dialog} aria-label="Help" className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-[36rem] max-w-full overflow-y-auto border-l border-line bg-panel p-4 text-ink backdrop:bg-black/40"
-        {...dismissOnBackdrop}>
-        <div className="sticky -top-4 z-10 mb-4 flex items-center justify-between gap-3 border-b border-line bg-panel py-3">
-          <h2 className="font-semibold">Help</h2>
-          <Button size="sm" variant="ghost" onClick={() => dialog.current?.close()}>Close</Button>
-        </div>
-        <div className="flex flex-col gap-6">
-          <Manual articles={MANUAL} storageKey="fathomsdr.help.place" />
-          <label className="flex items-center gap-2 text-sm">Theme
-            <select className="h-8 rounded-md border border-line bg-abyss px-2" value={theme} onChange={e => choose(e.target.value)}>
-              {THEME_GROUPS.map(g => (
-                <optgroup key={g.label} label={g.label}>{g.themes.map(t => <option key={t} value={t}>{themeLabel(t)}</option>)}</optgroup>
-              ))}
-            </select>
-          </label>
-          <KeyList app="FathomSDR" groups={KEYS} />
-          <section>
-            <h3 className="mb-2 font-medium">Network activity</h3>
-            <InternetList app="FathomSDR" />
-          </section>
-          <SupportReport make={() => report(VERSION)} known={known} name="fathomsdr-report" />
-        </div>
-      </dialog>
-    </>
+    <SidePanel title="Settings" onClose={onClose}>
+      <DisplaySettings theme={theme} onTheme={choose} />
+    </SidePanel>
   )
 }

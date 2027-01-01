@@ -54,7 +54,7 @@ pub enum ReceiverError {
     /// not a positive finite number.
     Settings,
     /// The passband does not fit inside the capture. `offset_hz` is the
-    /// dial's signed distance from the capture centre.
+    /// dial's signed distance from the capture center.
     OutsideCapture { offset_hz: f64 },
     /// The input rate is too low for the passband.
     TooNarrow,
@@ -66,7 +66,7 @@ impl fmt::Display for ReceiverError {
             Self::Settings => write!(f, "receiver settings must be positive numbers"),
             Self::OutsideCapture { offset_hz } => write!(
                 f,
-                "the passband at {offset_hz:+.0} Hz from the capture centre does not fit in the capture"
+                "the passband at {offset_hz:+.0} Hz from the capture center does not fit in the capture"
             ),
             Self::TooNarrow => write!(f, "the capture is too narrow for this passband"),
         }
@@ -259,7 +259,7 @@ impl ReceiverConfig {
 }
 
 impl VirtualReceiver {
-    /// A receiver on a capture centred at `center_hz` with `input_rate`
+    /// A receiver on a capture centerd at `center_hz` with `input_rate`
     /// complex samples per second.
     pub fn new(
         config: ReceiverConfig,

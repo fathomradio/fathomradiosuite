@@ -41,7 +41,7 @@ export function Tuner({ view, centerHz, chosen, onPick, onTune }: Props) {
     <div
       ref={box} role="slider" tabIndex={0} aria-label="Tune the selected receiver"
       aria-valuemin={Math.round(centerHz + view.low)} aria-valuemax={Math.round(centerHz + view.high)} aria-valuenow={chosen?.dialHz ?? Math.round(centerHz)}
-      aria-valuetext={chosen ? `${kHz(chosen.dialHz)} kHz ${MODES[chosen.mode].name}` : "No receiver is selected"}
+      aria-valuetext={chosen ? `${kHz(chosen.dialHz)} kHz ${MODES[chosen.mode].name}` : "No receiver selected"}
       className={`absolute inset-0 touch-none overflow-hidden rounded-md outline-offset-2 ${grip === "dial" ? (drag ? "cursor-grabbing" : "cursor-grab") : grip ? "cursor-ew-resize" : "cursor-crosshair"}`}
       onKeyDown={e => {
         const dialHz = chosen ? keyTuned(chosen, e.key, e.shiftKey) : null

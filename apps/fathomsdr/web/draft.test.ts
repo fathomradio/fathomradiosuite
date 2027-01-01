@@ -14,5 +14,5 @@ test("a call and a time are needed, and a broadcast is no contact", () => {
   for (const call of ["", "AB", "HELLO", "N0 CALL"]) assert.match(whyNot({ ...draft, call })!, /callsign/)
   for (const utc of ["", "2026-13-01 00:00", "2026-01-01 25:00", "today"]) assert.match(whyNot({ ...draft, utc })!, /UTC/)
   assert.ok(!canLog("wfm"))
-  assert.match(whyNot({ ...draft, mode: "wfm" })!, /broadcast/)
+  assert.match(whyNot({ ...draft, mode: "wfm" })!, /Broadcast/)
 })

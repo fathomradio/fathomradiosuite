@@ -201,7 +201,7 @@ export function utcAt(info: Info, sample: number): string | null {
 /** The two files of a recording among those the operator chose, or what is missing. */
 export function pairFiles<T extends { name: string }>(files: readonly T[]): { meta: T; data: T } | { error: string } {
   const meta = files.filter(f => f.name.endsWith(".sigmf-meta"))
-  if (meta.length !== 1) return { error: meta.length === 0 ? "Choose the .sigmf-meta file together with its .sigmf-data file." : "Choose one recording at a time." }
+  if (meta.length !== 1) return { error: meta.length === 0 ? "Select the .sigmf-meta file and its .sigmf-data file together." : "Select the files of one recording only." }
   const base = meta[0]!.name.slice(0, -"meta".length)
   const data = files.find(f => f.name === `${base}data`)
   return data ? { meta: meta[0]!, data } : { error: `Choose ${base}data together with ${meta[0]!.name}.` }

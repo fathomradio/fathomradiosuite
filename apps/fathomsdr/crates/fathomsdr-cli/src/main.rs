@@ -11,6 +11,7 @@ mod broadcast;
 mod control;
 mod dial;
 mod draft;
+mod help;
 mod hunt;
 mod last;
 mod live;
@@ -24,126 +25,24 @@ mod sound;
 mod supply;
 mod tell;
 
-const USAGE: &str = "Usage:
-  fathomsdr plan CENTER_HZ SAMPLE_RATE GUARD_HZ CHANNEL_HZ:WIDTH_HZ [...]
-  fathomsdr inspect RECORDING.sigmf-meta [RECORDING.sigmf-data]
-  fathomsdr scan RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE[:GRID] [...]
-      [--bank FILE] [--group NAME]
-      [--dwell SECONDS] [--hang SECONDS] [--open DB] [--close DB] [--tunes]
-      [--publish [127.0.0.1:7311]]
-  fathomsdr audio RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE OUT.wav
-      [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
-  fathomsdr stations RECORDING.sigmf-meta [RECORDING.sigmf-data] fm|fm-200|am|am-10
-      [--bank FILE]
-  fathomsdr broadcast RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ OUT.wav
-      [--75us] [--mono]
-  fathomsdr schedule RECORDING.sigmf-meta [RECORDING.sigmf-data] SCHEDULE OUT_DIR [--check]
-      [--station 127.0.0.1:7311]
-  fathomsdr pipe RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE
-      [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
-      [--speed TIMES] [--rate HZ] [--udp 127.0.0.1:7355]
-  fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
-      [--listen 127.0.0.1:7312] [--as NAME] [--clients N] [--speed TIMES]
-      [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
-  fathomsdr hunt live:test|live:sound[=NAME]|live:rtl[=HOST:PORT]|live:soapy[=ARGS] RECEIVER OPTIONS
-      [--as NAME] [--station 127.0.0.1:7311]
-  fathomsdr radios FILE
-  fathomsdr record live:test|live:sound[=NAME]|live:rtl[=HOST:PORT]|live:soapy[=ARGS] OUT.sigmf-meta RECEIVER OPTIONS
-      [--station 127.0.0.1:7311]
-  fathomsdr recordings
-  fathomsdr inputs [live:rtl[=HOST:PORT]|live:soapy[=ARGS]]
-  fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
-  fathomsdr draft RECORDING.sigmf-meta FREQ_HZ:MODE CALL [--at SECONDS]
-      [--note TEXT] [--station 127.0.0.1:7311]
-  fathomsdr memories list FILE [...] [--find TEXT] [--group NAME]
-  fathomsdr memories add FILE LABEL FREQ_HZ:WIDTH_HZ:MODE[:GRID] [--group NAME] [--lockout]
-  fathomsdr memories import CHIRP.csv FILE
-  fathomsdr memories export FILE CHIRP.csv
-
-pipe and serve also take live:test, live:sound, live:rtl or live:soapy in place of a recording,
-with RECEIVER OPTIONS: --center HZ --rate-in HZ [--gain DB] [--seconds N]
-[--order iq|qi]. live:test makes signals on this computer. live:sound reads
-I and Q from the left and right channel of a sound input; inputs lists them
-with their rates. --center is where the radio is tuned, and --order qi
-swaps the channels when the band is mirrored. record also puts the
-recording on the list that the Fathom apps on this computer share, and
-recordings prints that list. With --station it also adds a line to the list
-of what happened on the panel of that station, as schedule does. --center dial takes it from
-the radio of the station on this computer, also when the dial is turned;
---offset HZ is how far the middle of the capture is above the dial, and
---dial-of ADDR names another station than 127.0.0.1:7311.
-
-live:rtl reads an RTL-SDR through its program rtl_tcp, at 127.0.0.1:1234
-unless told. Without --gain the tuner sets it. Its own options are --ppm N,
-how far its oscillator is off; --direct i|q, shortwave without the tuner on
-receivers wired for it; and --bias-tee on, a voltage on the antenna socket
-until the program ends. inputs live:rtl tells what the receiver is.
-scan, stations, audio and broadcast take live:rtl and live:soapy too.
-stations moves the receiver through the band, and scan to each memory.
---center can be left out there and in pipe.
-live:soapy reads Airspy, HackRF, SDRplay and others in a build with SoapySDR.
-ARGS choose one, such as driver=airspy; inputs lists them, and with one of
-them tells its firmware and what it can do. It takes --ppm, --antenna NAME
-and, where its driver can, --bias-tee on.
-Both take --center last, where they were last used, and --converter HZ, how
-far a box before the receiver moves signals up, or down when negative. All
-frequencies are then those on the air.
---control stdin takes changes while it runs, one on each line: gain DB,
-gain auto or center HZ. pipe also takes dial HZ, which moves the capture
-when the signal would leave it, mute and unmute.
-
-MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
-is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
---publish sends each opening on a memory with a GRID to fathom-stationd
-on loopback for FathomMap. Memories without one are never published.
-
-scan --bank reads named memories from a CSV file and can be repeated.
---group keeps one group of them. memories add makes the file if needed.
-import and export exchange lists with CHIRP. Exported rows have transmit off.
-
-audio writes the receiver's audio to OUT.wav and its timing to OUT.json.
---squelch keeps only audio heard while a signal holds the squelch open.
---blanker silences impulses such as ignition noise before the receiver.
---reduce lowers steady noise in the audio by up to that many dB; 12 suits
-most listening. Both are off by default. Leave them off for a decoder.
-simulate writes a recording of made-up signals and lists them: modes has AM,
-FM, both sidebands and Morse, fm has three broadcast stations.
-stations looks for broadcast stations: fm every 100 kHz, fm-200 every
-200 kHz as in the Americas, am every 9 kHz or am-10 every 10 kHz. --bank
-keeps them as memories in a new file.
-broadcast writes one FM station in stereo, or in mono when the signal is
-weak, and prints the name, program and text it sends. The treble is set
-for 50 us; use --75us in the Americas. Below 30 MHz it writes an AM station,
-in stereo when that sends C-QUAM. --width is how much of it is heard, 10000
-Hz unless given.
-pipe writes the same audio to standard output as raw 16-bit little-endian
-mono at the audio rate, for a decoder reading standard input; messages go
-to standard error. --speed paces the output at that many times real time
-(1 for real time); without it the recording is sent as fast as it reads.
---udp sends it to a program on this computer instead, in real time.
---rate sets the output rate. In pipe, MODE can also be iq: the filtered
-passband as two channels, I then Q, with FREQ_HZ at 0 Hz.
-serve offers the capture's I/Q, and one receiver's audio when given, to
-Fathom programs on this computer. It waits for N clients (1 unless told),
-then sends the recording in real time or at --speed times that. --as gives
-the stream a name that the programs list, at any free port.
-hunt listens at every station that FathomLogger lists, as far as the receiver
-hears it, and tells the logger where there is a signal. Its scan can then
-leave out the silent ones.
-radios serves several at once. Each line of FILE is NAME = and what would
-follow serve. None starts unless all can; one that fails later leaves the
-others running.
-draft opens a contact in FathomLogger for review, through fathom-stationd
-on loopback, with the frequency listened on and the time in the recording.
-Nothing is saved until the operator does it there.
-schedule copies each window in SCHEDULE into its own recording in
-OUT_DIR. Each SCHEDULE line is NAME START SECONDS [every=SECONDS]
-[count=N] [center=HZ]. --check lists the plan without writing.";
+use help::{explain, help, version, USAGE};
 
 fn run(args: &[String]) -> Result<(), String> {
+    let asks = |arg: &String| arg == "--help" || arg == "-h";
+    let page = match args {
+        [] => help(None)?,
+        [flag] if asks(flag) || flag == "help" => help(None)?,
+        [flag] if flag == "--version" || flag == "-V" => version(),
+        [word, cmd] if word == "help" => help(Some(cmd))?,
+        [cmd, rest @ ..] if rest.iter().any(asks) => help(Some(cmd))?,
+        [cmd, ..] => return command(args).map_err(|error| explain(cmd, error)),
+    };
+    println!("{page}");
+    Ok(())
+}
+
+fn command(args: &[String]) -> Result<(), String> {
     match args {
-        [] => println!("{USAGE}"),
-        [flag] if flag == "--help" || flag == "-h" => println!("{USAGE}"),
         [cmd, center, rate, guard, receivers @ ..] if cmd == "plan" => {
             let capture = Capture::new(
                 center.parse().map_err(|_| "invalid center")?,
@@ -182,26 +81,9 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, from, rest @ ..] if cmd == "hunt" => hunt::hunt(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
-        [cmd, ..] => return Err(misused(cmd)),
+        _ => return Err(USAGE.into()),
     }
     Ok(())
-}
-
-/// What to say when a command is unknown or its arguments do not fit: only
-/// that command's lines, where the whole list would scroll the reason away.
-fn misused(cmd: &str) -> String {
-    let own: Vec<_> = USAGE
-        .lines()
-        .skip_while(|line| line.split_whitespace().nth(1) != Some(cmd))
-        .enumerate()
-        .take_while(|(i, line)| *i == 0 || line.starts_with("      "))
-        .map(|(_, line)| line)
-        .collect();
-    if own.is_empty() {
-        format!("there is no command {cmd:?}\n{USAGE}")
-    } else {
-        format!("{cmd} needs other arguments\nUsage:\n{}", own.join("\n"))
-    }
 }
 
 /// The metadata and the path of its data file.
@@ -299,7 +181,7 @@ fn memories(args: &[String]) -> Result<(), String> {
         _ => &[],
     };
     if let Some((name, _)) = flags.iter().find(|(f, _)| !allowed.contains(f)) {
-        return Err(format!("{name} does not apply here\n{USAGE}"));
+        return Err(format!("{name} does not apply here"));
     }
     match words[..] {
         ["list", _, ..] => {
@@ -845,7 +727,7 @@ fn split_flags<'a>(
         } else if bare.contains(&arg.as_str()) {
             flags.push((arg.as_str(), None));
         } else if arg.starts_with("--") {
-            return Err(format!("unknown option {arg}\n{USAGE}"));
+            return Err(format!("unknown option {arg}"));
         } else {
             positional.push(arg);
         }
@@ -1206,20 +1088,5 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::from(2)
         }
-    }
-}
-
-#[cfg(test)]
-mod usage_tests {
-    use super::*;
-
-    #[test]
-    fn a_misused_command_shows_its_own_lines() {
-        let bogus = run(&["bogus".into()]).unwrap_err();
-        assert!(bogus.starts_with("there is no command \"bogus\"\nUsage:"));
-        let own = misused("scan");
-        assert!(own.contains("  fathomsdr scan RECORDING"));
-        assert!(own.contains("--dwell"));
-        assert_eq!(own.matches("  fathomsdr ").count(), 1);
     }
 }

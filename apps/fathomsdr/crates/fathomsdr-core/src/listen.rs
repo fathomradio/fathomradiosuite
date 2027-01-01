@@ -67,7 +67,7 @@ pub enum ListenError {
 impl std::fmt::Display for ListenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::UnknownCenter => "the capture's centre frequency is unknown",
+            Self::UnknownCenter => "the capture's center frequency is unknown",
             Self::Settings => "receiver settings must be positive numbers",
         })
     }

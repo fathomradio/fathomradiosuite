@@ -25,7 +25,7 @@ The source is centered at 7.1 MHz with 192,000 complex samples per second and a 
 cargo run --locked -q -p fathomsdr-cli -- record live:test night.sigmf-meta --center 7100000 --rate-in 96000 --seconds 10
 ```
 
-`live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. With `--gain 34` or more they overload it. `pipe` and `serve` take a live source in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
+`live:test` makes its signals on this computer: a steady tone 10 kHz above the center and a keyed one 5 kHz below it. With `--gain 34` or more they overload it. `pipe` and `serve` take a live source in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
 
 `fathomsdr record` also puts the recording on the list that all Fathom apps on this computer share. `fathomsdr recordings` prints that list, with the files that the other apps recorded. With `--station 127.0.0.1:7311`, `record` and `schedule` also add a line to the list on the station panel when they are done.
 
@@ -36,7 +36,7 @@ cargo run --locked -q -p fathomsdr-cli -- inputs
 cargo run --locked -q -p fathomsdr-cli -- pipe live:sound=NAME 7030000:500:cw --center 7050000 --rate-in 96000
 ```
 
-`inputs` lists the inputs with two channels and the rates they offer. `--center` is where the radio is tuned, since a sound input does not tell. With `--center dial` it comes from the radio of a `fathom-stationd` on this computer and follows its dial, and `--offset HZ` says how far the middle of the capture is above the dial. After each turn 0.15 s are left out. The station asks the radio a few times a second, so signals can be labelled with the old frequency for a moment. When signals are heard on the wrong side of the centre, add `--order qi`. Tried so far only with a made-up card and radio.
+`inputs` lists the inputs with two channels and the rates they offer. `--center` is where the radio is tuned, since a sound input does not tell. With `--center dial` it comes from the radio of a `fathom-stationd` on this computer and follows its dial, and `--offset HZ` says how far the middle of the capture is above the dial. After each turn 0.15 s are left out. The station asks the radio a few times a second, so signals can be labelled with the old frequency for a moment. When signals are heard on the wrong side of the center, add `--order qi`. Tried so far only with a made-up card and radio.
 
 On Linux, building needs the ALSA headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
 
@@ -85,7 +85,7 @@ target/release/fathomsdr audio live:rtl 7100000:2700:lsb net.wav --rate-in 10240
 - `stations` moves the receiver through the whole band, in a few seconds for FM at 2,400,000 samples a second. Use `fm-200` in the Americas.
 - `scan` puts memories that are close together into one capture and moves on when each had its turn. It prints what it hears at once, with the time in UTC, and goes on until Ctrl+C or for `--seconds`. A signal that never ends holds the scan. Lock that memory out in its bank.
 - `audio` and `broadcast` need `--seconds`.
-- `--center` can be left out in these and in `pipe`. The receiver is then tuned beside the signal when the rate leaves room, because many receivers make a signal of their own at the centre. With `--center`, a scan stays there.
+- `--center` can be left out in these and in `pipe`. The receiver is then tuned beside the signal when the rate leaves room, because many receivers make a signal of their own at the center. With `--center`, a scan stays there.
 
 ### Change a receiver while it runs
 
@@ -102,7 +102,7 @@ target/release/fathomsdr pipe live:rtl 7030000:500:cw --rate-in 1024000 --contro
 | `dial 7035000` | Only in `pipe`: listen there. When the filter would reach the outer 5% of the capture, the receiver is tuned beside the new dial. The old one is heard until it is there |
 | `mute`, `unmute` | Only in `pipe`: silence, while the squelch goes on and tells |
 
-What cannot be done is told, and the receiver goes on as it was. After each change of gain or centre 0.15 s are left out, or more with an RTL-SDR at a low rate. `radios` does not take it.
+What cannot be done is told, and the receiver goes on as it was. After each change of gain or center 0.15 s are left out, or more with an RTL-SDR at a low rate. `radios` does not take it.
 
 `live:rtl` and `live:soapy` also have:
 
@@ -355,7 +355,7 @@ Each line of [`examples/net.schedule`](examples/net.schedule) is `NAME START SEC
 cargo run --locked -q -p fathomsdr-cli -- draft examples/scan-net.sigmf-meta 7106000:am N0CALL --at 2.5
 ```
 
-The frequency is the one you listened on, not the centre of the capture. The time comes from the recording. With no logger connected, no draft is sent.
+The frequency is the one you listened on, not the center of the capture. The time comes from the recording. With no logger connected, no draft is sent.
 
 ## App view
 
@@ -369,15 +369,13 @@ npm run build
 npm run preview      # http://127.0.0.1:43122, this computer only
 ```
 
-Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or try the simulated recordings: **All modes** has AM, narrow FM, both sidebands and Morse, and **FM stations** has a strong stereo station, a weak one and a mono one. Click one in the list to hear it. They are made on this device, and stations found in them are not kept. Click a signal to put a receiver on it, or type a frequency. The cursor shows the frequency and the passband a click would give. Drag the selected receiver to tune it, or an edge of its passband to make it wider or narrower. With the waterfall in focus, the arrow keys tune it: 10 Hz for sidebands and Morse, 1 kHz for AM and narrow FM, a channel for broadcast FM, and ten times as much with Shift or Page Up and Page Down. What is heard changes once, when you let go. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so. A bar at the left marks where the receiver was overloaded, with how much of the part shown that is. Signals there may be distorted or not real at all. In a very long part only some of the samples are looked at, and the page says so.
+Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or try the simulated recordings: **All modes** has AM, narrow FM, both sidebands and Morse, and **FM broadcast** has a strong stereo station, a weak one and a mono one. Click one in the list to hear it. They are made on this device, and stations found in them are not kept. Click a signal to put a receiver on it, or type a frequency. The cursor shows the frequency and the passband a click would give. Drag the selected receiver to tune it, or an edge of its passband to make it wider or narrower. With the waterfall in focus, the arrow keys tune it: 10 Hz for sidebands and Morse, 1 kHz for AM and narrow FM, a channel for broadcast FM, and ten times as much with Shift or Page Up and Page Down. What is heard changes once, when you let go. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so. A bar at the left marks where the receiver was overloaded, with how much of the part shown that is. Signals there may be distorted or not real at all. In a very long part only some of the samples are looked at, and the page says so.
 
 The receivers and the waterfall are worked out on several processor cores, all but one. The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. It plays recordings only, and nothing in it can tune or key a radio. There is no installer yet.
 
-**Help** shows this manual inside the page, with a search. It opens again where you stopped reading, and what plays goes on.
+**Help** has the first steps, this manual with a search, the keyboard shortcuts, radio terms, and what the app uses the internet for. The manual opens again where you stopped reading, and what plays goes on. `?` shows the shortcuts and `S` the **Settings**, where the theme, units and zoom are.
 
-Beside it are the keys, to print, what uses the internet, and the 30 themes.
-
-**Report for support**, below it, says what is open, how it is heard and what went wrong. The name of the recording, its frequencies and calls are left out. Read it, add what happened, and save or copy it: nothing is sent.
+**Support report**, under **Help › About and support**, says what is open, how it is heard and what went wrong. The name of the recording, its frequencies and calls are left out. Read it, add what happened, and save or copy it: nothing is sent.
 
 **Log this station…** on the chosen receiver fills in a contact with its frequency, its mode and the time at that place in the recording, and saves it as an ADIF file for a logger. Made-up signals, FM broadcast stations and stations in AM stereo cannot be logged.
 

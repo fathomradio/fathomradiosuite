@@ -21,10 +21,10 @@ export interface Draft {
 
 /** Why there is no file yet, or null. */
 export function whyNot(d: Draft): string | null {
-  if (!/^[A-Z0-9/]{3,20}$/.test(d.call) || !/\d/.test(d.call)) return "Type the station's callsign."
+  if (!/^[A-Z0-9/]{3,20}$/.test(d.call) || !/\d/.test(d.call)) return "Enter the callsign of the station."
   const at = Date.parse(`${d.utc.replace(" ", "T")}:00Z`)
-  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(d.utc) || Number.isNaN(at)) return "Type the date and time in UTC, such as 2026-01-31 18:05."
-  return canLog(d.mode) ? null : "A broadcast station is no contact."
+  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(d.utc) || Number.isNaN(at)) return "Enter the date and time in UTC, such as 2026-01-31 18:05."
+  return canLog(d.mode) ? null : "Broadcast stations cannot be logged as a contact."
 }
 
 /** ADIF counts characters and takes plain ASCII. */

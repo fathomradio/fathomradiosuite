@@ -64,7 +64,7 @@ export function Waterfall({ engine, info, total, view, centerHz, sample, receive
       if (stopped) return
       setOverload({ lines: counts.map(n => n > 0), all: parts.every(([, , all]) => all) })
     }
-    run().catch((e: unknown) => { if (!stopped) setFailed(`The file could not be read: ${e instanceof Error ? e.message : String(e)}`) })
+    run().catch((e: unknown) => { if (!stopped) setFailed(`Cannot read the file: ${e instanceof Error ? e.message : String(e)}`) })
     return () => { stopped = true }
   }, [engine, info, total, view.low, view.high, view.from, view.to])
 
@@ -94,7 +94,7 @@ export function Waterfall({ engine, info, total, view, centerHz, sample, receive
   return (
     <section aria-label="Waterfall" className="flex min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center gap-4 text-sm">
-        <label className="flex items-center gap-2">Colours
+        <label className="flex items-center gap-2">Palette
           <select className="h-8 rounded-md border border-line bg-abyss px-2" value={palette} onChange={e => setPalette(e.target.value)}>
             {BUILT_IN_PALETTES.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -104,8 +104,8 @@ export function Waterfall({ engine, info, total, view, centerHz, sample, receive
         </label>
         <span className="text-muted">{failed || (drawn < LINES ? `Drawing, ${Math.round((drawn / LINES) * 100)}%` : `${elapsed(view.from, info.rate)} to ${elapsed(view.to, info.rate)}`)}</span>
         {overload && (overloaded.length > 0
-          ? <span className="text-amber">Overloaded in {(() => { const part = (100 * overload.lines.filter(Boolean).length) / LINES; return part < 1 ? "less than 1" : Math.round(part) })()}% of this part, marked at the left. Less gain would help{overload.all ? "" : ". Only a part of the samples was looked at"}</span>
-          : !overload.all && <span className="text-muted">No overload in the samples looked at, which are not all</span>)}
+          ? <span className="text-amber">Overloaded in {(() => { const part = (100 * overload.lines.filter(Boolean).length) / LINES; return part < 1 ? "less than 1" : Math.round(part) })()}% of this view, marked in red at the left. Use less gain when you record{overload.all ? "" : ". Checked in part"}</span>
+          : !overload.all && <span className="text-muted">No overload found. Checked in part</span>)}
       </div>
       <div className="relative h-5 overflow-hidden text-xs text-muted" aria-hidden>
         {ticks(centerHz + view.low, centerHz + view.high).map(f => (
@@ -144,7 +144,7 @@ export function Waterfall({ engine, info, total, view, centerHz, sample, receive
         })}
         {info.segments.filter(s => s.start > view.from && s.start < view.to).map(s => (
           <span key={s.start} className="pointer-events-none absolute left-1 bg-black/70 px-1 text-xs text-white" style={{ top: `${y(s.start)}%` }}>
-            {segmentAt(info, s.start).centerHz === null ? "New capture" : `Retuned to ${kHz(s.centerHz!)} kHz`}{s.lost ? ", samples missing before it" : ""}
+            {segmentAt(info, s.start).centerHz === null ? "New capture" : `Retuned to ${kHz(s.centerHz!)} kHz`}{s.lost ? ", with samples missing before it" : ""}
           </span>
         ))}
         <Tuner view={view} centerHz={centerHz} chosen={receivers.find(r => r.id === selected)} onPick={onPick} onTune={onTune} />

@@ -77,7 +77,7 @@ export class Player {
           if (ready <= 0) { this.stop(); this.stopped("") }
         } else if (ready < AHEAD_S) {
           await this.piece(context, receivers, run)
-          if (run === this.run && ready < -1) throw Error("This device cannot keep up with these receivers. Remove one and play again.")
+          if (run === this.run && ready < -1) throw Error("This device is too slow for this many receivers. Remove one and press Play again.")
           continue
         }
         await new Promise(done => setTimeout(done, 40))
