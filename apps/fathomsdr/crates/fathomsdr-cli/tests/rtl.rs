@@ -118,7 +118,8 @@ fn run(args: &[&str]) -> Output {
     command(args).output().unwrap()
 }
 
-/// Run with `lines` written to its standard input, each after its seconds.
+/// Run with `lines` written to its standard input, each after its seconds of
+/// 16-bit audio at 8000 Hz from the one before.
 fn run_asked(args: &[&str], lines: &[(f64, &str)]) -> Output {
     let mut child = command(args)
         .stdin(Stdio::piped())
@@ -127,16 +128,28 @@ fn run_asked(args: &[&str], lines: &[(f64, &str)]) -> Output {
         .spawn()
         .unwrap();
     let mut to = child.stdin.take().unwrap();
-    let lines: Vec<_> = lines.iter().map(|(s, l)| (*s, format!("{l}\n"))).collect();
-    let writer = thread::spawn(move || {
-        for (seconds, line) in lines {
-            thread::sleep(Duration::from_secs_f64(seconds));
-            to.write_all(line.as_bytes()).unwrap();
+    let mut from = child.stdout.take().unwrap();
+    let rest = thread::spawn(move || child.wait_with_output().unwrap());
+    let mut heard = Vec::new();
+    let mut due = 0.0;
+    for (seconds, line) in lines {
+        due += seconds * 16_000.0;
+        while (heard.len() as f64) < due {
+            let mut part = [0; 800];
+            match from.read(&mut part).unwrap() {
+                0 => break,
+                n => heard.extend_from_slice(&part[..n]),
+            }
         }
-    });
-    let out = child.wait_with_output().unwrap();
-    writer.join().unwrap();
-    out
+        to.write_all(format!("{line}\n").as_bytes()).unwrap();
+    }
+    from.read_to_end(&mut heard).unwrap();
+    drop(to);
+    let out = rest.join().unwrap();
+    Output {
+        stdout: heard,
+        ..out
+    }
 }
 
 /// How loud a tone is in 16-bit audio, against all there is.

@@ -461,6 +461,9 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
                     at_sample,
                     audio_rate,
                 } => {
+                    if block.discontinuity && at_sample == block.start_sample {
+                        turn.again(memory);
+                    }
                     if let (Some(hz), Some(control)) = (turn.next(memory), &control) {
                         control.tune(hz);
                         break;
@@ -597,6 +600,12 @@ impl Turn {
             // A driver may tune a little beside what was asked.
             block.center_hz.is_some_and(|is| (is - hz).abs() <= 100.0)
         })
+    }
+
+    /// Samples were lost while the scan was on `memory`, so its turn starts
+    /// again. A signal that holds the scan still holds it.
+    fn again(&mut self, memory: usize) {
+        self.heard.retain(|heard| *heard != memory);
     }
 
     /// The scan listens on `memory` now. When that one had its turn here
@@ -1086,5 +1095,19 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Turn;
+
+    #[test]
+    fn a_memory_goes_on_with_its_turn_after_a_loss() {
+        let mut turn = Turn::new(vec![(7_100_000.0, vec![0]), (14_050_000.0, vec![1])]);
+        assert_eq!(turn.next(0), None);
+        turn.again(0);
+        assert_eq!(turn.next(0), None);
+        assert_eq!(turn.next(0), Some(14_050_000.0));
     }
 }
