@@ -276,6 +276,15 @@ pub fn import_tle(text: &str, source: &str, imported_at: i64) -> Import {
             i += 1;
             continue;
         };
+        let plain = |l: &str| l.is_ascii() && l.ends_with(|c: char| c.is_ascii_digit());
+        if !plain(first) || !plain(second) {
+            out.rejected.push(ImportError {
+                line: first_no,
+                reason: "a TLE line does not end in its checksum".into(),
+            });
+            i += 2;
+            continue;
+        }
         let digest = tle_digest(name.as_deref(), first, second);
         match sgp4::Elements::from_tle(name, first.as_bytes(), second.as_bytes()) {
             Ok(elements) => {

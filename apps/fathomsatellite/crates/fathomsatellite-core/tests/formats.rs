@@ -62,3 +62,12 @@ fn a_list_of_tle_sets_is_read_and_large_catalog_numbers_too() {
     assert_eq!(read.sets[0].name(), Some(l[0].trim()));
     assert!(!read.rejected.is_empty());
 }
+
+#[test]
+fn a_line_without_its_checksum_is_refused_and_the_rest_is_kept() {
+    let tle = include_str!("../../../examples/iss-2008.tle");
+    let cut = tle.trim_end();
+    let cut = format!("{}-\n{tle}", &cut[..cut.len() - 1]);
+    let read = import_elements(&cut, "a", 1);
+    assert_eq!((read.sets.len(), read.rejected.len()), (1, 1));
+}
