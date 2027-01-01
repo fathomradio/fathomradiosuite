@@ -4,8 +4,10 @@
 
 //! Lossless ADIF 3.1.8 import and export.
 //!
-//! Field length is a byte count, which is what ADIF specifies. Text between
-//! fields is ignored. Export writes every field it was given, including names
+//! Field length is a byte count, which is what ADIF specifies. Some programs
+//! count characters instead, which is a different number for a name such as
+//! `Jürgen`. [`parse`] takes such a length where only that one leads to the next
+//! field. Text between fields is ignored. Export writes every field it was given, including names
 //! that are not in the ADIF specification, and dual-writes POTA park
 //! references: `POTA_REF` with `SIG` / `SIG_INFO`, and `MY_POTA_REF` with
 //! `MY_SIG` / `MY_SIG_INFO`.
@@ -62,7 +64,7 @@ pub enum AdifError {
     /// A length was missing or not a number.
     #[error("bad ADIF length at byte {0}")]
     Length(usize),
-    /// A field's bytes were not UTF-8.
+    /// A field's length ended inside a character.
     #[error("ADIF field `{name}` is not valid UTF-8")]
     Utf8 {
         /// Field name, when it could be read.
@@ -98,19 +100,40 @@ impl Default for AdifFile {
     }
 }
 
+/// The text of an ADIF file as `bytes` hold it: UTF-8, or the Windows code page
+/// 1252 that older programs write names and comments in. Every file can be
+/// read as one of them.
+#[must_use]
+pub fn text(bytes: Vec<u8>) -> String {
+    /// What 0x80 to 0x9F are. Five of them are not in use.
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
+    ];
+    String::from_utf8(bytes).unwrap_or_else(|e| {
+        e.as_bytes()
+            .iter()
+            .map(|&b| match b {
+                0x80..=0x9f => HIGH[usize::from(b - 0x80)],
+                b => char::from(b),
+            })
+            .collect()
+    })
+}
+
 /// Parse `input`. Unknown fields, application-defined fields, and type indicators are kept.
 ///
 /// # Errors
 ///
 /// See [`AdifError`].
 pub fn parse(input: &str) -> Result<AdifFile, AdifError> {
-    let bytes = input.as_bytes();
     let mut i = 0;
     let mut header = Vec::new();
     let mut current = Vec::new();
     let mut records = Vec::new();
     let mut saw_eoh = false;
-    while let Some(marker) = next_marker(bytes, &mut i)? {
+    while let Some(marker) = next_marker(input, &mut i)? {
         match marker {
             Marker::Field(field) if !saw_eoh => header.push(field),
             Marker::Field(field) => current.push(field),
@@ -215,7 +238,38 @@ enum Marker {
     Eor,
 }
 
-fn next_marker(bytes: &[u8], i: &mut usize) -> Result<Option<Marker>, AdifError> {
+/// Where a value of `length` from `start` ends: after that many bytes, or
+/// after that many characters when a field follows there and not after the
+/// bytes.
+fn value_end(input: &str, start: usize, length: usize) -> Option<usize> {
+    let bytes = start.checked_add(length).filter(|end| *end <= input.len());
+    let rest = input.get(start..)?;
+    if bytes.is_some_and(|end| input.as_bytes()[start..end].is_ascii()) {
+        return bytes;
+    }
+    let chars = rest
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain([rest.len()])
+        .nth(length)
+        .map(|at| start + at);
+    let goes_on = |end: &usize| {
+        input.get(*end..).is_some_and(|after| {
+            let after = after.trim_start();
+            after.is_empty() || after.starts_with('<')
+        })
+    };
+    bytes.filter(goes_on).or(chars.filter(goes_on)).or(bytes)
+}
+
+/// ADIF leaves a user-defined name free but for the characters that would end
+/// it.
+fn name_char(c: char) -> bool {
+    !c.is_control() && !matches!(c, ',' | '<' | '>' | ':' | '{' | '}')
+}
+
+fn next_marker(input: &str, i: &mut usize) -> Result<Option<Marker>, AdifError> {
+    let bytes = input.as_bytes();
     while *i < bytes.len() && bytes[*i] != b'<' {
         *i += 1;
     }
@@ -235,7 +289,7 @@ fn next_marker(bytes: &[u8], i: &mut usize) -> Result<Option<Marker>, AdifError>
         .map_err(|_| AdifError::Name(start))?
         .trim()
         .to_ascii_uppercase();
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if name.is_empty() || !name.chars().all(name_char) {
         return Err(AdifError::Name(start));
     }
     if bytes[*i] == b'>' {
@@ -282,10 +336,7 @@ fn next_marker(bytes: &[u8], i: &mut usize) -> Result<Option<Marker>, AdifError>
         return Err(AdifError::Length(start));
     };
     *i += 1;
-    let end = i.checked_add(length).ok_or(AdifError::Length(start))?;
-    if end > bytes.len() {
-        return Err(AdifError::Unterminated(start));
-    }
+    let end = value_end(input, *i, length).ok_or(AdifError::Unterminated(start))?;
     let value = std::str::from_utf8(&bytes[*i..end])
         .map_err(|_| AdifError::Utf8 { name: name.clone() })?
         .to_string();
@@ -332,6 +383,35 @@ mod tests {
         let again = parse(&write(&parsed)).unwrap();
         assert_eq!(again.records, parsed.records);
         assert_eq!(again.header, parsed.header);
+    }
+
+    #[test]
+    fn files_of_programs_that_count_or_write_differently_are_read() {
+        let values = |file: &AdifFile| -> Vec<String> {
+            file.records[0].iter().map(|f| f.value.clone()).collect()
+        };
+        // Six characters, seven bytes, then a field, a line end or the end.
+        for after in ["<QTH:4>Köln<EOR>", "\r\n<QTH:4>Köln\n<eor>"] {
+            let parsed = parse(&format!("<EOH><NAME:6>Jürgen{after}")).unwrap();
+            assert_eq!(values(&parsed), ["Jürgen", "Köln"]);
+            assert_eq!(parse(&write(&parsed)).unwrap().records, parsed.records);
+        }
+        // A right byte count wins, also before text that belongs to nothing.
+        let parsed = parse("<EOH><NAME:7>Jürgen !<EOR>").unwrap();
+        assert_eq!(values(&parsed), ["Jürgen"]);
+        // The old Windows code page counts one byte for each character.
+        let old = text(b"<EOH><NAME:6>J\xfcrgen<QTH:5>\x80 caf\xe9<EOR>".to_vec());
+        assert!(old.contains("€ caf"), "{old}");
+        let old = text(b"<EOH><NAME:6>J\xfcrgen<QTH:6>\x80 caf\xe9<EOR>".to_vec());
+        assert_eq!(values(&parse(&old).unwrap()), ["Jürgen", "€ café"]);
+        assert_eq!(text("Jürgen".into()), "Jürgen");
+        // A name that a user gave.
+        let parsed = parse("<EOH><CALL:6>N0CALL<my rig-no.:1>2<EOR>").unwrap();
+        assert_eq!(parsed.records[0][1].name, "MY RIG-NO.");
+        assert_eq!(
+            parse("<EOH><NAME:60>Jürgen<EOR>"),
+            Err(AdifError::Unterminated(5))
+        );
     }
 
     #[test]
