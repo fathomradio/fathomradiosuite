@@ -148,7 +148,8 @@ struct ServeArgs {
     /// 127.0.0.1:7312 for all of it, or 127.0.0.1:7312@7030 for 24 kHz
     /// around 7030 kHz (@7030/48 for 48 kHz). tci://ADDR:PORT/RECEIVER reads
     /// a network radio that speaks TCI, and rtl_tcp://ADDR:PORT@7030 a
-    /// dongle, which is tuned there. In a build with SoapySDR,
+    /// dongle, which is tuned there. kiwi://HOST@7030 reads 12 kHz from a
+    /// KiwiSDR on the network. In a build with SoapySDR,
     /// soapy://driver=NAME,serial=NUMBER@7030 reads a receiver on this
     /// computer; `fathom receivers` lists them. Repeat for more bands. All
     /// their spots go to the one telnet port. Off by default.
@@ -599,7 +600,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Devices(args) => paired::run_devices(args)?,
         #[cfg(feature = "soapy")]
         Command::Receivers => {
-            let found = fathom_server::soapy::list()?;
+            let found = fathom_server::receiver::list()?;
             if found.is_empty() {
                 println!("No receivers found.");
             }

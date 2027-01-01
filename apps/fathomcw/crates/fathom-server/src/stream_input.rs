@@ -1,6 +1,7 @@
 use super::*;
 use fathom_server::iq_stream::{address_of, Band, BandSpec, Heard as Cut, Source};
 use fathom_server::radio_iq::{RadioClient, Shown};
+use fathom_server::receiver::Receiver;
 use fathom_server::rtl::{RtlHf, RtlTcp};
 use fathom_stream::{Block, Event, Payload, StreamClient, StreamRequest};
 use std::collections::VecDeque;
@@ -51,8 +52,7 @@ enum Reader {
     Stream(StreamClient),
     Radio(Box<RadioClient>),
     Dongle(Dongle),
-    #[cfg(feature = "soapy")]
-    Receiver(Box<fathom_server::soapy::Receiver>),
+    Receiver(Box<Receiver>),
 }
 
 /// A dongle on the centre of its band. Its samples carry no numbers, so a
@@ -117,12 +117,16 @@ impl Reader {
             #[cfg(feature = "soapy")]
             Source::Receiver(receiver) => {
                 let slice = band.spec.slice_khz.ok_or("the receiver has no frequency")?;
-                fathom_server::soapy::Receiver::open(receiver, slice)
+                Receiver::soapy(receiver, slice)
                     .map(Box::new)
                     .map(Self::Receiver)
             }
             #[cfg(not(feature = "soapy"))]
             Source::Receiver(_) => Err("this build has no SoapySDR".into()),
+            Source::Kiwi(kiwi) => {
+                let (khz, _) = band.spec.slice_khz.ok_or("the receiver has no frequency")?;
+                Receiver::kiwi(kiwi, khz).map(Box::new).map(Self::Receiver)
+            }
         }
     }
 
@@ -138,7 +142,6 @@ impl Reader {
             Self::Stream(client) => client.agreement().sample_rate,
             Self::Radio(client) => client.sample_rate(),
             Self::Dongle(dongle) => dongle.rate,
-            #[cfg(feature = "soapy")]
             Self::Receiver(receiver) => receiver.rate(),
         }
     }
@@ -151,7 +154,6 @@ impl Reader {
                 return client.next_block(&mut |_| band.to_radio.as_ref()?.lock().pop_front());
             }
             Self::Dongle(dongle) => return dongle.next_block(state),
-            #[cfg(feature = "soapy")]
             Self::Receiver(receiver) => return receiver.next_block(),
         };
         loop {
@@ -169,7 +171,7 @@ impl Reader {
 
 #[derive(Default)]
 pub(super) struct BandStatus {
-    /// `running`, `outside`, or `reconnecting`.
+    /// `running`, `outside`, `reconnecting`, or `stopped`.
     pub state: &'static str,
     pub error: Option<String>,
     pub center_khz: Option<f64>,
@@ -246,6 +248,16 @@ pub(super) fn spawn_streams(state: &Arc<AppState>) {
             let mut delay = Duration::from_secs(1);
             loop {
                 let (error, streamed) = run_session(&state, &band);
+                // A receiver on the internet belongs to somebody, who may have
+                // ended this. It is not asked again until the next start.
+                if let Source::Kiwi(kiwi) = &band.spec.source {
+                    if !kiwi.is_near() {
+                        let error = format!("{error}. Start FathomCW again to connect again");
+                        eprintln!("I/Q stream {}: {error}", band.spec.source);
+                        set_band(&state, &band, "stopped", Some(error));
+                        return;
+                    }
+                }
                 if streamed {
                     delay = Duration::from_secs(1);
                 }
@@ -281,7 +293,6 @@ fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
     if let Reader::Radio(radio) = &client {
         println!("I/Q comes from {}", radio.device());
     }
-    #[cfg(feature = "soapy")]
     if let Reader::Receiver(receiver) = &client {
         println!("I/Q comes from {}", receiver.about());
     }
@@ -436,12 +447,13 @@ fn set_band(state: &AppState, band: &BandLink, now: &'static str, error: Option<
         status.state = now;
         status.error = error;
     }
-    let mut any = false;
+    let (mut any, mut waits) = (false, false);
     let mut first_error = None;
     for band in &state.bands {
         let status = band.status.lock();
         // A band waiting for its frequency still has a working stream.
-        any |= status.state != "reconnecting";
+        any |= !matches!(status.state, "reconnecting" | "stopped");
+        waits |= status.state == "reconnecting";
         if first_error.is_none() {
             first_error.clone_from(&status.error);
         }
@@ -449,7 +461,11 @@ fn set_band(state: &AppState, band: &BandLink, now: &'static str, error: Option<
     set_input(
         state,
         STREAM_SOURCE,
-        if any { "running" } else { "reconnecting" },
+        match (any, waits) {
+            (true, _) => "running",
+            (false, true) => "reconnecting",
+            (false, false) => "idle",
+        },
         first_error,
     );
 }

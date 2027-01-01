@@ -72,6 +72,8 @@ audio = true
 # radio_spots = true
 # A receiver on this computer, in a build with SoapySDR.
 # iq_stream = ["soapy://driver=airspy@7030/96"]
+# A KiwiSDR on your network, 12 kHz of it.
+# iq_stream = ["kiwi://192.168.1.9@7030"]
 # The waterfall's lines for another program on this computer or a private
 # network, as UDP datagrams.
 # spectrum_udp = "127.0.0.1:7340"

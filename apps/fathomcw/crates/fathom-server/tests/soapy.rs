@@ -131,25 +131,25 @@ fn receivers_are_listed_and_what_cannot_be_is_told() {
          soapy://driver=madeup,serial=two | Made up two\n"
     );
     use fathom_server::iq_stream::{BandSpec, Source};
-    use fathom_server::soapy::Receiver;
+    use fathom_server::receiver::Receiver;
     // Nothing else in this process has asked for a receiver yet.
     std::env::set_var("SOAPY_SDR_ROOT", &dir);
     std::env::set_var("SOAPY_SDR_PLUGIN_PATH", &dir);
     for (args, why) in [
         (
             "driver=madeup",
-            "choose one of soapy://driver=madeup,serial=one soapy://",
+            "choose one of driver=madeup,serial=one driver=",
         ),
         ("driver=madeup,serial=other", "no such receiver"),
-        ("serial=one,gain=50", "gain is from 0 to 40"),
-        ("serial=one,ppm=1", "has no ppm"),
+        ("serial=one,gain=50", "takes a gain of 0 to 40 dB"),
+        ("serial=one,ppm=1", "cannot correct its oscillator"),
         ("serial=one,antenna=C", "one of: A, B"),
     ] {
         let spec = BandSpec::parse(&format!("soapy://{args}@7030")).unwrap();
         let Source::Receiver(receiver) = &spec.source else {
             panic!("{args}");
         };
-        let err = Receiver::open(receiver, spec.slice_khz.unwrap()).err();
+        let err = Receiver::soapy(receiver, spec.slice_khz.unwrap()).err();
         assert!(err.as_ref().is_some_and(|e| e.contains(why)), "{err:?}");
     }
     std::fs::remove_dir_all(&dir).unwrap();

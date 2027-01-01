@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [features]
 # Receivers through SoapySDR. Building with it needs the SoapySDR library.
-soapy = ["dep:soapysdr", "dep:num-complex"]
+soapy = ["fathom-receivers/soapy"]
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
@@ -25,6 +25,7 @@ fathomcw-pskreporter = { path = "../fathomcw-pskreporter" }
 fathomcw-station = { path = "../fathomcw-station" }
 fathomcw-keyer = { path = "../fathomcw-keyer" }
 fathom-pairing = { workspace = true }
+fathom-receivers = { workspace = true, features = ["kiwi"] }
 fathom-rig = { workspace = true }
 fathom-stream = { workspace = true }
 hyper = { version = "1", features = ["http1", "server"] }
@@ -43,12 +44,11 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 parking_lot = "0.12"
-num-complex = { version = "0.4", optional = true }
-soapysdr = { version = "0.5", optional = true }
 
 [dev-dependencies]
 fathom-client = { workspace = true }
 fathom-ipc = { workspace = true }
+fathom-receivers = { workspace = true, features = ["made-up"] }
 fathom-stationd = { workspace = true }
 futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }

@@ -1,12 +1,13 @@
 //! I/Q from another Fathom program on this computer, such as FathomSDR,
-//! over the foundation's receive streams, or from a network radio.
+//! over the foundation's receive streams, from a network radio, or from a
+//! receiver that this listener tunes.
 //!
 //! One listener can read several bands: each [`BandSpec`] names a stream
 //! and, optionally, the slice of it to copy. Nothing
 //! here can tune or key a radio.
 
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 
 use fathom_stream::{find_stream, is_stream_name, streams_dir, Block, Continuity, Step};
 
@@ -79,6 +80,54 @@ impl ReceiverSpec {
     }
 }
 
+/// What stands before the address of a KiwiSDR.
+const KIWI: &str = "kiwi://";
+
+/// How much of the band a KiwiSDR gives, in kHz. Some give more.
+const KIWI_KHZ: f64 = 12.0;
+
+/// A KiwiSDR, which is reached over the network.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KiwiSpec {
+    /// `HOST` or `HOST:PORT`.
+    pub addr: String,
+    /// `None` lets the receiver set it.
+    pub gain_db: Option<f64>,
+}
+
+impl KiwiSpec {
+    fn parse(text: &str) -> Result<Self, &'static str> {
+        let (addr, rest) = text.split_once(',').unwrap_or((text, ""));
+        if addr.is_empty() {
+            return Err("write a KiwiSDR as kiwi://HOST@7030 or kiwi://HOST:PORT@7030");
+        }
+        let gain_db = match rest {
+            "" => None,
+            _ => {
+                let db = rest.strip_prefix("gain=").and_then(|db| db.parse().ok());
+                let fits = db.filter(|db| (0.0..=120.0).contains(db));
+                Some(fits.ok_or("a KiwiSDR takes only gain=, from 0 to 120")?)
+            }
+        };
+        Ok(Self {
+            addr: addr.to_owned(),
+            gain_db,
+        })
+    }
+
+    /// It is on this computer or a private network, so it is the operator's.
+    /// Others belong to somebody else.
+    #[must_use]
+    pub fn is_near(&self) -> bool {
+        let addr = &self.addr;
+        // With a port it has as it is, or else with any.
+        let found = addr
+            .to_socket_addrs()
+            .or_else(|_| format!("{addr}:80").to_socket_addrs());
+        found.is_ok_and(|mut all| all.all(|one| is_private(one.ip())))
+    }
+}
+
 /// How much of the rate is used, on each side of the centre.
 const USED: f64 = 0.45;
 
@@ -130,18 +179,22 @@ pub enum Source {
     /// A receiver through SoapySDR, written as `soapy://ARGS`. It is tuned
     /// beside its band.
     Receiver(ReceiverSpec),
+    /// A KiwiSDR, written as `kiwi://HOST` or `kiwi://HOST:PORT`. It is tuned
+    /// to the centre of its band.
+    Kiwi(KiwiSpec),
 }
 
 impl Source {
     /// It copies one band, on the frequency it is told.
     fn is_tuned(&self) -> bool {
-        matches!(self, Self::Dongle(_) | Self::Receiver(_))
+        matches!(self, Self::Dongle(_) | Self::Receiver(_) | Self::Kiwi(_))
     }
 
     /// Both are the same device. Settings make no other one of it.
     fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Receiver(one), Self::Receiver(other)) => one.wanted == other.wanted,
+            (Self::Kiwi(one), Self::Kiwi(other)) => one.addr == other.addr,
             _ => self == other,
         }
     }
@@ -155,6 +208,10 @@ impl fmt::Display for Source {
             Self::Radio(radio) => radio.fmt(f),
             Self::Dongle(addr) => write!(f, "{DONGLE}{addr}"),
             Self::Receiver(receiver) => write!(f, "{RECEIVER}{}", receiver.text),
+            Self::Kiwi(kiwi) => match kiwi.gain_db {
+                Some(db) => write!(f, "{KIWI}{},gain={db}", kiwi.addr),
+                None => write!(f, "{KIWI}{}", kiwi.addr),
+            },
         }
     }
 }
@@ -204,6 +261,8 @@ impl BandSpec {
                 ));
             }
             Source::Receiver(ReceiverSpec::parse(receiver).map_err(bad)?)
+        } else if let Some(kiwi) = addr.strip_prefix(KIWI) {
+            Source::Kiwi(KiwiSpec::parse(kiwi).map_err(bad)?)
         } else if is_stream_name(addr) && addr.chars().any(char::is_alphabetic) {
             Source::Named(addr.to_owned())
         } else {
@@ -215,18 +274,25 @@ impl BandSpec {
             }
             Source::Stream(addr)
         };
+        if matches!(source, Source::Kiwi(_)) && slice.is_some_and(|slice| slice.contains('/')) {
+            return Err(bad("a KiwiSDR gives 12 kHz, so leave the width out"));
+        }
+        let usual = match source {
+            Source::Kiwi(_) => KIWI_KHZ,
+            _ => SLICE_KHZ,
+        };
         let slice_khz = slice
             .map(|slice| {
                 let (center, width) = match slice.split_once('/') {
                     Some((center, width)) => (center, width.parse().ok()),
-                    None => (slice, Some(SLICE_KHZ)),
+                    None => (slice, Some(usual)),
                 };
                 let center: Option<f64> = center.parse().ok();
                 match (center, width) {
                     (Some(center), Some(width))
                         if center.is_finite()
                             && center > 0.0
-                            && (SLICE_KHZ..=f64::from(MAX_BAND_RATE) / 1000.0)
+                            && (usual..=f64::from(MAX_BAND_RATE) / 1000.0)
                                 .contains(&width) =>
                     {
                         Ok((center, width))
@@ -491,6 +557,26 @@ mod tests {
             "rtl_tcp://127.0.0.1:1234@14030".into(),
         ];
         assert!(BandSpec::parse_all(&one_dongle).is_err());
+        let kiwi = BandSpec::parse("kiwi://kiwi.example:8074,gain=50@7030").unwrap();
+        assert_eq!(kiwi.source.to_string(), "kiwi://kiwi.example:8074,gain=50");
+        assert_eq!(kiwi.slice_khz, Some((7_030.0, 12.0)));
+        for bad in [
+            "kiwi://kiwi.example",
+            "kiwi://@7030",
+            "kiwi://kiwi.example@7030/24",
+            "kiwi://kiwi.example,gain=200@7030",
+            "kiwi://kiwi.example,rate=12000@7030",
+        ] {
+            assert!(BandSpec::parse(bad).is_err(), "{bad}");
+        }
+        let one_kiwi = [
+            "kiwi://kiwi.example@7030".into(),
+            "kiwi://kiwi.example,gain=50@14030".into(),
+        ];
+        assert!(BandSpec::parse_all(&one_kiwi).is_err());
+        let near = |text: &str| KiwiSpec::parse(text).unwrap().is_near();
+        assert!(near("127.0.0.1") && near("192.168.1.9:8073"));
+        assert!(!near("192.0.2.1:8073"));
         let radio = BandSpec::parse("tci://10.0.0.5:40001/1@7030/48").unwrap();
         assert_eq!(radio.source.to_string(), "tci://10.0.0.5:40001/1");
         assert_eq!(radio.slice_khz, Some((7_030.0, 48.0)));
@@ -583,6 +669,8 @@ mod tests {
         assert_eq!(rate(slice, 2_400_000), Ok(24_000));
         assert_eq!(rate(slice, 2_048_000), Ok(25_600));
         assert_eq!(rate(slice, 24_000), Ok(24_000));
+        assert_eq!(rate("kiwi://k@7030", 12_000), Ok(12_000));
+        assert_eq!(rate("kiwi://k@7030", 20_250), Ok(20_250));
         assert!(rate(whole, 4_000).is_err());
         assert!(rate(whole, 0).is_err());
     }

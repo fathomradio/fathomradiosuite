@@ -7,8 +7,8 @@ The suite roadmap orders the work between apps. Decoder and radio improvements c
 On 2027-01-01.
 
 - **Built:** every goal of [CW intelligence](https://github.com/fathomradio/fathomcw/issues/233), and FathomCW's part of [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230), [remote operation](https://github.com/fathomradio/fathom/issues/231) and [contests](https://github.com/fathomradio/fathomlogger/issues/214). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has what is left in the suite.
-- **To build:** KiwiSDR web receivers as an input. FathomSDR has them since 2027-01-01 ([#77](https://github.com/fathomradio/fathomsdr/issues/77)), from a source under GPL-2.0-or-later.
-- **Built, not yet tried on real receivers:** Airspy, HackRF, SDRplay and others through SoapySDR ([#263](https://github.com/fathomradio/fathomcw/issues/263)), in a build with the feature `soapy`.
+- **To build:** nothing that is listed here.
+- **Built, not yet tried on real receivers:** Airspy, HackRF, SDRplay and others through SoapySDR ([#263](https://github.com/fathomradio/fathomcw/issues/263)), in a build with the feature `soapy`, and a KiwiSDR over the network ([#272](https://github.com/fathomradio/fathomcw/issues/272)). The code that reads them is in the foundation, shared with FathomSDR.
 - **Needs equipment:** [#125](https://github.com/fathomradio/fathomcw/issues/125).
 
 ## Map, replay and CW operation

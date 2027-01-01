@@ -348,6 +348,19 @@ fathom serve --iq-stream soapy://driver=airspy,serial=SERIAL@7030/96 --browser -
 
 To copy several bands from one wide receiver, to switch on a voltage for an antenna amplifier, or for a converter before the receiver, use `fathomsdr serve` and read its stream. Tried so far only with a made-up receiver, on Linux.
 
+A [KiwiSDR](http://kiwisdr.com) is a shortwave receiver that is reached over the network. Name it with `kiwi://` and the frequency:
+
+```bash
+fathom serve --iq-stream kiwi://192.168.1.9@7030 --browser --web web/dist
+```
+
+- It gives 12 kHz around the frequency after `@`, from one of its channels. The port is 8073 unless you add one, as in `kiwi://HOST:8074@7030`.
+- `kiwi://HOST,gain=50@7030` sets the gain, from 0 to 120 dB. Without it the receiver sets its own.
+- A password goes into the environment variable `FATHOM_KIWI_PASSWORD`. It is not shown, but the connection has no encryption.
+- One on this computer or your own network is opened again when the connection ends. One on the internet is not. The page says why it stopped, and it stays so until you start FathomCW again.
+
+Many KiwiSDRs are open to the public, and each belongs to somebody. A listener that runs all day belongs on a receiver of your own. For another one, look at its own page first and keep to what it says. FathomCW appears there as `FathomCW`. Tried so far only with a made-up receiver.
+
 **Waterfall lines for another program.** `--spectrum-udp 127.0.0.1:7340` (or `spectrum_udp = "127.0.0.1:7340"`) sends each line of the listener's waterfall as one UDP datagram. The address has to be on this computer or a private network, because the datagrams are not encrypted. It is off by default, and nothing is read back. With several bands it carries the one the page draws. All numbers are little-endian:
 
 | Bytes | Type | What |
