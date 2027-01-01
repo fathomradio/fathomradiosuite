@@ -14,6 +14,7 @@ const SENDING: Sending = Sending {
     density: Density::Ioc288,
     lpm: 240,
     half: false,
+    narrow: false,
 };
 
 fn rate() -> SampleRate {

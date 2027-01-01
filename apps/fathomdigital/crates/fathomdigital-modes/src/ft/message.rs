@@ -17,10 +17,12 @@ const GRIDS: u32 = 32_400;
 const CALL_CHARS: &str = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
 const TEXT_CHARS: &str = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?";
 
-const SECTIONS: &str = "AB AK AL AR AZ BC CO CT DE EB EMA ENY EPA EWA GA GTA IA ID IL IN \
-KS KY LA LAX MAR MB MDC ME MI MN MO MS MT NC ND NE NFL NH NL NLI \
-NM NNJ NNY NT NTX NV OH OK ONE ONN ONS OR ORG PAC PR QC RI SB SC SCV \
-SD SDG SF SFL SJV SK SNJ STX SV TN UT VA VI VT WCF WI WMA WNY WPA WTX WV WWA WY DX";
+/// The sections in the order of their numbers, which begin at 1. GH, NS and TER
+/// have the places of the former GTA, MAR and NT, and PE and NB came last.
+const SECTIONS: &str = "AB AK AL AR AZ BC CO CT DE EB EMA ENY EPA EWA GA GH IA ID IL IN \
+KS KY LA LAX NS MB MDC ME MI MN MO MS MT NC ND NE NFL NH NL NLI \
+NM NNJ NNY TER NTX NV OH OK ONE ONN ONS OR ORG PAC PR QC RI SB SC SCV \
+SD SDG SF SFL SJV SK SNJ STX SV TN UT VA VI VT WCF WI WMA WNY WPA WTX WV WWA WY DX PE NB";
 
 const STATES: &str = "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD \
 MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC \
@@ -497,7 +499,7 @@ fn field_day(words: &[&str]) -> Option<u128> {
     let (count, letter) = class.split_at_checked(class.len().checked_sub(1)?)?;
     let letter = "ABCDEF".find(letter)? as u32;
     let count = count.parse::<u32>().ok().filter(|n| (1..=32).contains(n))?;
-    let section = SECTIONS.split(' ').position(|known| known == *section)? as u32;
+    let section = SECTIONS.split(' ').position(|known| known == *section)? as u32 + 1;
     let (kind, count) = if count <= 16 {
         (3u32, count - 1)
     } else {
@@ -636,7 +638,8 @@ pub fn unpack(bits: u128, calls: &CallBook) -> Option<String> {
             let count = f.take(4) + if part == 3 { 1 } else { 17 };
             let letter = "ABCDEF".chars().nth(f.take(3) as usize)?;
             words.push(format!("{count}{letter}"));
-            words.push(SECTIONS.split(' ').nth(f.take(7) as usize)?.into());
+            let section = (f.take(7) as usize).checked_sub(1)?;
+            words.push(SECTIONS.split(' ').nth(section)?.into());
         }
         (0, 5) => return Some(format!("{:018X}", f.take_long(71))),
         (1 | 2, _) => {
@@ -851,6 +854,15 @@ mod tests {
             "HI",
         ] {
             assert_eq!(read(text), text);
+        }
+    }
+
+    /// The numbers other programs give them, compared on 2027-01-01.
+    #[test]
+    fn sections_are_numbered_from_one() {
+        for (section, number) in [("AB", 1), ("GH", 16), ("WI", 76), ("NB", 86)] {
+            let bits = pack(&format!("K1ABC K1ABD 6A {section}")).unwrap();
+            assert_eq!(bits >> 6 & 0x7F, number, "{section}");
         }
     }
 

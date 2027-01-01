@@ -5,6 +5,7 @@ const USUAL: Sending = Sending {
     density: Density::Ioc576,
     lpm: 120,
     half: false,
+    narrow: false,
 };
 
 fn sent(sending: Sending, rows: usize, rate: SampleRate) -> (Chart, Vec<f32>) {
@@ -114,6 +115,7 @@ fn every_kind_of_chart_is_painted() {
             density: Density::of(ioc).unwrap(),
             lpm,
             half,
+            narrow: false,
         };
         let rate = SampleRate::new(hz).unwrap();
         let rows = 90;
@@ -132,6 +134,33 @@ fn every_kind_of_chart_is_painted() {
         );
         assert!(error < 4.0, "{sending:?}: {error}");
         assert!(got.ppm.abs() < 15.0 && got.off_hz.abs() < 5.0, "{got:.0?}");
+    }
+}
+
+#[test]
+fn long_wave_charts_are_painted_also_from_a_recorder_with_a_wrong_clock() {
+    let narrow = Sending {
+        narrow: true,
+        ..USUAL
+    };
+    let (chart, pcm) = sent(narrow, 300, RATE);
+    // A recording of a real one was off by 1,800 ppm.
+    for off in [0.0, 1.8e-3] {
+        let mut pcm: Vec<f32> = (0..(pcm.len() as f64 / (1.0 + off)) as usize - 1)
+            .map(|n| {
+                let at = n as f64 * (1.0 + off);
+                let (n, part) = (at as usize, at.fract() as f32);
+                pcm[n] + part * (pcm[n + 1] - pcm[n])
+            })
+            .collect();
+        noise(&mut pcm, 0.02);
+        let all = read(&pcm, RATE);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].end, Some(End::Stop));
+        let error = error(&all[0], &chart);
+        println!("{off}: {error:.1}, {:.0} ppm", all[0].ppm);
+        assert!(error < 10.0, "{off}: {error}");
+        assert!((all[0].ppm - off * 1e6).abs() < 20.0, "{}", all[0].ppm);
     }
 }
 

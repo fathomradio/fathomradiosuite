@@ -3,7 +3,8 @@
 //! Written from the Manual on the Global Telecommunication System, WMO-No. 386,
 //! volume I (2009), part III, section 5: the index of cooperation, the line
 //! rates, the selection tone, the phasing signal, the stop signal and the tones
-//! of frequency modulation.
+//! of frequency modulation: 400 Hz to each side on short wave, and 150 Hz on long
+//! wave.
 //!
 //! A chart begins with 300 or 675 Hz of black and white, which says how dense
 //! its lines are. Then for 30 s each line is black with a white pulse at its
@@ -20,6 +21,8 @@ pub const BLACK_HZ: f64 = 1_500.0;
 pub const WHITE_HZ: f64 = 2_300.0;
 const MIDDLE_HZ: f64 = 1_900.0;
 const SWING_HZ: f64 = 400.0;
+/// On long wave black and white are only this far from the middle.
+const NARROW_HZ: f64 = 150.0;
 /// The side tones of the 675 Hz signal still have to come through.
 const REACH_HZ: f64 = 850.0;
 /// Everything is worked out at about this rate.
@@ -439,7 +442,7 @@ impl FaxReceiver {
             let good = starts.len() == 1
                 && (BINS / 40..=BINS * 3 / 5).contains(&count)
                 && flat > BINS * 9 / 10
-                && top - low > 0.8;
+                && top - low > if self.density.is_some() { 0.5 } else { 0.8 };
             good.then(|| {
                 let at = self.first as f64 + from as f64;
                 let start = at + starts[0] as f64 / BINS as f64 * line;
@@ -561,7 +564,11 @@ impl FaxReceiver {
         let (start, line) = straight(&p.edges, p.line, self.rate);
         let hz = |turn: Complex64| turn[1].atan2(turn[0]) * self.rate / TAU;
         let (mut black, mut white) = (hz(p.black), hz(p.white_turn));
-        if (black + SWING_HZ).abs() > 200.0 || (white - SWING_HZ).abs() > 200.0 {
+        let swing = (white - black) / 2.0;
+        let narrow = (NARROW_HZ - 50.0..=NARROW_HZ + 50.0).contains(&swing)
+            && (f64::midpoint(black, white)).abs() < 100.0;
+        let wide = (black + SWING_HZ).abs() <= 200.0 && (white - SWING_HZ).abs() <= 200.0;
+        if !(narrow || wide) {
             (black, white) = (-SWING_HZ, SWING_HZ);
         }
         let density = self.density.take().unwrap_or(Density::Ioc576);
@@ -670,15 +677,22 @@ impl FaxReceiver {
 
 /// The start of line 0 and the length of a line, by the measured starts.
 fn straight(edges: &[(f64, f64)], line: f64, rate: f64) -> (f64, f64) {
-    // Noise moves some of them far off, and the first may be cut.
-    let mut places: Vec<f64> = edges.iter().map(|e| e.1 - e.0 * line).collect();
-    places.sort_unstable_by(f64::total_cmp);
-    let usual = places[places.len() / 2];
-    let edges: Vec<_> = edges
-        .iter()
-        .filter(|e| (e.1 - e.0 * line - usual).abs() < 0.015 * line)
-        .copied()
-        .collect();
+    // Noise moves some of them far off, and the first may be cut. The usual
+    // length of a line is tried first, then ones that are more and more off.
+    let mut best: Vec<(f64, f64)> = Vec::new();
+    for off in [0.0, -0.5, 0.5, -1.0, 1.0, -1.5, 1.5, -2.0, 2.0, -2.5, 2.5] {
+        let line = line * (1.0 + off / 1e3);
+        let mut places: Vec<f64> = edges.iter().map(|e| e.1 - e.0 * line).collect();
+        places.sort_unstable_by(f64::total_cmp);
+        let usual = places[places.len() / 2];
+        let near = |e: &&(f64, f64)| (e.1 - e.0 * line - usual).abs() < 0.015 * line;
+        let fits: Vec<_> = edges.iter().filter(near).copied().collect();
+        // Others have to fit clearly better.
+        if fits.len() * 10 > best.len() * 13 {
+            best = fits;
+        }
+    }
+    let edges = best;
     let count = edges.len() as f64;
     let mean = |of: &dyn Fn(&(f64, f64)) -> f64| edges.iter().map(of).sum::<f64>() / count;
     let (n, at) = (mean(&|e| e.0), mean(&|e| e.1));
@@ -687,7 +701,7 @@ fn straight(edges: &[(f64, f64)], line: f64, rate: f64) -> (f64, f64) {
     let long = edges.last().map_or(0.0, |e| e.0) - edges[0].0;
     let measured = along / across.max(1e-9);
     // A few lines do not say it well, and no clock is off by so much.
-    let sure = long * line > 8.0 * rate && (measured / line - 1.0).abs() < 0.001;
+    let sure = long * line > 8.0 * rate && (measured / line - 1.0).abs() < 0.003;
     let line = if sure { measured } else { line };
     (at - n * line, line)
 }
@@ -706,16 +720,19 @@ pub struct Sending {
     pub lpm: u32,
     /// The phasing is white for half of each line, not for 5 percent.
     pub half: bool,
+    /// Black and white are as close as on long wave.
+    pub narrow: bool,
 }
 
 /// Make audio of a chart, with all control signals. Only for tests and test
 /// signals.
 pub fn simulate(chart: &Chart, sending: Sending, rate: SampleRate, pcm: &mut Vec<f32>) {
     let hz = f64::from(rate.hz());
+    let swing = if sending.narrow { NARROW_HZ } else { SWING_HZ };
     let mut phase = 0.0f64;
     let mut play = |seconds: f64, level: &dyn Fn(f64) -> f64| {
         for n in 0..(seconds * hz).round() as usize {
-            let tone = BLACK_HZ + (WHITE_HZ - BLACK_HZ) * level(n as f64 / hz);
+            let tone = MIDDLE_HZ + swing * (2.0 * level(n as f64 / hz) - 1.0);
             phase = (phase + TAU * tone / hz) % TAU;
             pcm.push((0.8 * phase.sin()) as f32);
         }

@@ -225,6 +225,8 @@ struct Reader {
     /// Power by point, over so many steps.
     power: Vec<f32>,
     counted: usize,
+    /// The step where the signal became so much stronger.
+    began: usize,
     /// What a point turns by from one symbol to the next.
     turn: Vec<Complex32>,
     /// Twice the angle that is left, by step in a symbol and place between two
@@ -260,6 +262,7 @@ impl Reader {
             spectra: vec![[Complex32::default(); RANGE]; 2 * STEPS],
             power: vec![0.0; RANGE],
             counted: 0,
+            began: 0,
             turn: (0..RANGE).map(turn).collect(),
             left: Default::default(),
             clear: Default::default(),
@@ -304,10 +307,16 @@ impl Reader {
             &self.spectra[self.step % size],
             &self.spectra[(self.step - STEPS) % size],
         );
-        // Start over with a signal that is much stronger than what was before.
-        let now: f32 = new.iter().map(Complex32::norm_sqr).sum();
-        if now > 8.0 * self.power.iter().sum::<f32>() {
+        // Start over with a signal that is much stronger than what was before in
+        // most of the band. Other programs begin with two steady tones, and
+        // what was learned from those would garble the first letters.
+        let risen = |(new, power): &(&Complex32, &f32)| new.norm_sqr() > 8.0 * **power;
+        if new.iter().zip(&self.power).filter(risen).count() > RANGE / 2 {
             self.counted = 0;
+            self.left = Default::default();
+            self.clear = Default::default();
+            self.there = [[0.0; TUNINGS]; STEPS];
+            self.began = self.step;
         }
         self.counted = (self.counted + 1).min(20 * STEPS);
         for (power, point) in self.power.iter_mut().zip(new) {
@@ -462,6 +471,10 @@ impl Reader {
 
     /// Look for a signal that is not read yet.
     fn look(&mut self) -> Option<String> {
+        // No character is whole yet, so any that fits is at a wrong place.
+        if self.step < self.began + self.depth * STEPS {
+            return None;
+        }
         if self.found.is_none() && (0..TUNINGS).any(|tuning| self.fits(self.step, tuning)) {
             self.found = Some(self.step);
         }

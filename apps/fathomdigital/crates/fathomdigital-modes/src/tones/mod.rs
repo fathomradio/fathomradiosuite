@@ -36,6 +36,8 @@ const AMPLITUDE: f64 = 0.5;
 const LEAD: usize = 8;
 /// Idle characters at the start of DominoEX, three symbols each.
 const DOMINO_LEAD: usize = 6;
+/// And at its end.
+const DOMINO_TAIL: usize = 3;
 /// How long the level takes to rise and fall at the ends, seconds.
 const EDGE_S: f64 = 0.005;
 
@@ -232,8 +234,9 @@ impl TonesEncoder {
             let mut numbers = Vec::new();
             (0..DOMINO_LEAD).for_each(|_| letters::domino_idle(&mut numbers));
             numbers.extend(letters::domino(text)?);
-            // The start of another character ends the last one.
-            letters::domino_idle(&mut numbers);
+            // The start of another character ends the last one. Some receivers
+            // look ahead for longer.
+            (0..DOMINO_TAIL).for_each(|_| letters::domino_idle(&mut numbers));
             return Some(walk(numbers.into_iter().map(usize::from)));
         }
         let size = kind.bits();
@@ -243,6 +246,10 @@ impl TonesEncoder {
         letters::binary_idle(&mut bits);
         bits.extend(letters::binary(text)?);
         letters::binary_idle(&mut bits);
+        // Some receivers are later with THOR than this code asks for.
+        if kind == Kind::Thor {
+            (0..2).for_each(|_| letters::binary_idle(&mut bits));
+        }
         // Zeros, until the receiver has the last bit.
         let rest = (size - 1) * code::spread(size) * size / 2 + code::DEPTH + size;
         bits.resize((bits.len() + rest).next_multiple_of(size), false);

@@ -2579,6 +2579,7 @@ fn test_fax(rate: SampleRate) -> Vec<f32> {
         density,
         lpm: 120,
         half: false,
+        narrow: false,
     };
     wefax::simulate(&wefax::test_chart(density, 150), sending, rate, &mut pcm);
     let mut x = 1u32;

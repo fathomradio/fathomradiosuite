@@ -38,6 +38,8 @@ const HOLDS: f32 = 0.90;
 const CLEAR: f32 = 0.03;
 /// Letters of the second text in a row before they are shown. Fewer are errors.
 const SECOND: usize = 4;
+/// Symbols after which DominoEX has to look right.
+const SURE: usize = 32;
 
 /// Turns audio into spectra.
 struct Front {
@@ -186,6 +188,8 @@ enum Reader {
         right: f32,
         /// Whether a tone stood out, newest lowest.
         stood: u8,
+        /// Symbols since tones stood out.
+        age: usize,
         held: String,
     },
     Coded {
@@ -245,6 +249,7 @@ impl Follower {
                 shown: false,
                 right: 0.0,
                 stood: 0,
+                age: 0,
                 held: String::new(),
             },
             kind => {
@@ -478,6 +483,7 @@ impl Follower {
             shown,
             right,
             stood,
+            age,
             held,
         } = &mut self.reader
         else {
@@ -491,7 +497,9 @@ impl Follower {
         let there = stood.count_ones() >= 4;
         let holds = there && self.quality > 6.0 && *right > 0.7;
         self.open = holds && (self.open || self.quality > 7.0 && *right > 0.8);
-        if !(there && self.quality > 5.0 && *right > 0.5) {
+        *age = if there { *age + 1 } else { 0 };
+        // The averages need as long as the first letters take, so those wait.
+        if !there || *age > SURE && !(self.quality > 5.0 && *right > 0.5) {
             held.clear();
             second.clear();
             *shown = false;

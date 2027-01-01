@@ -278,6 +278,27 @@ fn lower_sideband_reads_when_reversed() {
     }
 }
 
+/// Other programs begin MT63 with two seconds of its outer tones.
+#[test]
+fn mt63_after_two_steady_tones_loses_no_letter() {
+    for id in ["mt63-500-short", "mt63-1000-short", "mt63-2000-long"] {
+        let config = config(id);
+        let half = config.mode.width_hz() / 2.0;
+        let hz = f64::from(RATE.hz());
+        let mut pcm: Vec<f32> = (0..16_000)
+            .map(|n| {
+                let tone = |hz_off: f64| {
+                    (TAU * (config.centre_hz + hz_off) * f64::from(n) / hz).sin() as f32
+                };
+                0.1 * (tone(-half) + tone(half * 63.0 / 64.0))
+            })
+            .collect();
+        pcm.extend(encode(config, TEXT, RATE));
+        let read = decode(config, &pcm, RATE);
+        assert!(read.trim_start().starts_with(TEXT), "{id}: {read}");
+    }
+}
+
 #[test]
 fn reading_goes_on_after_a_gap() {
     for id in EVERY_KIND {

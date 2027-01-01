@@ -136,7 +136,7 @@ A Winlink session is connect, transfer, disconnect over whichever path the opera
 | HADES telemetry | AMSAT-EA, "HADES-L" 1.1, "HADES-SA (SpinnyONE)" 1.0 and "MARIA-G, UNNE-1, HADES-R, HADES-ICM" 1.04: sync word, packets, scrambler and checksum. Scales and the order of bytes are facts from HADESx Decoder (MIT). 200 to 1600 baud. In tree: `hades`. Receive only | `hades` |
 | FUNcube telemetry | "FUNcube-1 Downlink Data", issue 1.0, and "Proposed Coded AO-40 Telemetry Format", version 1.2. BPSK 1200, K=7 and Reed-Solomon codes, 256 bytes a frame. In tree: `funcube`. Receive only | `funcube` |
 | ALE 2G | NTIA Report 96-327 and the HF ALE Simulator report (NTIA, 1991). 8 tones, 125 a second, Golay code, each word three times. In tree: `ale.rs`. Receive only: calls, soundings, link quality and short messages. Data messages are not read | `ale-2g` |
-| Weather fax | WMO-No. 386, volume I (2009), part III, section 5. IOC 288 and 576, 60 to 240 lines per minute, frequency modulation. In tree: `wefax.rs`. Receive only | `wefax` |
+| Weather fax | WMO-No. 386, volume I (2009), part III, section 5. IOC 288 and 576, 60 to 240 lines per minute, frequency modulation as on short wave and on long wave. In tree: `wefax.rs`. Receive only | `wefax` |
 | POCSAG | ITU-R M.584-2, radio paging code No. 1. 512, 1200 and 2400 baud, BCH(31,21), from a discriminator baseband. In tree: `pocsag.rs`. Receive only | `pocsag` |
 | WWV and WWVH | NIST Special Publication 250-67, chapter 2. Ticks at 1000 and 1200 Hz and the 100 Hz time code. In tree: `wwv.rs`. Receive only | `wwv` |
 
@@ -178,19 +178,21 @@ A phase can start before the previous one is finished when the traits it needs a
 
 On 2026-12-30 recordings that other programs or stations made, from sigidwiki.com and qsl.net/w/ws1sm, were played to the decoders. They are not in the repository. They do not take the place of a check with a radio.
 
-- **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK4, 8, 11, 16, 22, 31, 32 and 64, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 500 S, 500 L, 1000 L, 2000 S and 2000 L, JT65A, JT65B, JT65C, JT4A, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36, two of Feld-Hell and one RSID.
+- **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK4, 8, 11, 16, 22, 31, 32 and 64, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 in six kinds, JT65A, JT65B, JT65C, JT4A, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36, two of Feld-Hell and one RSID.
 - **Read:** AX.100 frames of five satellites at 1200, 4800 and 9600 baud, in six recordings of the SatNOGS network. 272 of the 273 frames that its stations had read there were read, and many others, nearly all with a checksum that is right. In a seventh recording the one frame that a station noted was not found.
 - **Read:** HADES packets of three satellites, in the six recordings of real passes that come with HADESx Decoder: status and power of UNNE-1B, temperatures and power of HADES-L, five of six packets of speech, and six parts of a picture of HADES-SA. One weak packet of UNNE-1B was not read. The recordings are of the radio signal, and were turned into FM audio with a small script. HADES-L needed a filter 5 kHz wide.
 - **Read:** JS8 at normal speed, on 2026-12-31: all nine frames of a recording of two minutes.
 - **Read:** HamDRM, on 2027-01-01. A recording of 90 seconds gave its picture of 640 by 480 whole, from 126 of 199 parts, because it has parts to spare. Signals that QSSTV 9.5.8 made were read in all 72 forms, and in its four kinds with parts to spare. QSSTV read a file from FathomDigital in all 72 forms. Both ran on one computer, with no radio and no noise.
 - **Read without retuning since 2027-01-01:** both recordings of packet at 300 baud. Their tones lie 600 Hz below and 510 Hz above the usual ones, and the receiver listened only 100 Hz to each side.
-- **Read in part:** MT63 1000 S, with its beginning garbled.
+- **Both ways, on 2027-01-01:** other programs ran on the same computer, joined by files or a sound loop, with no radio. WSJT-X 2.7.0-rc3 and FathomDigital read each other's FT8, in 41 kinds of message, and each other's JT65 and JT4. WSJT-X read FathomDigital's FT4, JT9A to JT9H and WSPR, and FathomDigital read its WSPR. fldigi 4.2.03 and FathomDigital read each other's text in PSK31 to PSK500, QPSK31 to QPSK500, RTTY at 45 baud, MFSK4 to 64, DominoEX 4 to 22, THOR 4 to 22, MT63 in six kinds, and Olivia and Contestia in seven sizes each. FathomDigital also read its NAVTEX and SITOR-B. Dire Wolf 1.7 and FathomDigital read each other's packet at 300, 1200, 9600 and 19200 baud. multimon-ng 1.3.0 read packet at 1200 and 9600 baud and POCSAG.
+- **Read, on 2027-01-01:** a NAVTEX station, POCSAG at 512, 1200 and 2400 baud, a picture of a news agency by weather fax, and a German weather chart from long wave.
+- **Faults this showed, now corrected:** the sections of ARRL Field Day were one place off in FT8 and FT4. The first letters of short MT63 were garbled after the two tones that other programs begin with. The last letter of THOR and DominoEX was lost elsewhere. Weather fax from long wave, whose tones are closer, was not painted.
 - **Not read:** a recording of JT65C at twice the speed, which is another mode.
 - **Too short to say:** clips of 5 seconds of DominoEX 8, THOR 4, Olivia 8/500 and MT63 500, of which longer recordings were read.
 - MFSK8 read nothing at first. The description names one interleaver, which is that of MFSK16; MFSK8 spreads its bits over half as many tones. Versions before 2026-12-30 can neither read nor be read by other programs in MFSK8.
 - Strong JT65 signals were missed at first, most of all JT65C, because the far tones of a signal looked too strong beside the known one. With that corrected, a busy minute of JT65A from the air gives eight messages where it gave five.
 - **Not read:** MFSK128, of which the recording lasts 3 seconds. An older kind of FreeDV (700D) is another mode than the one built here.
-- Not tried: weather fax, NAVTEX, POCSAG and FreeDV of the kind built here.
+- Not tried: FreeDV of the kind built here.
 
 ## Recorded passes of satellites
 
