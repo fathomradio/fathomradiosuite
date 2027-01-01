@@ -3031,7 +3031,7 @@ export function App({ backend }: { backend: Backend }) {
           </SidePanel>
         )}
         {screens && (
-          <ScreenFeed backend={backend} map={wantsMap(screens)} view={screensSetup.view} contacts={rows} spots={spots} markOf={markOf} tuned={tuned} radioBand={dialBand} home={info?.profile?.grid} own={info?.profile?.call} sources={readQslSources} report={setScreensProblem} />
+          <ScreenFeed backend={backend} offline={offline} map={wantsMap(screens)} view={screensSetup.view} contacts={rows} spots={spots} markOf={markOf} tuned={tuned} radioBand={dialBand} home={info?.profile?.grid} own={info?.profile?.call} sources={readQslSources} report={setScreensProblem} />
         )}
         {rulesOpen === "screens" && (
           <SidePanel title="Other screens" wide onClose={() => setRulesOpen(null)}>

@@ -407,7 +407,7 @@ It sends nothing else after its hello: no claim, no dial or split request, no PT
 
 ### Street map
 
-`streets.rs` asks OpenFreeMap for pieces of the street map and keeps them in `streets.sqlite` beside the logbook, never in it. The file is made with the first piece. Every request goes through `services::agent`, so **Stay offline** holds it back, and at most four run at once. An area has at most 1,000 pieces and 48 MB and is only downloaded when the operator asks, within [OpenFreeMap's terms](https://openfreemap.org/tos/). Pieces outside of areas make room for newer ones above 200 MB, and one older than 60 days is asked for again when it is shown. `@fathom/map` reads and draws them. The screens of `ScreenFeed` have no street map.
+`streets.rs` asks OpenFreeMap for pieces of the street map and keeps them in `streets.sqlite` beside the logbook, never in it. The file is made with the first piece. Every request goes through `services::agent`, so **Stay offline** holds it back, and at most four run at once. An area has at most 1,000 pieces and 48 MB and is only downloaded when the operator asks, within [OpenFreeMap's terms](https://openfreemap.org/tos/). Pieces outside of areas make room for newer ones above 200 MB, and one older than 60 days is asked for again when it is shown. `@fathom/map` reads and draws them. `web/backdrop.ts` puts them over the relief of `@fathom/map/relief-map`, for the window and for `ScreenFeed`.
 
 ### Voice
 

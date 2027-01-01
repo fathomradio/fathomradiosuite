@@ -1008,6 +1008,11 @@ them back beside it.
   apart, and none of counties in Alaska. They are counted, and a line says how many there are. DXCC entities that are needed
   come from the country file. Click a part for the bands it was worked on, and see **Awards** for the same
   as a list.
+- **Background, on this computer**: the height of the land and the depth of the sea in nine
+  styles, or the Earth from space in two, with another style while the sun is down at your grid. It is
+  off until you turn it on, comes with the app, and works without internet on every projection. A point of it
+  is 7 to 9 km, so close in it has no detail. The heights are from NOAA's ETOPO 2022, the picture
+  from space is NASA's Blue Marble. The street map lies over it. Neither is for navigation.
 - **Street map, over the internet**: roads, towns, water and borders under everything else, off
   until you turn it on. It needs one of the Mercator projections. Choose among eight styles, light and dark, another
   style while the sun is down at your grid, the brightness, and whether places are named. It
@@ -1094,7 +1099,7 @@ each one. Turning the switch off, or closing FathomLogger, stops every screen at
 are remembered and go on when it is on again. **Remove** makes one ask for a new code.
 
 The map follows what you chose under **Display** and its bands, modes and ages. It shows the
-whole map or one of your kept views, without the award colors, the aurora, the gift route
+whole map or one of your kept views, with its background or street map, but without the award colors, the aurora, the gift route
 and who heard you. The list holds the spots you see here, in the same order, as many as fit.
 The map comes anew every 10 seconds. The page fits itself to the screen and stays sharp at
 any size. It says so when FathomLogger no longer answers.

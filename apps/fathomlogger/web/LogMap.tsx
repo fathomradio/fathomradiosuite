@@ -1,4 +1,4 @@
-import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, useStreetMap, WHOLE_MAP, type StationRow } from "@fathom/map"
+import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, ReliefPanel, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { beaconMarks, BEACON_TURN_MS } from "@fathom/map/beacons"
 import { Button } from "@fathom/ui"
 import { distanceText } from "@fathom/ui/units"
@@ -13,7 +13,8 @@ import { spotKey, type SpotRow } from "./bus.ts"
 import type { SortBy } from "./columns.ts"
 import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
-import { boundsOf, readStreets, saveStreets, streetNote } from "./streets.ts"
+import { readRelief, saveRelief, useBackdrop } from "./backdrop.ts"
+import { boundsOf, readStreets, saveStreets } from "./streets.ts"
 import { StreetSection } from "./StreetSection.tsx"
 import { isInside } from "@fathom/map/places"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
@@ -276,10 +277,12 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const [days, setDays] = useState(1)
   const projection = useMemo(() => projectionFor(chosen, data.home), [chosen, data.home?.lat, data.home?.lon])
   const [street, setStreet] = useState(readStreets)
-  // A new function when the network comes back, so that what failed is asked for again.
-  const loadStreet = useCallback(({ z, x, y }: { z: number; x: number; y: number }) => streets.streetTile(z, x, y), [streets, offline])
-  const streetMap = useStreetMap({ choice: street, projection, view, home: data.home, now: utc, load: loadStreet })
-  const streetSays = street.on ? streetNote({ round: projection.kind !== "mercator", offline, ...streetMap }) : ""
+  const [relief, setRelief] = useState(readRelief)
+  const { backdrop, says: backdropSays } = useBackdrop({ street, relief, projection, view, home: data.home, now: utc, backend: streets, offline })
+  const chooseRelief = (next: typeof relief) => {
+    setRelief(next)
+    saveRelief(next)
+  }
   const inPlace = heardOn.show === "heat" && heardOn.alone
   const cells = useMemo(() => (inPlace ? [] : cellsOf(rows, display, data.home, Date.now())), [data, hidden, display, inPlace])
   // The card names the stations of a grid also while no grids are colored.
@@ -360,6 +363,12 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
             </>
           )}
         </div>
+      </fieldset>
+      <fieldset className="flex flex-col gap-1 text-sm">
+        <legend className="font-semibold">Background, on this computer</legend>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={relief.on} onChange={(e) => chooseRelief({ ...relief, on: e.target.checked })} />Show relief, or the Earth from space</label>
+        {relief.on && <ReliefPanel className="pl-6" choice={relief} home={!!data.home} onChange={chooseRelief} />}
+        {relief.on && street.on && <p className="text-xs text-muted">The street map lies over it.</p>}
       </fieldset>
       <StreetSection backend={streets} choice={street} home={!!data.home} offline={offline} bounds={boundsOf(projection, view)} onChange={(next) => {
         setStreet(next)
@@ -493,8 +502,8 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
           {panel && overMap && <MapControls onClose={() => setOverMap(false)}>{controls}</MapControls>}
-          <MapView layers={layerKeys} className="mx-auto max-w-[max(14rem,min(60vh,100cqh-1.5rem))]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} backdrop={streetMap.backdrop} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
-          {streetSays && <p role="status" className="text-center text-xs text-amber">{streetSays}</p>}
+          <MapView layers={layerKeys} className="mx-auto max-w-[max(14rem,min(60vh,100cqh-1.5rem))]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} backdrop={backdrop} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          {backdropSays && <p role="status" className="text-center text-xs text-amber">{backdropSays}</p>}
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
               <span className="text-muted">{[REGION_AWARDS[regions.award], awardBand, awardMode].filter(Boolean).join(", ")}:</span>
