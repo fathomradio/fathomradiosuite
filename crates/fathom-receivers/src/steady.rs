@@ -1,5 +1,7 @@
 //! Bring a receiver whose sample clock is a little off to the rate it is
 //! meant to have, so that everything after it can count on a whole number.
+//! The same brings audio to a whole rate when the capture's rate does not
+//! divide evenly.
 
 use crate::Iq;
 
@@ -8,7 +10,7 @@ use crate::Iq;
 const HALF: usize = 32;
 
 /// Resamples by a ratio close to 1, with a windowed sinc.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Steady {
     /// Samples taken for each one given.
     step: f64,
@@ -20,6 +22,7 @@ pub struct Steady {
 impl Steady {
     /// `from` and `to` are samples a second. None unless both are positive
     /// and within 1% of each other: further apart this would need a filter.
+    #[must_use]
     pub fn new(from: f64, to: f64) -> Option<Self> {
         let step = from / to;
         (from > 0.0 && to > 0.0 && (step - 1.0).abs() <= 0.01).then(|| Self {
@@ -27,6 +30,34 @@ impl Steady {
             held: Vec::new(),
             at: HALF as f64 - 1.0,
         })
+    }
+
+    /// From `from` down to the whole number below it, and that number. None
+    /// when `from` is whole already, or too low for this.
+    pub fn to_whole(from: f64) -> Option<(Self, f64)> {
+        if (from - from.round()).abs() <= 1e-6 {
+            return None;
+        }
+        let to = from.floor();
+        Self::new(from, to).map(|steady| (steady, to))
+    }
+
+    /// Input samples until nothing of a result comes from before a restart.
+    pub const SPAN: usize = 2 * HALF;
+
+    /// Take one sample and give at most one. Only for a rate that goes down.
+    pub fn next(&mut self, sample: Iq) -> Option<Iq> {
+        debug_assert!(self.step >= 1.0);
+        self.held.push(sample);
+        let first = self.at as usize + 1 - HALF;
+        let out = between(self.held.get(first..first + 2 * HALF)?, self.at.fract());
+        self.at += self.step;
+        // Seldom, so that moving the rest costs little.
+        if first >= 16 * HALF {
+            self.held.drain(..first);
+            self.at -= first as f64;
+        }
+        Some(out)
     }
 
     /// Forget what came before, as what comes next does not join on to it.
@@ -61,10 +92,17 @@ fn between(near: &[Iq], part: f64) -> Iq {
     let pi = std::f64::consts::PI;
     // The sine is the same for all of them but for its sign.
     let sine = (pi * part).sin() / pi;
+    // The window is (1 + cos)/2, and the cosine is stepped by a turn of 1/HALF.
+    let (sin_step, cos_step) = (pi / HALF as f64).sin_cos();
+    let (mut sin, mut cos) = (pi * (part + (HALF - 1) as f64) / HALF as f64).sin_cos();
     let mut sum = [0.0f64; 2];
     for (n, sample) in near.iter().enumerate() {
         let off = part + (HALF - 1) as f64 - n as f64;
-        let window = (pi * off / (2 * HALF) as f64).cos().powi(2);
+        let window = 0.5 + 0.5 * cos;
+        (sin, cos) = (
+            sin * cos_step - cos * sin_step,
+            cos * cos_step + sin * sin_step,
+        );
         let sign = if n % 2 == (HALF - 1) % 2 { 1.0 } else { -1.0 };
         let weight = sign * sine / off * window;
         sum[0] += weight * f64::from(sample[0]);
@@ -105,6 +143,25 @@ mod tests {
             });
             let worst = worst.fold(0.0, f64::max);
             assert!(worst < 0.01, "{hz} Hz is off by {worst}");
+        }
+    }
+
+    #[test]
+    fn one_at_a_time_gives_the_same_at_the_whole_rate_below() {
+        let taken = tone(3_000.0, 21_786.44, 40_000);
+        let (steady, to) = Steady::to_whole(21_786.44).unwrap();
+        assert_eq!(to, 21_786.0);
+        let (mut by_one, mut at_once) = (steady.clone(), steady);
+        let one: Vec<Iq> = taken.iter().filter_map(|s| by_one.next(*s)).collect();
+        let mut all = Vec::new();
+        at_once.push(&taken, &mut all);
+        assert!(all.len() > 39_900);
+        assert_eq!(one.len(), all.len());
+        for (a, b) in one.iter().zip(&all) {
+            assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-5);
+        }
+        for whole in [21_786.0, 48_000.000_000_1, 20.5] {
+            assert!(Steady::to_whole(whole).is_none(), "{whole}");
         }
     }
 

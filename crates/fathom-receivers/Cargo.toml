@@ -11,7 +11,7 @@ description = "SDR receivers that the apps read: a KiwiSDR over the network, and
 unsafe_code = "forbid"
 
 [features]
-# Without any, only the trait, which also builds for the browser.
+# Without any, only the trait and the resampler, which also builds for the browser.
 default = ["kiwi"]
 kiwi = ["dep:tungstenite"]
 # Building with it needs the SoapySDR library.

@@ -14,13 +14,13 @@ pub mod kiwi;
 pub mod made_up;
 #[cfg(feature = "soapy")]
 pub mod soapy;
-#[cfg(feature = "kiwi")]
 mod steady;
 #[cfg(feature = "supply")]
 mod supply;
 
 #[cfg(feature = "kiwi")]
 pub use kiwi::KiwiSource;
+pub use steady::Steady;
 #[cfg(feature = "supply")]
 pub use supply::Supply;
 
