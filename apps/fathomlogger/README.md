@@ -1365,6 +1365,8 @@ cd src-tauri && npx @tauri-apps/cli@2 build --bundles deb,rpm
 
 This writes a `.deb` and an `.rpm` for the computer it runs on to `src-tauri/target/release/bundle/`. Build on the oldest system that should be able to use them. They are not signed. Installing one, for example with `sudo apt install ./Fathom\ Logger_0.1.0_amd64.deb`, adds the app to the menu. It starts nothing and opens no port.
 
+The `.rpm` needs OpenSSL 3, which Fedora 45 and openSUSE Tumbleweed install with it. Packages built on Ubuntu 24.04 open their window on both. Arch Linux has no package: with `webkit2gtk-4.1`, `alsa-lib`, `openssl-3` and `gst-plugins-base` installed, the program from the `.deb` runs there.
+
 Release builds use thin LTO and one codegen unit, matching FathomCW. Tests are optimized at `opt-level = 2`.
 
 ```bash

@@ -93,5 +93,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: fathomlogger-linux-x64
-          path: src-tauri/target/release/bundle
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
           if-no-files-found: error
+          retention-days: 7
