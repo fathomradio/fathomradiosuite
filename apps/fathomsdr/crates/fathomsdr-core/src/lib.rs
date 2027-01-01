@@ -30,6 +30,7 @@ mod spectrum;
 mod stations;
 mod stream;
 mod wav;
+mod wave;
 mod writer;
 
 pub use am_stereo::{AmStereoDecoder, AmStereoReceiver, Broadcast, StationReceiver};
@@ -60,6 +61,7 @@ pub use spectrum::Spectrum;
 pub use stations::{FoundStation, StationBand, StationScan};
 pub use stream::{Block, BlockReader, StreamError};
 pub use wav::WavWriter;
+pub use wave::{from_name as name_tells, WaveIq};
 pub use writer::{RecordingWriter, Tuning};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

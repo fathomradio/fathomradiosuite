@@ -188,6 +188,21 @@ wrote 5 s of made-up signals | all.sigmf-meta
 
 `simulate fm` makes three broadcast stations instead, for `stations` and `broadcast`. Every other command reads the result like any recording. Nothing in it was heard on the air.
 
+### Open a recording of another program
+
+Many receiver programs write I/Q as a WAV file with two channels. `import` makes a SigMF recording of it, which every other command and the app open:
+
+```sh
+cargo run --release --locked -q -p fathomsdr-cli -- import evening.wav evening.sigmf-meta
+```
+
+- It reads 8, 16, 24 and 32-bit samples, also in files over 4 GB and in files that were cut off. The WAV file is not changed. The copy needs about as much space again, or a third more from 24 bits.
+- The center and the start are taken from the file, or else from a name such as `NAME_20270101_120000Z_7100kHz.wav`. When neither has the center, give it with `--center 7100000`.
+- Some programs write local time, and the file does not tell. Compare the start that is shown, and put it right with `--start 2027-01-01T12:00:00Z`.
+- When upper and lower sideband are exchanged, use `--order qi`.
+
+Tried with the files of three other programs: medium wave and shortwave stations are at their frequencies.
+
 ### Inspect a recording
 
 ```sh

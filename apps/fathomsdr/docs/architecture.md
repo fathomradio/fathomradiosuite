@@ -17,7 +17,7 @@ A plan fits when twice the absolute offset plus channel width is at most the usa
 
 ## Recording format
 
-Recordings are [SigMF](https://sigmf.org) pairs: `NAME.sigmf-meta` (JSON) and `NAME.sigmf-data` (raw samples). Data is complex and interleaved with I first, then Q. A positive-frequency tone therefore advances in phase.
+Recordings are [SigMF](https://sigmf.org) pairs: `NAME.sigmf-meta` (JSON) and `NAME.sigmf-data` (raw samples). Data is complex and interleaved with I first, then Q. A positive-frequency tone therefore advances in phase. `WaveIq` reads the header of an I/Q recording that another program wrote as WAV, with the center and start from its `auxi` or `rcvr` chunk, and `fathomsdr import` copies its samples into such a pair. Values stay exact: 24 and 32-bit whole numbers become `cf32_le`, the latter with 24 bits kept.
 
 | Field | Meaning |
 | --- | --- |

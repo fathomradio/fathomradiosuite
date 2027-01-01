@@ -13,6 +13,7 @@ mod dial;
 mod draft;
 mod help;
 mod hunt;
+mod import;
 mod last;
 mod live;
 mod pipe;
@@ -72,6 +73,7 @@ fn command(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
         [cmd, file] if cmd == "radios" => serve::radios(file)?,
         [cmd, what, rest @ ..] if cmd == "simulate" => simulate::simulate(what, rest)?,
+        [cmd, from, rest @ ..] if cmd == "import" => import::import(from, rest)?,
         [cmd] if cmd == "recordings" => live::recordings()?,
         [cmd] if cmd == "inputs" => sound::list()?,
         [cmd, from] if cmd == "inputs" => live::about(from)?,
@@ -87,6 +89,11 @@ fn command(args: &[String]) -> Result<(), String> {
 
 /// The metadata and the path of its data file.
 fn open_recording(meta: &str, data: Option<&String>) -> Result<(Recording, String), String> {
+    if meta.to_ascii_lowercase().ends_with(".wav") {
+        return Err(format!(
+            "{meta} is a WAV file. Make a SigMF recording of it first: fathomsdr import {meta} NAME.sigmf-meta"
+        ));
+    }
     let text = std::fs::read_to_string(meta).map_err(|err| format!("{meta}: {err}"))?;
     let recording = Recording::from_sigmf_meta(&text).map_err(|err| format!("{meta}: {err}"))?;
     let data_path = match data {

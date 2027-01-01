@@ -24,6 +24,7 @@ Search:
 
 Record and share:
   record      Record a live receiver to a SigMF file
+  import      Turn a WAV recording of another program into SigMF
   recordings  List the recordings of all Fathom apps on this computer
   schedule    Cut timed parts out of a recording
   serve       Offer a recording or receiver to the Fathom apps
@@ -288,6 +289,28 @@ Options:
 
 Example:
   fathomsdr record live:rtl 40m.sigmf-meta --center 7100000 --rate-in 1024000",
+    ),
+    (
+        "import",
+        "  fathomsdr import IQ.wav OUT.sigmf-meta [OPTIONS]
+
+Turns an I/Q recording that another program wrote as WAV into a SigMF one,
+which all other commands and the app open. The WAV file is not changed, and
+the copy needs about as much space again, or a third more from 24 bits.
+
+The center and the start are taken from the file, or else from its name when
+it is like NAME_20270101_120000Z_7100kHz.wav. Some programs write local time,
+so compare the start that is shown and put it right with --start.
+
+Options:
+  --center HZ        Where the receiver was tuned
+  --start UTC        When the recording began, such as 2027-01-01T12:00:00Z
+  --order iq|qi      Which of I and Q is the left channel. With qi, a
+                     recording that has upper and lower sideband exchanged
+                     is put right. Default iq
+
+Example:
+  fathomsdr import evening.wav evening.sigmf-meta --center 7100000",
     ),
     (
         "recordings",
