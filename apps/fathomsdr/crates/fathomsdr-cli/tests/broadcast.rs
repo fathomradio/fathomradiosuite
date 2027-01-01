@@ -200,3 +200,45 @@ fn a_capture_rate_that_does_not_divide_is_heard_all_the_same() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_weak_station_is_loud_enough_to_hear() {
+    let dir = std::env::temp_dir().join(format!("fathomsdr-weak-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).display().to_string();
+    // A carrier 74 dB below full scale, half modulated.
+    let data: Vec<u8> = (0..96_000)
+        .flat_map(|n| {
+            let t = f64::from(n) / 48_000.0;
+            let level = 2e-4 * (1.0 + 0.5 * (TAU * 600.0 * t).sin());
+            let (sin, cos) = (TAU * 10_000.0 * t).sin_cos();
+            [cos, sin].map(|v| (level * v) as f32)
+        })
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    std::fs::write(dir.join("am.sigmf-data"), data).unwrap();
+    let meta = r#"{"global": {"core:datatype": "cf32_le", "core:sample_rate": 48000, "core:version": "1.0.0"},
+        "captures": [{"core:sample_start": 0, "core:frequency": 4810000}], "annotations": []}"#;
+    std::fs::write(dir.join("am.sigmf-meta"), meta).unwrap();
+    let meta = path("am.sigmf-meta");
+    let peak = |bytes: &[u8]| {
+        let values = bytes.as_chunks::<2>().0.iter().skip(bytes.len() / 4);
+        values.fold(0, |most, b| most.max(i16::from_le_bytes(*b).abs()))
+    };
+    for args in [
+        &["broadcast", &meta, "4820000"][..],
+        &["audio", &meta, "4820000:9000:am"],
+        &["audio", &meta, "4819000:3000:usb"],
+        &["audio", &meta, "4820000:500:cw"],
+    ] {
+        for (extra, heard) in [(None, 3_000..25_000), (Some("--fixed-level"), 1..12)] {
+            let wav = path("out.wav");
+            let _ = std::fs::remove_file(&wav);
+            let out = run(&[args, &[&wav], extra.as_slice()].concat());
+            assert!(out.status.success(), "{args:?}: {:?}", out.stderr);
+            let peak = peak(&std::fs::read(&wav).unwrap()[44..]);
+            assert!(heard.contains(&peak), "{args:?} {extra:?}: {peak}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

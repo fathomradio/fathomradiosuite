@@ -195,7 +195,7 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
     let (positional, mut flags) = split_flags(
         args,
         &[&["--width"], &OPTIONS[..]].concat(),
-        &["--75us", "--mono"],
+        &["--75us", "--mono", "--fixed-level"],
     )?;
     let (data, dial, out) = match positional.as_slice() {
         [dial, out] => (None, *dial, *out),
@@ -263,6 +263,7 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
     let mut rx = StationReceiver::new(dial_hz, kind, center, rate)
         .map_err(|err| format!("{dial}: {err}"))?;
     rx.set_mono(has("--mono"));
+    rx.set_auto_level(!has("--fixed-level"));
     let audio_rate = rx.audio_rate();
     let failed = |err: std::io::Error| format!("{out}: {err}");
     let wav_file = File::create_new(out).map_err(failed)?;

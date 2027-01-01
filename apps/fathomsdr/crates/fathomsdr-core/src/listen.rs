@@ -95,6 +95,7 @@ pub struct Listener {
     /// Noise reduction wanted, dB.
     reduce_db: Option<f64>,
     reducer: Option<NoiseReducer>,
+    auto_level: bool,
     reduced: Vec<f32>,
     /// Receiver outputs since the filters settled, less those come out of
     /// the reducer.
@@ -133,6 +134,7 @@ impl Listener {
             blanked: Vec::new(),
             reduce_db: None,
             reducer: None,
+            auto_level: false,
             reduced: Vec::new(),
             held: 0,
             tail: 0,
@@ -159,6 +161,14 @@ impl Listener {
     #[must_use]
     pub fn with_noise_reduction(mut self, depth_db: f64) -> Self {
         self.reduce_db = Some(depth_db);
+        self
+    }
+
+    /// Bring weak and strong signals to about the same loudness, for a
+    /// listener or a file. Off by default. The squelch measures before it.
+    #[must_use]
+    pub fn with_auto_level(mut self) -> Self {
+        self.auto_level = true;
         self
     }
 
@@ -283,7 +293,8 @@ impl Listener {
             self.reset_noise();
             self.blanker = self.blank.then(|| NoiseBlanker::new(block.sample_rate));
             match VirtualReceiver::new(self.config, center, block.sample_rate) {
-                Ok(rx) => {
+                Ok(mut rx) => {
+                    rx.set_auto_level(self.auto_level);
                     self.settle_left = rx.settle_samples();
                     self.reducer = self
                         .reduce_db
@@ -419,6 +430,8 @@ pub struct AudioLog {
     pub blanker: bool,
     /// Most noise reduction applied, dB.
     pub noise_reduction_db: Option<f64>,
+    /// Weak and strong signals were brought to the same loudness.
+    pub auto_level: bool,
     pub spans: Vec<AudioSpan>,
 }
 
@@ -433,6 +446,7 @@ impl AudioLog {
             complete: listener.complete(),
             blanker: listener.blank,
             noise_reduction_db: listener.reduce_db,
+            auto_level: listener.auto_level,
             spans: listener.spans.clone(),
         }
     }
@@ -480,6 +494,7 @@ impl AudioLog {
             "squelch": squelch,
             "blanker": self.blanker,
             "noise_reduction_db": self.noise_reduction_db,
+            "auto_level": self.auto_level,
             "spans": spans,
         });
         let mut text = serde_json::to_string_pretty(&doc).expect("plain JSON");

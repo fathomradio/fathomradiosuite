@@ -297,7 +297,7 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
             &OPTIONS[..],
         ]
         .concat(),
-        &["--squelch", "--blanker"],
+        &["--squelch", "--blanker", "--fixed-level"],
     )?;
     let (data, spec) = match positional.as_slice() {
         [spec] => (None, *spec),
@@ -365,7 +365,14 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
             unavailable: false,
             lost: false,
         },
-        None => Tap::Audio(Box::new(listener(config, flags)?)),
+        None => {
+            let fixed = flags.extract_if(.., |(f, _)| *f == "--fixed-level").count() > 0;
+            let mut listener = listener(config, flags)?;
+            if !fixed {
+                listener = listener.with_auto_level();
+            }
+            Tap::Audio(Box::new(listener))
+        }
     };
     let mut rates = match wanted {
         Some(hz) if f64::from(hz) != native => Some(Rates::new(native as u32, hz, tap.channels())?),

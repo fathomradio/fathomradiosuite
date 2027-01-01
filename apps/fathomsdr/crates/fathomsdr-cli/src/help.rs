@@ -113,6 +113,8 @@ Options:
   --squelch          Only audio while a signal is there
   --open DB          Signal over noise that opens the squelch
   --close DB         Signal over noise below which it closes
+  --fixed-level      Audio as strong as the signal is in the recording. Default:
+                     weak and strong signals about equally loud
   --blanker          Remove impulse noise, such as ignition noise
   --reduce DB        Lower steady noise by up to this much. 12 suits most
                      listening. Leave it off for a decoder",
@@ -134,6 +136,7 @@ Options:
     (
         "broadcast",
         "  fathomsdr broadcast SOURCE FREQ OUT.wav [--75us] [--mono] [--width HZ]
+                     [--fixed-level]
 
 Writes one broadcast station to OUT.wav, in stereo when it is strong enough, and
 prints the name, program and text it sends. A live receiver needs
@@ -145,6 +148,7 @@ prints the name, program and text it sends. A live receiver needs
 Options:
   --75us             Treble setting for the Americas. Default 50 us
   --mono             Always mono
+  --fixed-level      An AM station as strong as it is in the recording
   --width HZ         Filter width for an AM station. Default 10000",
     ),
     (
@@ -181,6 +185,8 @@ Options:
   --squelch          Only audio while a signal is there
   --open DB          Signal over noise that opens the squelch
   --close DB         Signal over noise below which it closes
+  --fixed-level      Audio as strong as the signal is in the recording. Default:
+                     weak and strong signals about equally loud
   --blanker          Remove impulse noise, such as ignition noise
   --reduce DB        Lower steady noise by up to this much. 12 suits most
                      listening. Leave it off for a decoder

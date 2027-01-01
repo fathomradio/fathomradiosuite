@@ -282,6 +282,8 @@ wrote 0.70 s of audio in 1 run | complete | net.wav and net.json
 
 The receiver's audio goes to a mono 16-bit WAV file. `--squelch` keeps only what is heard while a signal holds the squelch open, and `--open` and `--close` change its thresholds. The squelch opens a little after the carrier starts at 0.5 s because the noise floor is first measured about 0.68 s into the capture. `net.json` gives the audio rate, receiver, squelch and, for each continuous run, where it starts in the file and the capture's UTC at that point. It also says whether any samples were lost. Existing files are never overwritten. See [audio recordings](docs/architecture.md#audio-recordings).
 
+Weak and strong signals come out about equally loud. `--fixed-level` keeps the audio as strong as the signal is in the capture, which for many receivers is too quiet to hear. FM is the same either way.
+
 For listening, `--blanker` silences impulses such as ignition and power-line noise in the capture, and `--reduce 12` lowers steady hiss in the audio by up to 12 dB. Both are off by default. Leave them off when the audio is for a decoder. See [noise treatment](docs/architecture.md#noise-treatment) for what each one gained in tests and where it costs.
 
 ### Pipe a receiver into a decoder
@@ -323,7 +325,7 @@ cargo run --locked -q -p fathomsdr-cli -- broadcast RECORDING.sigmf-meta 1001000
 
 `broadcast` writes one FM station with its left and right sound. When the signal gets weak it goes over to mono little by little, as stereo needs a much stronger signal. `--mono` always gives mono. The treble is set for 50 µs. Use `--75us` for stations in the Americas and South Korea.
 
-Below 30 MHz `broadcast` writes an AM station. A few of them send stereo (C-QUAM). It is heard when the station's pilot is there and the signal is strong enough, and otherwise you hear what plain AM gives. `--width` is how much of the station is heard, from 2000 to 20000 Hz, and 10000 Hz unless you say so. In the app view, choose the mode **AM stereo**.
+Below 30 MHz `broadcast` writes an AM station. A few of them send stereo (C-QUAM). It is heard when the station's pilot is there and the signal is strong enough, and otherwise you hear what plain AM gives. `--width` is how much of the station is heard, from 2000 to 20000 Hz, and 10000 Hz unless you say so. `--fixed-level` leaves the sound as strong as the station is in the capture. In the app view, choose the mode **AM stereo**.
 
 The app view does the same: choose **Search** under **Broadcast stations**, then a station. The list is kept on this device.
 

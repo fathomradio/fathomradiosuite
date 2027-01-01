@@ -817,7 +817,7 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
     let (positional, mut flags) = split_flags(
         args,
         &[&["--open", "--close", "--reduce"], &live::OPTIONS[..]].concat(),
-        &["--squelch", "--blanker"],
+        &["--squelch", "--blanker", "--fixed-level"],
     )?;
     let (data, mem, out) = match positional.as_slice() {
         [mem, out] => (None, *mem, *out),
@@ -849,6 +849,7 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
         return Err("say how long to listen with --seconds".into());
     }
     let (blank, reduce) = noise_options(&mut flags)?;
+    let fixed = flags.extract_if(.., |(f, _)| *f == "--fixed-level").count() > 0;
     let mut gate: Option<(f64, f64)> = None;
     for (flag, value) in flags {
         let g = gate.get_or_insert((8.0, 5.0));
@@ -861,6 +862,9 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
     let squelch = gate.map(|(open, close)| Squelch::new(open, close));
     let (name, rate) = (input.name().to_owned(), input.sample_rate());
     let mut listener = Listener::new(config, squelch);
+    if !fixed {
+        listener = listener.with_auto_level();
+    }
     if blank {
         listener = listener.with_blanker();
     }

@@ -13,6 +13,7 @@
 
 use std::fmt;
 
+use crate::level::AutoLevel;
 use crate::samples::Iq;
 use crate::stream::Block;
 use fathom_receivers::Steady;
@@ -226,6 +227,7 @@ pub struct VirtualReceiver {
     whole: Option<Steady>,
     /// Shifts the filtered passband back for SSB, or adds the CW pitch.
     beat: Option<Oscillator>,
+    level: Option<AutoLevel>,
     previous: Iq,
     carrier: f32,
     carrier_alpha: f32,
@@ -330,6 +332,7 @@ impl VirtualReceiver {
             stages,
             whole,
             beat,
+            level: None,
             previous: [0.0; 2],
             carrier: 0.0,
             carrier_alpha,
@@ -337,6 +340,14 @@ impl VirtualReceiver {
             level_sum: 0.0,
             power_count: 0,
         })
+    }
+
+    /// Bring weak and strong signals to about the same loudness. Off by
+    /// default: then the audio is as strong as the signal in the capture. FM is
+    /// the same either way.
+    pub fn set_auto_level(&mut self, on: bool) {
+        let fm = matches!(self.config.demod, Demod::Fm { .. });
+        self.level = (on && !fm).then(|| AutoLevel::new(self.audio_rate));
     }
 
     pub fn config(&self) -> &ReceiverConfig {
@@ -413,6 +424,9 @@ impl VirtualReceiver {
         if let Some(beat) = &mut self.beat {
             beat.reset();
         }
+        if let Some(level) = &mut self.level {
+            level.reset();
+        }
         self.previous = [0.0; 2];
         self.carrier = 0.0;
         self.power_sum = 0.0;
@@ -447,7 +461,8 @@ impl VirtualReceiver {
     }
 
     fn demodulate(&mut self, s: Iq) -> f32 {
-        match self.config.demod {
+        let gain = self.level.as_mut().map_or(1.0, |level| level.gain(s));
+        gain * match self.config.demod {
             Demod::Am => {
                 let envelope = s[0].hypot(s[1]);
                 self.carrier += self.carrier_alpha * (envelope - self.carrier);
@@ -515,7 +530,9 @@ impl VirtualReceiver {
         }
         let center = block.center_hz.unwrap_or(self.center_hz);
         if center != self.center_hz {
+            let level = self.level.is_some();
             *self = Self::new(self.config, center, self.input_rate)?;
+            self.set_auto_level(level);
         } else if block.discontinuity {
             self.reset();
         }

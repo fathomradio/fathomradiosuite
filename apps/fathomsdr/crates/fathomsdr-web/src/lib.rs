@@ -136,6 +136,7 @@ impl Station {
                 StationReceiver::new(self.dial_hz, self.kind, center, block.sample_rate).and_then(
                     |mut rx| {
                         rx.set_mono(self.mono);
+                        rx.set_auto_level(true);
                         let done = rx.process_block(block, &mut self.pairs);
                         self.rx = Some(rx);
                         done
@@ -202,7 +203,8 @@ struct OneSettings {
 
 impl OneSettings {
     fn listener(self) -> Listener {
-        let mut listener = Listener::new(self.config, self.squelch.then(|| Squelch::new(8.0, 5.0)));
+        let squelch = self.squelch.then(|| Squelch::new(8.0, 5.0));
+        let mut listener = Listener::new(self.config, squelch).with_auto_level();
         if self.blanker {
             listener = listener.with_blanker();
         }

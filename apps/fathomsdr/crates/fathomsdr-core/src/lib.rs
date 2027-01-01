@@ -14,6 +14,7 @@ mod fanout;
 mod feed;
 mod follow;
 mod hunt;
+mod level;
 mod listen;
 mod live;
 mod noise;

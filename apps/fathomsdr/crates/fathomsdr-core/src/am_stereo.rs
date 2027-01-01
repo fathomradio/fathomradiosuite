@@ -12,6 +12,7 @@
 use std::f64::consts::TAU;
 
 use crate::broadcast::{BroadcastReceiver, DeEmphasis, Stereo};
+use crate::level::AutoLevel;
 use crate::rds::StationData;
 use crate::receiver::Oscillator;
 use crate::{Block, Demod, Iq, ReceiverConfig, ReceiverError, VirtualReceiver};
@@ -264,6 +265,7 @@ impl AmStereoDecoder {
 pub struct AmStereoReceiver {
     rx: VirtualReceiver,
     decoder: AmStereoDecoder,
+    level: Option<AutoLevel>,
     passband: Vec<Iq>,
 }
 
@@ -292,6 +294,7 @@ impl AmStereoReceiver {
         Ok(Self {
             decoder: AmStereoDecoder::new(rx.audio_rate())?,
             rx,
+            level: None,
             passband: Vec::new(),
         })
     }
@@ -299,6 +302,11 @@ impl AmStereoReceiver {
     /// Left and right pairs per second.
     pub fn audio_rate(&self) -> f64 {
         self.rx.audio_rate()
+    }
+
+    /// As [`VirtualReceiver::set_auto_level`].
+    pub fn set_auto_level(&mut self, on: bool) {
+        self.level = on.then(|| AutoLevel::new(self.audio_rate()));
     }
 
     /// Hear mono, whatever is sent.
@@ -326,8 +334,18 @@ impl AmStereoReceiver {
         self.rx.process_block_iq(block, &mut self.passband)?;
         if block.discontinuity || self.rx.center_hz() != center {
             self.decoder.reset();
+            if let Some(level) = &mut self.level {
+                level.reset();
+            }
         }
+        let from = audio.len();
         self.decoder.process(&self.passband, audio);
+        if let Some(level) = &mut self.level {
+            for (pair, signal) in audio[from..].iter_mut().zip(&self.passband) {
+                let gain = level.gain(*signal);
+                *pair = pair.map(|side| gain * side);
+            }
+        }
         Ok(())
     }
 }
@@ -384,6 +402,14 @@ impl StationReceiver {
         match self {
             Self::Fm(rx) => rx.audio_rate(),
             Self::Am(rx) => rx.audio_rate(),
+        }
+    }
+
+    /// Bring weak and strong AM stations to about the same loudness. Off by
+    /// default. FM stations are so already.
+    pub fn set_auto_level(&mut self, on: bool) {
+        if let Self::Am(rx) = self {
+            rx.set_auto_level(on);
         }
     }
 

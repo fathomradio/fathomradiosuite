@@ -161,6 +161,8 @@ The data changes nothing in the sound: the same recording gives the same audio f
 
 `Listener` follows a capture block by block with one receiver and keeps its audio for recording. Without a squelch it keeps everything after the filters settle. With one, it measures the passband SNR in 20 ms windows against the `NoiseFloor`, as the scanner does, and keeps audio only while the squelch is open. The floor needs 16 spectrum frames, so a signal present from the start of a capture opens the squelch once the floor is measured. A retune, a flagged discontinuity or `mark_lost` (for a `Gap` from `Fanout`) resets the receiver and starts a new run of audio. A passband that does not fit the current capture is reported once as `Unavailable` and records nothing until the capture changes.
 
+A receiver hands a filter a few kilohertz wide only a small part of its full scale, often -60 to -90 dB, where 16 bits are too few and nobody hears it. So `AutoLevel` brings AM, sidebands and CW to half of full scale. It follows the strength of the filtered signal, up within about 2 ms and down over a second. An AM station is held by its carrier. The squelch and the SNR are measured before it. `audio`, `pipe`, `broadcast` and the app view use it, unless told `--fixed-level`. `VirtualReceiver` and `serve` leave it off, since their samples are floats for other programs.
+
 `WavWriter` writes mono 16-bit PCM WAV at the receiver's audio rate, which must be a whole number of samples per second. Audio beyond ±1.0 is clipped. The header sizes are patched when the file is finished.
 
 Each audio file has a JSON sidecar (`AudioLog`), format `fathomsdr-audio`, version 1:
@@ -174,6 +176,7 @@ Each audio file has a JSON sidecar (`AudioLog`), format `fathomsdr-audio`, versi
 | `squelch` | `open_db` and `close_db`, or `null` when ungated. |
 | `blanker` | `true` when impulses were silenced. |
 | `noise_reduction_db` | Most noise reduction applied, or `null` when off. |
+| `auto_level` | `true` when weak and strong signals were brought to the same loudness. |
 | `spans[]` | One per continuous run: `audio_sample` (first sample of the run in the file), `source_sample` (capture sample it started at, before the filter delay), `utc` (that sample's time, or `null` for an untimed source) and `after_loss`. |
 
 ## Output to other decoders
