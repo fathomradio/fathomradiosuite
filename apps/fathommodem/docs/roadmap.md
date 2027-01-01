@@ -2,7 +2,7 @@
 
 ## Where things stand
 
-On 2026-12-26.
+On 2027-01-01.
 
 - **To build:** nothing here. Extra parity on request was measured and left out. No [goal for the suite](https://github.com/fathomradio/fathom/issues/227) belongs mostly to this app.
 - **Needs radios:** a trial of version 4 of the on-air format, and the other checks in [#78](https://github.com/fathomradio/fathommodem/issues/78). Until then version 3 stays the default.
