@@ -42,7 +42,7 @@ fathom-netaudio send --own 192.168.1.30 --to 192.168.1.40:5004 --coding PCMA
 
 Use the addresses in the same places, in brackets when a port follows: `--own [fd00::30]:5004`, `--to [fd00::40]:5004`. For a group, and for addresses that begin with `fe80`, the program must know which network is meant. Write its number after the address, such as `--own fd00::30%2`; on Linux its name works too: `%eth0`. `ip address` shows both. Both ends use IPv4, or both use IPv6.
 
-The sockets for IPv6 have not been tried yet. The addresses, descriptions and announcements are tested.
+Tried between two simulated Linux computers: RTP and VBAN to one address, both private (`fd`) and `fe80`, RTP to a group, and the list of announced sessions. Nothing was lost or changed. It has not been tried on a real network, Windows or macOS.
 
 ### Missing packets and clocks
 
