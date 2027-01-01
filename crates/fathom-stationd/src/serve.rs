@@ -612,6 +612,8 @@ struct Client {
     dead: bool,
     /// Said bye or was turned away: nothing more from it is handled.
     left: bool,
+    /// Gone, and what it sent before was read.
+    heard_out: bool,
 }
 
 fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
@@ -627,29 +629,10 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                 index += 1;
                 continue;
             }
-            match clients[index].session.drain() {
-                Ok(events) => {
-                    for event in events {
-                        // A client that went away mid-batch (a failed write to
-                        // it, such as the echo of its own spot) still gets its
-                        // remaining reports relayed. Nothing that controls the
-                        // radio runs for it.
-                        if clients[index].left {
-                            break;
-                        }
-                        if clients[index].dead && !is_report(&event) {
-                            continue;
-                        }
-                        on_event(index, event, &mut clients, &mut world);
-                    }
-                }
-                Err(_) => {
-                    clients[index].session.silence();
-                    clients[index].dead = true;
-                }
-            }
+            hear(index, &mut clients, &mut world);
             index += 1;
         }
+        hear_out(&mut clients, &mut world);
         release_dead(&mut clients, &mut world);
         stop_transmit(&mut clients, &mut world);
         make_way(&mut clients, &mut world);
@@ -823,6 +806,7 @@ fn accept(server: &Server, clients: &mut Vec<Client>, connections: &mut u64) {
                     last_grant: None,
                     dead: false,
                     left: false,
+                    heard_out: false,
                 });
             }
             Err(err) if would_block(&err) => break,
@@ -2575,6 +2559,41 @@ fn apply_tune(clients: &mut [Client], world: &mut World, outcome: Result<RigSnap
             broadcast(clients, &SuiteEvent::RigState { snapshot: snap });
         }
         Err(text) => broadcast(clients, &SuiteEvent::Fault { text }),
+    }
+}
+
+/// Handle what a client sent since the last look.
+fn hear(index: usize, clients: &mut [Client], world: &mut World) {
+    let Ok(events) = clients[index].session.drain() else {
+        clients[index].session.silence();
+        clients[index].dead = true;
+        clients[index].heard_out = true;
+        return;
+    };
+    for event in events {
+        // A client that went away (a failed write to it, such as the echo of
+        // its own spot) still gets its remaining reports relayed. Nothing that
+        // controls the radio runs for it.
+        if clients[index].left {
+            break;
+        }
+        if clients[index].dead && !is_report(&event) {
+            continue;
+        }
+        on_event(index, event, clients, world);
+    }
+}
+
+/// Before a client that went away is let go, relay the reports of it that
+/// nobody read yet. A write to it can fail before its turn to be heard.
+fn hear_out(clients: &mut [Client], world: &mut World) {
+    // Relaying can find another client gone.
+    while let Some(index) = clients
+        .iter()
+        .position(|c| c.dead && !c.left && !c.heard_out)
+    {
+        clients[index].heard_out = true;
+        hear(index, clients, world);
     }
 }
 
