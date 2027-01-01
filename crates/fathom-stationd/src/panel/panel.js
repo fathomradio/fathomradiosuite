@@ -233,7 +233,7 @@ function rotator({ rotator: r }) {
 
 /** What each decoder program does, and when it was last heard. */
 function decoders({ decoders: list = [] }) {
-  $("decoders-box").hidden = !list.length;
+  $("decoders-none").hidden = list.length > 0;
   rows($("decoders"), list.map((d) => {
     const quiet = d.heard_ms > 30_000;
     const doing = quiet ? `No data for ${span(d.heard_ms)}` : d.transmitting ? "Transmitting" : d.tx_enabled ? "Transmit enabled" : d.decoded_ms == null ? "No decodes yet" : `Last decode ${span(d.decoded_ms)} ago`;
@@ -1132,6 +1132,69 @@ $("connect").addEventListener("submit", async (event) => {
   setTimeout(() => {
     $("connect-problem").textContent = "";
     void choices();
+  }, 4000);
+});
+
+let found = [];
+
+/** The decoder programs with settings on this computer. Asked for when the form opens. */
+async function findDecoders() {
+  try {
+    const got = await fetch("decoders.json", { signal: AbortSignal.timeout(20_000) });
+    const list = got.ok ? await got.json() : null;
+    found = list?.found ?? [];
+    $("decoder-none").textContent = list
+      ? "No settings of WSJT-X or JTDX were found on this computer. Start the program once, then open this again."
+      : "This station cannot restart by itself. Add --wsjtx-udp when you start it.";
+    $("decoder-none").hidden = found.length > 0;
+    $("decoder-some").hidden = !found.length;
+    $("decoder-program").replaceChildren(...found.map((d) => option(d.program, d.program)));
+    $("decoder-problem").textContent = list?.problem ?? "";
+    decoderChosen();
+  } catch {
+    $("decoder-problem").textContent = "The station is not responding.";
+  }
+}
+
+function decoderChosen() {
+  const d = found.find((d) => d.program === $("decoder-program").value);
+  if (!d) return;
+  $("decoder-name").value = d.program.slice(0, 32);
+  $("decoder-replace").hidden = true;
+  $("decoder-save").disabled = d.heard || d.problem != null;
+  $("decoder-at").textContent = d.heard
+    ? `The station already listens at ${d.at}. If nothing appears here, start ${d.program}.`
+    : d.problem
+      ? `${d.problem}.`
+      : `${d.program} sends its decodes to ${d.at}. The station will listen there.${
+          /^2(2[4-9]|3\d)\./.test(d.at) ? " This is a group address, so select the loopback interface for it in the program." : ""
+        }`;
+}
+$("decoder-program").addEventListener("change", decoderChosen);
+$("decoder-name").addEventListener("input", () => ($("decoder-replace").hidden = true));
+$("decoder-open").addEventListener("click", () => {
+  const open = $("decoder").hidden;
+  $("decoder").hidden = !open;
+  $("decoder-open").setAttribute("aria-expanded", String(open));
+  $("decoder-some").hidden = true;
+  $("decoder-none").textContent = "Looking…";
+  $("decoder-none").hidden = false;
+  if (open) void findDecoders();
+});
+$("decoder").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const replace = event.submitter?.id === "decoder-replace";
+  await post("decoder", { program: $("decoder-program").value, name: $("decoder-name").value, replace }, "decoder-problem");
+  const said = $("decoder-problem").textContent;
+  $("decoder-replace").hidden = !said.includes("there is a setup named");
+  if (said) return;
+  $("decoder").hidden = true;
+  $("decoder-open").setAttribute("aria-expanded", "false");
+  $("decoder-open").focus();
+  $("decoder-problem").textContent = "Restarting…";
+  setTimeout(() => {
+    $("decoder-problem").textContent = "";
+    void findDecoders();
   }, 4000);
 });
 

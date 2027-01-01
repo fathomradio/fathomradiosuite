@@ -37,7 +37,7 @@ p:empty { margin: 0; }
 #freq.turns span.at { border-color: var(--mark); }
 #freq:focus-visible { outline: 2px solid var(--mark); outline-offset: 4px; }
 #tune-how { margin: 8px 0 0; color: var(--muted); }
-#tune-box .fields { margin-top: 16px; }
+#tune-box .fields, #decoder .fields { margin-top: 16px; }
 .old { color: var(--muted); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 dt { color: var(--muted); }

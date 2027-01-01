@@ -25,6 +25,7 @@ pub mod connect;
 pub mod correct;
 mod datagrams;
 pub mod datamode;
+mod decoders;
 pub mod extras;
 mod follow;
 mod forward;

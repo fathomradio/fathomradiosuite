@@ -13,8 +13,8 @@ Sorted on 2027-01-01. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F007, F009, F040, F050 | 4 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024, F027 | 35 |
-| To build | F016, F017, F018, F019, F043 | 5 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024, F027, F043 | 36 |
+| To build | F016, F017, F018, F019 | 4 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F025 | 4 |
 | Decided against for now | F008, F038, F041 | 3 |
 
@@ -26,6 +26,7 @@ Sorted on 2027-01-01. The rows below have the details.
 - F033, F034: nothing is left to build. They need programs and devices of other makers, and F034 a computer with IPv6.
 - F024: nothing is left to build. It needs a real Icom radio, on USB and on the network.
 - F027: nothing is left to build. It needs a real rotator.
+- F043: nothing is left to build. It needs the real WSJT-X and JTDX, and a display that follows them.
 
 **To build**
 
@@ -33,7 +34,6 @@ Sources were found on 2027-01-01 or before. Trying each with a real device stays
 
 - F016, F017: screens that announce themselves. Roku publishes its [control protocol](https://developer.roku.com/dev/docs/external-control-api), and DLNA builds on the published UPnP documents. Cast and AirPlay were not looked into yet.
 - F018, F019: video streams. [x264](https://www.videolan.org/developers/x264.html) is under GPL-2.0-or-later, which fits since the change of license.
-- F043: the settings files of other decoder programs, as their published source reads them.
 
 **Waits for a document, a computer or the maintainer**
 
@@ -105,7 +105,7 @@ Sources were found on 2027-01-01 or before. Trying each with a real device stays
 - [x] **F040** Set a standalone callsign, grid and elevation. Show which connected source supplies each override and fall back to the stored identity on disconnect. The station keeps the three on its panel and offers them to the apps of this computer (API 1.28). FathomLogger, FathomCW, FathomSatellite and FathomDigital offer them, and never replace a choice of their own by themselves. Decided by the maintainer on 2026-12-25: this stays a button. As nothing takes over by itself, there is no override to show and none to fall back from. Tested on Linux.
 - [ ] **F041** Target at least 13 interface languages including both Chinese scripts and at least 29 independently designed themes. Include OLED, reduced-color, monochrome and night options across all panels. Progress: the shared theme package has 29 drawn themes and the system's own, with high contrast, colour-safe, few colours, black for OLED, night, seasons and old equipment. A test measures the contrast of every text. Every app and the station panel have them. Decided on 2027-01-01: the apps stay in English until somebody can check a translation.
 - [ ] **F042** Test release channels separately for current and legacy desktop systems, x86 and x64, ARM32 and ARM64. Offer installers, portable archives, disk images, Debian, RPM, APK, Arch and AppImage where supported. Track unsupported targets as gaps. Progress: the station's Debian, RPM and Arch packages and portable archives for x86-64, ARM64 and ARM32 were built. The RPM and the Arch package for x86-64 were installed, checked and removed in empty folders with `rpm` and `pacman`, and the ARM32 station ran under emulation. Gaps: Alpine (APK), whose C library is another one, and AppImage, which wraps one program with a window, while the station is three without one and has the portable archive. Open: disk images, Windows, installs on real Fedora, openSUSE and Arch systems, and real ARM hardware.
-- [ ] **F043** Import local decoder address and port after confirmation. Validate host resolution, reject forwarding back to the input and test a companion display updating its DX location and propagation view.
+- [ ] **F043** Import local decoder address and port after confirmation. Validate host resolution, reject forwarding back to the input and test a companion display updating its DX location and propagation view. Progress: the panel reads the address from the settings of WSJT-X and JTDX and listens there after the operator confirms ([how](station-api.md#decoder-datagrams-on-the-stations-udp-socket)); host names are looked up, and an address that gets the copies is refused. Tested with made-up settings files. Open: the real programs and a companion display (#7).
 - [ ] **F044** Control speech pitch, speed, volume and phonetic spelling of calls and grids. Keep notifications away from transmit audio and show when an output has changed. Progress: FathomLogger has a choice of the computer's own voices, their speed, pitch and volume, and reads calls and grids letter by letter or as Alfa, Bravo, Charlie. Alerts rest while speaking keys the radio, and a notice tells of a sound output that came or went. The operator chooses the output for alert sounds, and speech uses the usual one. FathomSatellite, the only other app that speaks, has the same choices for its voice and spells partners' calls.
 - [ ] **F045** Support eight ordered VFO slots, link dependent VFOs, prevent conflicting serial selection and changes while connected and clear dependent decoder bindings on removal. Progress: eight ordered radios, linked dials, a port or address belongs to one station and cannot change while it runs, and decoders end with their station. Open: real radios, serial ports on Windows and macOS.
 - [ ] **F046** Use a short adaptive jitter buffer and silence of matching duration for missing numbered packets. Test sample continuity and image geometry with unequal clocks. Progress: the wait for a missing packet follows the measured jitter between 20 and 250 ms, and lost ones become silence of their length. Tests cover five minutes with clocks 120 ppm apart without a changed sample. A generated Robot 36 picture kept its shape through a relay that delayed packets by up to 45 ms and dropped 1 in 100. Open: a real network.

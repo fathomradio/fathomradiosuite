@@ -84,6 +84,12 @@ When `--wsjtx-udp` is set, `fathom-stationd` reads datagrams only from loopback 
 
 `--wsjtx-udp 239.255.0.1:2237` listens to a multicast group instead of one address, so that other programs on this computer hear the same decoder. The group begins with `224.0.0` or `239`. Set the same group and port as the UDP server in the decoder program, and its outgoing interface to loopback. The station joins the group on the loopback network only. It hears nothing from other computers.
 
+**Connect decoder…** on the [station panel](#station-panel) finds WSJT-X and JTDX on this computer and shows where each sends its decodes, also for a copy that was started with a name of its own. **Save and restart** keeps a [setup](#saved-setups) that listens there, and the station starts again with it, receive only.
+
+- The address comes from the program's own settings file. The file is only read, and nothing in it is changed.
+- A name such as `localhost` is looked up first. An address on another computer is refused, and so are one that another program uses and one that the station sends [copies](#copies-for-other-programs) to. The panel says why and what to change.
+- The panel can name a program and never an address.
+
 | Type | Station action |
 | --- | --- |
 | Status (1) | `dial` event with `source: wsjt_x`. The radio is not tuned. From 1.11 also `decoder_state`, when it changed. |

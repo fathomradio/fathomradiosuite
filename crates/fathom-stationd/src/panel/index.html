@@ -249,9 +249,27 @@
         </form>
         <p id="rules-problem" role="alert"></p>
       </section>
-      <section id="decoders-box" aria-labelledby="decoders-title" hidden>
+      <section id="decoders-box" aria-labelledby="decoders-title">
         <h2 id="decoders-title">Decoders</h2>
+        <p id="decoders-none">WSJT-X or JTDX appears here when it sends its decodes to this station.</p>
         <dl id="decoders"></dl>
+        <p class="buttons"><button id="decoder-open" type="button" aria-expanded="false" aria-controls="decoder">Connect decoder…</button></p>
+        <form id="decoder" hidden>
+          <p id="decoder-none" role="status"></p>
+          <div id="decoder-some">
+            <div class="fields">
+              <label>Decoder program <select id="decoder-program"></select></label>
+              <label>Setup name <input id="decoder-name" autocomplete="off" maxlength="32" /></label>
+            </div>
+            <p id="decoder-at" role="status"></p>
+            <p>The address comes from the program's own settings, which stay as they are. The station stops transmitting and restarts in receive only. Apps reconnect by themselves.</p>
+            <p class="buttons">
+              <button id="decoder-save" type="submit">Save and restart</button>
+              <button id="decoder-replace" type="submit" hidden>Replace existing setup</button>
+            </p>
+          </div>
+        </form>
+        <p id="decoder-problem" role="alert"></p>
       </section>
       <section id="streams-box" aria-labelledby="streams-title" hidden>
         <h2 id="streams-title">Receive streams</h2>

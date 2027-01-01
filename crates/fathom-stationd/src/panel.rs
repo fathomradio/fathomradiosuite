@@ -35,6 +35,7 @@ use crate::apps;
 use crate::clock::ClockState;
 use crate::connect::{self, Restart, Wanted};
 use crate::correct::{Corrections, Shown};
+use crate::decoders;
 use crate::memories::{self, Memory, Scan};
 use crate::place::Exact;
 use crate::pointing::Wish;
@@ -367,6 +368,16 @@ impl Board {
             return Err("this station cannot start again by itself".into());
         };
         let name = connect::keep(file, restart, wanted)?;
+        *self.chosen.lock().unwrap_or_else(PoisonError::into_inner) = Some(name);
+        Ok(())
+    }
+
+    /// Listen to a decoder program of this computer.
+    fn listen_to(&self, chosen: &decoders::Chosen) -> Result<(), String> {
+        let (Some(file), Some(restart)) = (self.setups.get(), self.restart.get()) else {
+            return Err("this station cannot start again by itself".into());
+        };
+        let name = decoders::keep(file, restart, chosen)?;
         *self.chosen.lock().unwrap_or_else(PoisonError::into_inner) = Some(name);
         Ok(())
     }
@@ -851,6 +862,15 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/decoder" {
+        return match serde_json::from_str(body) {
+            Ok(chosen) => match shared.listen_to(&chosen) {
+                Ok(()) => ("204 No Content", text, String::new(), ""),
+                Err(why) => ("409 Conflict", text, why, ""),
+            },
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/try" {
         return match serde_json::from_str::<connect::Try>(body) {
             Ok(wanted) => match shared.try_out(&wanted) {
@@ -929,7 +949,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
         | "/connect" | "/launch" | "/recordings" | "/try" | "/quit" | "/second" | "/identity"
-        | "/memories" | "/radio" | "/clock" | "/rules" | "/scope",
+        | "/memories" | "/radio" | "/clock" | "/rules" | "/scope" | "/decoder",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)
@@ -978,6 +998,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
             ),
             // Asked for when the operator opens the form.
             "/choices.json" => json(shared.restart.get().map(connect::choices), ""),
+            "/decoders.json" => json(shared.restart.get().map(decoders::find), ""),
             // For a support request: no device names, addresses or client ids.
             "/report.json" => json(
                 newest(shared).map(|(_, report)| report.redacted()),

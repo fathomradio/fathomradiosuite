@@ -574,6 +574,79 @@ fn the_panel_starts_the_station_again_with_another_radio_or_as_it_was() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn the_panel_takes_the_address_of_a_decoder_from_its_settings() {
+    use fathom_ipc::wsjtx::{encode, Status, WsjtxMessage};
+    let folder = Folder::new("decoder");
+    let kept = Folder::new("decoder-settings");
+    std::fs::create_dir_all(&kept.0).unwrap();
+    let (file, ini) = (kept.0.join("setups.json"), kept.0.join("WSJT-X.ini"));
+    let rig = FakeRigctld::start();
+    rig.state().frequency = 14_074_000;
+    let free = || {
+        let bound = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        bound.local_addr().unwrap()
+    };
+    let (panel, sends_to) = (free(), free());
+    let settings = |host: &str| {
+        let text = format!(
+            "[Configuration]\nUDPServer={host}\nUDPServerPort={}\n",
+            sends_to.port()
+        );
+        std::fs::write(&ini, text).unwrap();
+    };
+    settings("192.0.2.1");
+    std::fs::write(kept.0.join("WSJT-Xtra.ini"), "").unwrap();
+    let _station = Process::with(&folder, "Main", &rig.addr().to_string(), |command| {
+        command.env("XDG_CONFIG_HOME", &kept.0);
+        command.args(["--panel", &panel.to_string(), "--setups"]);
+        command.arg(&file);
+    });
+    until("it runs", || folder.one("Main").freq_hz == 14_074_000);
+    let get = |path: &str| {
+        let mut stream = TcpStream::connect(panel).ok()?;
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {panel}\r\n\r\n");
+        stream.write_all(request.as_bytes()).ok()?;
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).ok()?;
+        Some(reply)
+    };
+    let choose = |program: &str| {
+        let body = format!(r#"{{"name":"Digital","program":"{program}"}}"#);
+        post(panel, "/decoder", &body)
+    };
+
+    let list = get("/decoders.json").unwrap();
+    assert!(
+        list.contains("not this computer") && !list.contains("Xtra"),
+        "{list}"
+    );
+    assert!(choose("WSJT-X").starts_with("HTTP/1.1 409"));
+    assert!(choose("../x").starts_with("HTTP/1.1 409"));
+    // The page cannot name an address.
+    let body = format!(r#"{{"name":"A","program":"WSJT-X","at":"{sends_to}"}}"#);
+    assert!(post(panel, "/decoder", &body).starts_with("HTTP/1.1 400"));
+    assert!(!file.exists());
+
+    settings("127.0.0.1");
+    let reply = choose("WSJT-X");
+    assert!(reply.starts_with("HTTP/1.1 204"), "{reply}");
+    until("it listens there", || {
+        get("/decoders.json").is_some_and(|l| l.contains(r#""heard":true"#))
+    });
+    let status = encode(&WsjtxMessage::Status(Status::empty(
+        "WSJT-X", 14_074_000, "FT8",
+    )));
+    let program = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    until("the decoder is shown", || {
+        program.send_to(&status, sends_to).unwrap();
+        get("/status.json").is_some_and(|s| s.contains(r#""decoders":[{"#))
+    });
+    assert_eq!(folder.one("Main").freq_hz, 14_074_000);
+    assert!(!folder.one("Main").armed);
+}
+
 #[test]
 fn an_app_keeps_to_the_radio_that_was_chosen() {
     let folder = Folder::new("chosen");

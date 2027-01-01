@@ -136,9 +136,6 @@ fn options(own: &[String], radio: &Radio, password: &Path) -> Vec<String> {
 /// Keep `wanted` as a setup. The station can then start again with it.
 pub(crate) fn keep(file: &Path, restart: &Restart, wanted: &Wanted) -> Result<String, String> {
     let name = wanted.name.trim();
-    if !wanted.replace && setups::options(file, name).is_ok() {
-        return Err(format!("there is a setup named {name}"));
-    }
     if let Radio::Rigctld { at, .. } = &wanted.radio {
         let here = |at: SocketAddr| at.ip().is_loopback();
         if !at.trim().parse().is_ok_and(here) {
@@ -147,14 +144,31 @@ pub(crate) fn keep(file: &Path, restart: &Restart, wanted: &Wanted) -> Result<St
     }
     let password = setups::beside(file, "rigctld", name, "password");
     let options = options(&restart.options, &wanted.radio, &password);
-    setups::save(file, name, &options, |options| {
-        (restart.check)(options).map(|_| ())
-    })?;
+    let name = save(file, restart, name, wanted.replace, &options)?;
     if let Radio::Rigctld { password: word, .. } = &wanted.radio {
         if !word.is_empty() {
             secret(&password, word).map_err(|e| format!("{}: {e}", password.display()))?;
         }
     }
+    Ok(name)
+}
+
+/// Save options that the station would start with. Another setup with that
+/// name is replaced only when the operator said so.
+pub(crate) fn save(
+    file: &Path,
+    restart: &Restart,
+    name: &str,
+    replace: bool,
+    options: &[String],
+) -> Result<String, String> {
+    let name = name.trim();
+    if !replace && setups::options(file, name).is_ok() {
+        return Err(format!("there is a setup named {name}"));
+    }
+    setups::save(file, name, options, |options| {
+        (restart.check)(options).map(|_| ())
+    })?;
     Ok(name.into())
 }
 
