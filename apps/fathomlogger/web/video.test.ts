@@ -7,11 +7,11 @@ import { listText, readVideo, saveVideo, widthOf } from "./video.ts"
 test("the video is off until it is turned on, and damage turns it off", () => {
   const kept = new Map<string, string>()
   const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }
-  const usual = { on: false, address: "127.0.0.1", lines: 1080, rate: 10 }
+  const usual = { on: false, address: "127.0.0.1", port: 7350, lines: 1080, rate: 10 }
   assert.deepEqual(readVideo(store), usual)
-  saveVideo({ on: true, address: "192.168.1.20", lines: 720, rate: 25 }, store)
-  assert.deepEqual(readVideo(store), { on: true, address: "192.168.1.20", lines: 720, rate: 25 })
-  for (const bad of ["{", "7", '{"on":1,"lines":481,"rate":99,"address":"example.com"}']) {
+  saveVideo({ on: true, address: "192.168.1.20", port: 8100, lines: 720, rate: 25 }, store)
+  assert.deepEqual(readVideo(store), { on: true, address: "192.168.1.20", port: 8100, lines: 720, rate: 25 })
+  for (const bad of ["{", "7", '{"on":1,"lines":481,"rate":99,"address":"example.com","port":80}']) {
     kept.set("fathomlogger.video", bad)
     assert.deepEqual(readVideo(store), usual)
   }

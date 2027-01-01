@@ -4,24 +4,24 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps 
 import type { Backend, ScreenLine, VideoPlayer, VideoTv, VideoView } from "./api.ts"
 import { ScreenFeed } from "./ScreenFeed.tsx"
 import { SCREENS_EVERY } from "./screens.ts"
-import { HERE, paintVideo, readVideo, REDRAW_MS, saveVideo, VIDEO_RATES, VIDEO_SIZES, type VideoSetup } from "./video.ts"
+import { HERE, paintVideo, portOf, readVideo, REDRAW_MS, saveVideo, VIDEO_RATES, VIDEO_SIZES, type VideoSetup } from "./video.ts"
 
 /** The stream as the operator set it up. It runs as long as the window is open. */
 export function useVideo(backend: Backend) {
   const [setup, setSetup] = useState(readVideo)
   const [view, setView] = useState<VideoView | null>(null)
-  const [tv, setTv] = useState<VideoTv | null>(null)
+  const [tvs, setTvs] = useState<VideoTv[]>([])
   const [problem, setProblem] = useState("")
   /** Counts the addresses that were asked for, so that each is made once. */
   const [fresh, setFresh] = useState(0)
   const made = useRef(0)
-  const { on, lines, rate, address } = setup
-  const lookTv = useCallback(() => backend.videoTv().then(setTv, () => setTv(null)), [backend])
+  const { on, lines, rate, address, port } = setup
+  const lookTvs = useCallback(() => backend.videoTvs().then(setTvs, () => setTvs([])), [backend])
   useEffect(() => {
     setProblem("")
     if (!on) {
       setView(null)
-      setTv(null)
+      setTvs([])
       void backend.videoStop().catch(() => {})
       return
     }
@@ -34,24 +34,24 @@ export function useVideo(backend: Backend) {
       look()
       if (asking || address === HERE) return
       asking = true
-      void lookTv().finally(() => { asking = false })
+      void lookTvs().finally(() => { asking = false })
     }
-    setTv(null)
+    setTvs([])
     const renew = fresh !== made.current
     made.current = fresh
-    backend.videoStart({ lines, rate }, address, renew).then(() => {
+    backend.videoStart({ lines, rate }, `${address}:${port}`, renew).then(() => {
       if (!live) return
       look()
       every = window.setInterval(both, SCREENS_EVERY * 1000)
     }, (e) => live && setProblem(String(e)))
     return () => { live = false; clearInterval(every) }
-  }, [backend, on, lines, rate, address, fresh, lookTv])
+  }, [backend, on, lines, rate, address, port, fresh, lookTvs])
   const choose = (part: Partial<VideoSetup>) => {
     const next = { ...setup, ...part }
     saveVideo(next)
     setSetup(next)
   }
-  return { setup, choose, view, tv, lookTv, problem: problem || view?.problem || "", setProblem, renew: () => setFresh((n) => n + 1) }
+  return { setup, choose, view, tvs, lookTvs, problem: problem || view?.problem || "", setProblem, renew: () => setFresh((n) => n + 1) }
 }
 export type VideoState = ReturnType<typeof useVideo>
 
@@ -88,24 +88,25 @@ export function VideoFeed({ backend, video, ...shown }: { backend: Backend; vide
 
 const DOING: Record<NonNullable<VideoTv["doing"]>, string> = { starting: "is starting", playing: "shows the map", paused: "is paused", stopped: "has stopped" }
 
-/** Finds TVs and tells one to show the map. */
+/** Finds TVs and tells them to show the map. */
 function TvPart({ backend, video }: { backend: Backend; video: VideoState }) {
-  const { setup, tv, lookTv } = video
+  const { setup, tvs, lookTvs } = video
   const [found, setFound] = useState<VideoPlayer[] | null>(null)
   const [busy, setBusy] = useState("")
   const [problem, setProblem] = useState("")
   const run = (what: string, work: () => Promise<unknown>) => {
     setBusy(what)
     setProblem("")
-    void work().catch((e) => setProblem(String(e))).then(lookTv).finally(() => setBusy(""))
+    void work().catch((e) => setProblem(String(e))).then(lookTvs).finally(() => setBusy(""))
   }
   return (
     <div role="group" aria-label="TVs on your network" className="flex flex-col items-start gap-2">
       <p>TVs on your network<span className="block text-xs text-muted">For TVs and players that take video over DLNA. Turn the TV on first. It may ask whether this computer is allowed.</span></p>
-      {tv && (
-        <p role="status" className="flex flex-wrap items-center gap-2">{tv.name} {tv.doing ? DOING[tv.doing] : "does not answer"}
-          <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("stop", () => backend.videoTvStop())}>Stop showing</Button></p>
-      )}
+      {tvs.map((tv) => (
+        <p key={tv.id} role="status" className="flex flex-wrap items-center gap-2">{tv.name} {tv.doing ? DOING[tv.doing] : "does not answer"}
+          <Button size="sm" variant="outline" aria-label={`Stop showing on ${tv.name}`} disabled={!!busy} onClick={() => run("stop", () => backend.videoTvStop(tv.id))}>Stop showing</Button></p>
+      ))}
+      {tvs.length > 1 && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("stop", () => backend.videoTvStop(null))}>Stop on all TVs</Button>}
       <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run("look", async () => setFound(await backend.videoLook(setup.address)))}>{busy === "look" ? "Looking…" : found ? "Look again" : "Look for TVs"}</Button>
       {found?.length === 0 && <p role="status">No TV answered. Check that it is on, that it is on the same network, and that DLNA or media sharing is on in its settings.</p>}
       {!!found?.length && (
@@ -113,7 +114,7 @@ function TvPart({ backend, video }: { backend: Backend; video: VideoState }) {
           {found.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-2">
               <span>{p.name} <span className="text-xs text-muted">{[p.model, p.address].filter(Boolean).join(", ")}</span></span>
-              <Button size="sm" aria-label={`Show the map on ${p.name}`} disabled={!!busy || tv?.id === p.id && tv.doing === "playing"} onClick={() => run(p.id, () => backend.videoPlay(p.id))}>{busy === p.id ? "Starting…" : "Show the map"}</Button>
+              <Button size="sm" aria-label={`Show the map on ${p.name}`} disabled={!!busy || tvs.some((t) => t.id === p.id && t.doing === "playing")} onClick={() => run(p.id, () => backend.videoPlay(p.id))}>{busy === p.id ? "Starting…" : "Show the map"}</Button>
             </li>
           ))}
         </ul>
@@ -157,6 +158,15 @@ export function VideoSection({ backend, video, field }: { backend: Backend; vide
           <select className={field} value={setup.rate} onChange={(e) => choose({ rate: Number(e.target.value) })}>
             {VIDEO_RATES.map((r) => <option key={r}>{r}</option>)}
           </select>
+        </label>
+        <label className="flex items-center gap-2">Port
+          <input key={setup.port} className={`${field} w-24`} inputMode="numeric" defaultValue={setup.port} title="1024 to 65535. Change it only when a program or a firewall needs another one."
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            onBlur={(e) => {
+              const port = portOf(e.target.value.trim())
+              if (port === null) e.target.value = String(setup.port)
+              else if (port !== setup.port) choose({ port })
+            }} />
         </label>
       </div>
       {problem && <p role="alert" className="text-amber">{problem}</p>}

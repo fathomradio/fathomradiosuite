@@ -413,7 +413,7 @@ It sends nothing else after its hello: no claim, no dial or split request, no PT
 
 `fathomlogger-video` turns pictures into H.264 in an MPEG transport stream, for programs on the same computer and, when the operator chooses it, for a TV. It listens on 127.0.0.1, or on one private address without encryption, from port 7350 up, and answers two addresses that hold a random part of 24 characters: one endless stream, and a playlist with pieces of two seconds for HTTP Live Streaming. Everything else gets no answer with content. The random part is in `video-key` beside the logbook. The window draws the map and the list and hands over a PNG at most every two seconds; a picture of another size is refused. The encoder, openh264, is built from source on every system and runs only while somebody watches.
 
-`fathomlogger_video::dlna` finds players with one UPnP search when the operator asks for it, and tells one to play the stream through its AVTransport service. It reads at most 256 KB from a player, takes no document type in its XML, and never follows an address to another computer than the one that answered.
+`fathomlogger_video::dlna` finds players with one UPnP search when the operator asks for it, and tells those that were chosen to play the stream through their AVTransport service. It reads at most 256 KB from a player, takes no document type in its XML, and never follows an address to another computer than the one that answered.
 
 ### Voice
 

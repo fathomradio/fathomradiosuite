@@ -20,11 +20,11 @@ pub struct Stream {
     running: Mutex<Option<Video>>,
     /// Those that answered the last search.
     found: Mutex<Vec<Player>>,
-    /// The one that was told to play, and the address it was told.
-    tv: Mutex<Option<(Player, String)>>,
+    /// Those that were told to play, and the address each was told.
+    tvs: Mutex<Vec<(Player, String)>>,
 }
 
-/// The TV that was told to play.
+/// A TV that was told to play.
 #[derive(Debug, serde::Serialize)]
 pub struct Tv {
     id: String,
@@ -54,7 +54,7 @@ impl Stream {
             file: logbook.with_file_name("video-key"),
             running: Mutex::default(),
             found: Mutex::default(),
-            tv: Mutex::default(),
+            tvs: Mutex::default(),
         }
     }
 
@@ -73,19 +73,23 @@ impl Stream {
     }
 
     /// Starts, or starts again with another setup. `fresh` makes the old address useless.
-    pub fn start(&self, setup: Setup, address: Ipv4Addr, fresh: bool) -> Result<(), String> {
+    pub fn start(&self, setup: Setup, address: SocketAddr, fresh: bool) -> Result<(), String> {
         self.let_go();
         let mut running = self.running();
         *running = None;
-        let at = SocketAddr::from((address, DEFAULT_PORT));
-        let at = crate::screens::free_port(at);
+        // A port that the operator chose is taken as it is.
+        let at = if address.port() == DEFAULT_PORT {
+            crate::screens::free_port(address)
+        } else {
+            address
+        };
         *running = Some(Video::start(at, &self.key(fresh)?, setup)?);
         Ok(())
     }
 
-    /// The TV stops too. Nobody waits for its answer.
+    /// The TVs stop too. Nobody waits for their answers.
     fn let_go(&self) {
-        if let Some((tv, url)) = lock(&self.tv).take() {
+        for (tv, url) in std::mem::take(&mut *lock(&self.tvs)) {
             std::thread::spawn(move || tv.stop(&url));
         }
     }
@@ -102,33 +106,50 @@ impl Stream {
         let tv = lock(&self.found).iter().find(|p| p.id == id).cloned();
         let tv = tv.ok_or("Look for TVs again")?;
         let url = self.view().ok_or("Turn the video on first")?.stream;
-        self.let_go();
         let url = tv.play(&url)?;
-        *lock(&self.tv) = Some((tv, url));
+        let mut tvs = lock(&self.tvs);
+        tvs.retain(|t| t.0.id != tv.id);
+        tvs.push((tv, url));
         Ok(())
     }
 
-    /// Null when none was told to play, or when it plays something else by now.
-    pub fn tv(&self) -> Option<Tv> {
-        let (tv, url) = lock(&self.tv).clone()?;
-        let doing = tv.doing(&url).ok();
-        if doing == Some(Doing::Other) {
-            let mut now = lock(&self.tv);
-            if now.as_ref().is_some_and(|n| n.0.id == tv.id) {
-                *now = None;
+    /// Those that were told to play. One that plays something else by now is forgotten.
+    pub fn tvs(&self) -> Vec<Tv> {
+        let told = lock(&self.tvs).clone();
+        let asked: Vec<_> = told
+            .into_iter()
+            .map(|(tv, url)| std::thread::spawn(move || (tv.doing(&url).ok(), tv, url)))
+            .collect();
+        let (mut now, mut gone) = (Vec::new(), Vec::new());
+        for (doing, tv, url) in asked.into_iter().filter_map(|t| t.join().ok()) {
+            if doing == Some(Doing::Other) {
+                gone.push((tv, url));
+            } else {
+                now.push(Tv {
+                    id: tv.id,
+                    name: tv.name,
+                    doing,
+                });
             }
-            return None;
         }
-        Some(Tv {
-            id: tv.id,
-            name: tv.name,
-            doing,
-        })
+        lock(&self.tvs).retain(|t| !gone.contains(t));
+        now
     }
 
-    pub fn tv_stop(&self) -> Result<(), String> {
-        let told = lock(&self.tv).take();
-        told.map_or(Ok(()), |(tv, url)| tv.stop(&url))
+    /// Stop one, or all of them.
+    pub fn tv_stop(&self, id: Option<&str>) -> Result<(), String> {
+        let told = std::mem::take(&mut *lock(&self.tvs));
+        let (stops, stay): (Vec<_>, Vec<_>) = told
+            .into_iter()
+            .partition(|t| id.is_none_or(|id| t.0.id == id));
+        lock(&self.tvs).extend(stay);
+        let asked: Vec<_> = stops
+            .into_iter()
+            .map(|(tv, url)| std::thread::spawn(move || tv.stop(&url)))
+            .collect();
+        // Each is told, also when another does not answer.
+        let said: Vec<_> = asked.into_iter().filter_map(|t| t.join().ok()).collect();
+        said.into_iter().collect()
     }
 
     pub fn stop(&self) {
@@ -215,7 +236,7 @@ mod tests {
         assert!(is_key(&stream.key(false).unwrap()));
         assert_eq!(stream.view(), None);
         stream.show("anything while it is off").unwrap();
-        assert!(stream.tv().is_none() && stream.tv_stop().is_ok());
+        assert!(stream.tvs().is_empty() && stream.tv_stop(None).is_ok());
         assert!(stream.play("uuid:1").is_err());
         std::fs::remove_dir_all(folder).unwrap();
     }

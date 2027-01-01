@@ -503,7 +503,7 @@ fn screens_view(wall: State<'_, screens::Wall>) -> Option<fathomlogger_screens::
 fn video_start(
     video: State<'_, video::Stream>,
     setup: fathomlogger_video::Setup,
-    address: std::net::Ipv4Addr,
+    address: std::net::SocketAddr,
     fresh: bool,
 ) -> Result<(), String> {
     video.start(setup, address, fresh)
@@ -528,15 +528,16 @@ fn video_play(video: State<'_, video::Stream>, id: String) -> Result<(), String>
     video.play(&id)
 }
 
-/// Null when no TV was told to play.
+/// The TVs that were told to play.
 #[tauri::command(async)]
-fn video_tv(video: State<'_, video::Stream>) -> Option<video::Tv> {
-    video.tv()
+fn video_tvs(video: State<'_, video::Stream>) -> Vec<video::Tv> {
+    video.tvs()
 }
 
+/// Stops one TV, or all of them.
 #[tauri::command(async)]
-fn video_tv_stop(video: State<'_, video::Stream>) -> Result<(), String> {
-    video.tv_stop()
+fn video_tv_stop(video: State<'_, video::Stream>, id: Option<String>) -> Result<(), String> {
+    video.tv_stop(id.as_deref())
 }
 
 #[tauri::command(async)]
@@ -2780,7 +2781,7 @@ fn main() {
             video_addresses,
             video_look,
             video_play,
-            video_tv,
+            video_tvs,
             video_tv_stop,
             video_stop,
             video_view,

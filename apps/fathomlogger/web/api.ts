@@ -1162,16 +1162,17 @@ export interface Backend {
   /** Null is the usual station. */
   radiosChoose(name: string | null): Promise<void>
   screensStop(): Promise<void>
-  /** Stream the map as video at this address of this computer. `fresh` gives the stream a new address. */
+  /** Stream the map as video at this address and port of this computer. `fresh` gives the stream a new address. */
   videoStart(setup: VideoShape, address: string, fresh: boolean): Promise<void>
   /** Private addresses of this computer that a TV can reach. */
   videoAddresses(): Promise<string[]>
   /** TVs on the network of this address. It takes some seconds. */
   videoLook(address: string): Promise<VideoPlayer[]>
   videoPlay(id: string): Promise<void>
-  /** Null when no TV was told to play. */
-  videoTv(): Promise<VideoTv | null>
-  videoTvStop(): Promise<void>
+  /** The TVs that were told to play. */
+  videoTvs(): Promise<VideoTv[]>
+  /** Null stops all of them. */
+  videoTvStop(id: string | null): Promise<void>
   videoStop(): Promise<void>
   /** Null while it is off. */
   videoView(): Promise<VideoView | null>
@@ -1593,8 +1594,8 @@ async function tauriBackend(): Promise<Backend> {
     videoAddresses: () => invoke("video_addresses"),
     videoLook: (address) => invoke("video_look", { address }),
     videoPlay: (id) => invoke("video_play", { id }),
-    videoTv: () => invoke("video_tv"),
-    videoTvStop: () => invoke("video_tv_stop"),
+    videoTvs: () => invoke("video_tvs"),
+    videoTvStop: (id) => invoke("video_tv_stop", { id }),
     videoStop: () => invoke("video_stop"),
     videoView: () => invoke("video_view"),
     videoShow: (picture) => invoke("video_show", { picture }),

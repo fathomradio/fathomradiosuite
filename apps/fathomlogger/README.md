@@ -1152,8 +1152,8 @@ is only made while something plays it. Nothing outside this computer can open it
 and stays the same after a restart. **Make a new address** shuts out those that know the old one.
 
 For a TV that takes video over DLNA, choose your network under **Who can play it**, then **Look for TVs**, and
-**Show the map** beside the TV. **Stop showing** ends it, and so does turning the video off. A change of size or speed ends it too: choose **Show the map** again.
-The TV is left alone when it plays something else by then. TVs cannot play video that is encrypted by
+**Show the map** beside each TV that should show it. **Stop showing** ends it, and so does turning the video off. A change of size or speed ends it too: choose **Show the map** again.
+A TV is left alone when it plays something else by then. TVs cannot play video that is encrypted by
 this computer, so it goes over your network unencrypted: anybody there who learns the address can
 watch the map and the spot list, and nothing else. Use it at home and not on a shared network. It answers private addresses only.
 FathomLogger looks for TVs only when you press the button. No real TV has been tried yet, and some may refuse a video without sound.

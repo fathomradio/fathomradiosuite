@@ -1386,11 +1386,11 @@ function previewScreens() {
   let page: PageLog = "nothing"
   let looks = 0
   let video: VideoView | null = null
-  let tv: VideoTv | null = null
+  let tvs: VideoTv[] = []
   return {
     async videoStart(_setup: VideoShape, address: string, fresh: boolean) {
-      tv = null
-      const at = `http://${address}:7350/${fresh ? "5a0c7714be92d3f8610ab4c9" : "3f9a2b7c5d1e8046aa93c27f"}`
+      tvs = []
+      const at = `http://${address}/${fresh ? "5a0c7714be92d3f8610ab4c9" : "3f9a2b7c5d1e8046aa93c27f"}`
       video = { stream: `${at}/map.ts`, list: `${at}/map.m3u8`, watching: 1, problem: null }
     },
     videoAddresses: async () => ["192.168.1.20"],
@@ -1399,15 +1399,15 @@ function previewScreens() {
       { id: "uuid:2", name: "Shack monitor", model: "", address: "192.168.1.41" },
     ],
     async videoPlay(id: string) {
-      tv = { id, name: id === "uuid:1" ? "Living room" : "Shack monitor", doing: "playing" }
+      tvs = [...tvs.filter((t) => t.id !== id), { id, name: id === "uuid:1" ? "Living room" : "Shack monitor", doing: "playing" }]
     },
-    videoTv: async () => tv,
-    async videoTvStop() {
-      tv = null
+    videoTvs: async () => tvs,
+    async videoTvStop(id: string | null) {
+      tvs = tvs.filter((t) => id !== null && t.id !== id)
     },
     async videoStop() {
       video = null
-      tv = null
+      tvs = []
     },
     videoView: async () => video,
     async videoShow(picture: string) {
