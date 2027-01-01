@@ -98,7 +98,7 @@ export interface Kept { version: number; good: number; text: string }
 const answered = async (reply: Response): Promise<unknown> => {
   if (!reply.headers.get("content-type")?.startsWith("application/json")) throw new Error("not the local app")
   const v = await reply.json() as unknown
-  if (!reply.ok) throw new Error((v as { error?: string }).error ?? "The local app could not do this")
+  if (!reply.ok) throw new Error((v as { error?: string }).error ?? "FathomSatellite could not do this")
   return v
 }
 
@@ -151,8 +151,8 @@ export function ago(seconds: number): string {
 /** How a feed stands, in one or two short sentences. */
 export function standing(feed: Feed, now: number): string {
   const what = `${feed.holds === "transmitters" ? "transmitter" : "satellite"}${feed.count === 1 ? "" : "s"}`
-  const have = feed.good === null ? (feed.local ? "Nothing read yet" : "Not downloaded yet")
-    : `${feed.count} ${what}, ${feed.local ? "read" : "up to date"} ${ago(now - feed.good)} ago${feed.skipped ? `, ${feed.skipped} skipped` : ""}`
-  if (feed.busy) return `${have}. Asking now`
-  return feed.wait > 0 ? `${have}. Can be asked again in ${ago(feed.wait)}` : have
+  const have = feed.good === null ? (feed.local ? "Nothing loaded yet" : "Not downloaded yet")
+    : `${feed.count} ${what}, ${feed.local ? "loaded" : "up to date"} ${ago(now - feed.good)} ago${feed.skipped ? `, ${feed.skipped} skipped` : ""}`
+  if (feed.busy) return `${have}. Downloading`
+  return feed.wait > 0 ? `${have}. Can be refreshed in ${ago(feed.wait)}` : have
 }

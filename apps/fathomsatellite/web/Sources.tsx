@@ -1,4 +1,4 @@
-import { Button } from "@fathom/ui"
+import { Button, SettingsGroup } from "@fathom/ui"
 import { useEffect, useRef, useState } from "react"
 import type { Source, SourceReport } from "./sources.ts"
 
@@ -20,22 +20,19 @@ export function Sources({ sources, reports, now, field, edit, onChange, onPaste 
   const [name, setName] = useState("")
   const [text, setText] = useState("")
   const [said, setSaid] = useState("")
-  const [open, setOpen] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (!edit) return
     setName(edit.name)
     setText(edit.text)
     setSaid("")
-    setOpen(true)
     // After the panel has opened.
     const timer = setTimeout(() => box.current?.focus())
     return () => clearTimeout(timer)
   }, [edit])
   const change = (which: string, next: Source | null) => onChange(sources.flatMap(s => s.name !== which ? [s] : next ? [next] : []))
   return (
-    <details className="max-h-96 shrink-0 overflow-y-auto text-sm" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
-      <summary>Elements ({sources.filter(s => s.on).length})</summary>
+    <SettingsGroup title="Opened or pasted orbital data">
       <ul>
         {sources.map(s => {
           const r = reports.get(s.name)
@@ -54,13 +51,13 @@ export function Sources({ sources, reports, now, field, edit, onChange, onPaste 
                 {r && r.oldest !== null && r.newest !== null && `, ${days(now - r.newest)}${r.read > 1 ? ` to ${days(now - r.oldest)}` : ""} days old`}
               </p>
               <label className="flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={s.first} onChange={e => change(s.name, { ...s, first: e.target.checked })} /> Use these even when others are newer
+                <input type="checkbox" checked={s.first} onChange={e => change(s.name, { ...s, first: e.target.checked })} /> Prefer this data even when other data is newer
               </label>
             </li>
           )
         })}
       </ul>
-      <label className="flex flex-col gap-1 py-1 text-xs text-muted">Paste or edit elements (TLE, OMM JSON or OMM CSV)
+      <label className="flex flex-col gap-1 py-1 text-xs text-muted">Paste or edit orbital data (TLE, OMM JSON or OMM CSV)
         <textarea ref={box} rows={text.includes("\n") ? 8 : 3} className="rounded-md border border-line bg-abyss px-2 py-1 font-mono text-xs" value={text} spellCheck={false} onChange={e => setText(e.target.value)} />
       </label>
       <div className="flex flex-wrap items-end gap-2">
@@ -74,10 +71,10 @@ export function Sources({ sources, reports, now, field, edit, onChange, onPaste 
             setText("")
             setName("")
           }
-        }}>{sources.some(s => s.name === name.trim()) ? "Save elements" : "Add elements"}</Button>
+        }}>{sources.some(s => s.name === name.trim()) ? "Save orbital data" : "Add orbital data"}</Button>
       </div>
       {said && <p role="alert" className="py-1 text-amber">{said}</p>}
-      <p className="py-1 text-xs text-muted">When sources have the same satellite, the newest elements are used.</p>
-    </details>
+      <p className="py-1 text-xs text-muted">When a satellite is listed more than once, the newest data is used.</p>
+    </SettingsGroup>
   )
 }

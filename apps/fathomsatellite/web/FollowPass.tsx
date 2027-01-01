@@ -76,16 +76,16 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
     }))
   }
   const missing = !radio && !rotator ? "Choose the receiver, the antenna or both."
-    : radio && !downlink ? "Choose a downlink below first."
-    : sends && toneHz !== null && !(toneHz >= 67 && toneHz <= 254.1) ? "A tone is between 67.0 and 254.1 Hz. Leave it empty for none."
-    : clockS === null ? "Say how exact this computer's clock is."
-    : early > 0 ? `Can be asked in ${span(early)}. The station lends for at most 30 minutes.` : ""
-  const modes = [<option key="" value="">Leave it</option>, ...Object.entries(RADIO_MODES).map(([m, name]) => <option key={m} value={m}>{name}</option>)]
+    : radio && !downlink ? "Select a downlink under Transmitters first."
+    : sends && toneHz !== null && !(toneHz >= 67 && toneHz <= 254.1) ? "A CTCSS tone is between 67.0 and 254.1 Hz. Leave it empty for none."
+    : clockS === null ? "Enter how accurate this computer's clock is."
+    : early > 0 ? `You can start in ${span(early)}. Tracking runs for at most 30 minutes.` : ""
+  const modes = [<option key="" value="">Do not change</option>, ...Object.entries(RADIO_MODES).map(([m, name]) => <option key={m} value={m}>{name}</option>)]
   return (
     <details className="text-sm">
-      <summary className="font-medium">Follow this pass</summary>
+      <summary className="font-medium">Track this pass</summary>
       <div className="flex flex-col gap-2 py-1">
-        <p className="text-xs text-muted">The station lends its receiver and antenna once you allow it on the station's panel. It never keys the radio. Turn the dial at any time, and it goes on from there.</p>
+        <p className="text-xs text-muted">Follows Doppler with your receiver and points your antenna, once you press Allow on the Station page. It never keys the radio. You can turn the dial at any time, and tracking continues from there.</p>
         <RadioPicker field={field} look={radios} choose={chooseRadio} disabled={active(follow)} />
         <label className="flex items-center gap-1"><input type="checkbox" checked={radio} onChange={e => setRadio(e.target.checked)} /> Tune the receiver{downlink ? ` to ${(downlink / 1e6).toFixed(4)} MHz` : ""}</label>
         {radio && (
@@ -94,49 +94,49 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
             {beside !== 0 && <span>The dial goes {Math.abs(beside)} Hz {beside < 0 ? "below" : "above"} the beacon, so you hear it as a tone.</span>}
           </label>
         )}
-        {radio && downlink && (why ? <p className="text-xs text-muted">The transmit side stays as it is. {why}</p> : (
+        {radio && downlink && (why ? <p className="text-xs text-muted">The transmit frequency is not changed. {why}</p> : (
           <>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={up} onChange={e => setUp(e.target.checked)} /> Set the uplink too, by split</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={up} onChange={e => setUp(e.target.checked)} /> Also set the transmit frequency (split)</label>
             {up && (
               <fieldset className="flex flex-wrap items-end gap-3 pl-5">
                 <label className="flex flex-col gap-1 text-xs text-muted">Transmit mode
                   <select className={field} value={upMode ?? uplinkModeFor(from, down)} onChange={e => setUpMode(e.target.value)}>{modes}</select>
                 </label>
-                <label className="flex flex-col gap-1 text-xs text-muted">Tone, Hz
+                <label className="flex flex-col gap-1 text-xs text-muted">CTCSS tone, Hz
                   <input className={`${field} w-20 font-mono`} inputMode="decimal" value={toneText} maxLength={5} placeholder="none" onChange={e => setTone(e.target.value)} />
                 </label>
-                <label className="flex items-center gap-1"><input type="checkbox" checked={once} onChange={e => setOnce(e.target.checked)} /> Only once, and again when you press Recenter</label>
-                <p className="w-full text-xs text-muted">You key the radio yourself. Nothing is changed while it transmits, and at the end it gets back the split, mode and tone it had. The station needs <code>--arm-tx</code> for this. Check the satellite's schedule and what your licence allows first.</p>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={once} onChange={e => setOnce(e.target.checked)} /> Set it once, and again when I press Recenter</label>
+                <p className="w-full text-xs text-muted">You key the radio yourself. Nothing is changed while it transmits, and afterwards the split, mode and tone are set back. The station needs <code>--arm-tx</code> for this. Check the satellite's schedule and what your license allows first.</p>
               </fieldset>
             )}
           </>
         ))}
-        <label className="flex items-center gap-1"><input type="checkbox" checked={rotator} onChange={e => setRotator(e.target.checked)} /> Turn the antenna</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={tape} onChange={e => setTape(e.target.checked)} /> Record what is received</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={rotator} onChange={e => setRotator(e.target.checked)} /> Point the antenna</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={tape} onChange={e => setTape(e.target.checked)} /> Record the pass</label>
         {tape && (
           <fieldset className="flex flex-wrap items-end gap-3 pl-5">
-            <label className="flex flex-col gap-1 text-xs text-muted">Sound from
+            <label className="flex flex-col gap-1 text-xs text-muted">Record from
               <select className={`${field} max-w-60`} value={input === null ? "stream" : `in ${input}`} onChange={e => setInput(e.target.value === "stream" ? null : e.target.value.slice(3))}>
-                <option value="in ">The usual sound input</option>
+                <option value="in ">Default audio input</option>
                 {sound?.inputs.map(i => <option key={i.id} value={`in ${i.id}`}>{i.label}</option>)}
-                <option value="stream">FathomSDR's stream{sound ? `, ${sound.stream}` : ""}</option>
+                <option value="stream">FathomSDR receive stream{sound ? `, ${sound.stream}` : ""}</option>
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-xs text-muted">To be read as
+            <label className="flex flex-col gap-1 text-xs text-muted">Expected signal
               <input className={`${field} w-56`} value={reader ?? reads?.name ?? ""} maxLength={80} placeholder="voice" onChange={e => setReader(e.target.value)} />
             </label>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={mute} onChange={e => setMute(e.target.checked)} /> Silence while the station transmits</label>
-            {down.endsWith("FM") && <label className="flex items-center gap-1"><input type="checkbox" checked={aside} onChange={e => setAside(e.target.checked)} /> Put it into <code>noise-only</code> if it holds nothing but noise</label>}
-            <p className="w-full text-xs text-muted">It runs from the rise until following ends, and stays on this computer{sound ? <>, in <code className="break-all">{sound.folder}</code></> : ""}. Choose the input that carries your receiver, not your microphone.
-              {reads?.mode && " Afterwards it can be played in FathomDigital."}{sound?.error && ` The sound inputs could not be listed: ${sound.error}`}</p>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={mute} onChange={e => setMute(e.target.checked)} /> Record silence while I transmit</label>
+            {down.endsWith("FM") && <label className="flex items-center gap-1"><input type="checkbox" checked={aside} onChange={e => setAside(e.target.checked)} /> Put it into <code>noise-only</code> if it is only noise</label>}
+            <p className="w-full text-xs text-muted">Records from rise until tracking ends. The file stays on this computer{sound ? <>, in <code className="break-all">{sound.folder}</code></> : ""}. Choose the input connected to your receiver, not your microphone.
+              {reads?.mode && " You can decode it later in FathomDigital."}{sound?.error && ` The audio inputs could not be listed: ${sound.error}`}</p>
           </fieldset>
         )}
-        {reads?.mode && <p className="text-xs text-muted">While the satellite is up, FathomDigital is told that <code>{reads.mode}</code> reads it. It changes to that mode and back only when that is turned on there, under Frequency.</p>}
-        <label className="flex flex-col gap-1 text-xs text-muted">This computer's clock is right to within, s
+        {reads?.mode && <p className="text-xs text-muted">FathomDigital can switch to <code>{reads.mode}</code> for this pass and back afterwards. Turn that on in FathomDigital, under Frequency.</p>}
+        <label className="flex flex-col gap-1 text-xs text-muted">This computer's clock is accurate to, seconds
           <input type="number" step="any" min={0} max={60} className={`${field} w-24`} defaultValue={clockS ?? ""} placeholder="0.5"
             onChange={e => { const v = e.target.valueAsNumber; onClock(v >= 0 && v <= 60 ? v : null) }} />
         </label>
-        <div><Button size="sm" variant="outline" disabled={missing !== "" || active(follow)} onClick={() => void start()}>Ask the station</Button></div>
+        <div><Button size="sm" variant="outline" disabled={missing !== "" || active(follow)} onClick={() => void start()}>Start tracking</Button></div>
         {missing && <p className="text-xs text-muted">{missing}</p>}
         {said && <p role="alert" className="text-xs text-amber">{said}</p>}
       </div>
@@ -185,7 +185,7 @@ export function LogContact({ id, name, call, grid, downlink, list, now, field, o
       },
     })
     setGood(!wrong)
-    setSaid(wrong || `${other.partner.toUpperCase()} went to the logger.`)
+    setSaid(wrong || `${other.partner.toUpperCase()} was sent to FathomLogger.`)
     if (wrong) return
     setOther(blank)
     setUtc(null)
@@ -194,16 +194,16 @@ export function LogContact({ id, name, call, grid, downlink, list, now, field, o
     <details className="text-sm">
       <summary className="font-medium">Log a contact</summary>
       <form className="flex flex-wrap items-end gap-2 py-1" onSubmit={e => { e.preventDefault(); void send1() }}>
-        {input("Their call", other.partner, v => { setOther(o => ({ ...o, partner: v })); setUtc(u => v ? u ?? Math.floor(now) : null) })}
-        {input("Their grid", other.partnerGrid, v => setOther(o => ({ ...o, partnerGrid: v })), "w-20")}
+        {input("Call", other.partner, v => { setOther(o => ({ ...o, partner: v })); setUtc(u => v ? u ?? Math.floor(now) : null) })}
+        {input("Grid", other.partnerGrid, v => setOther(o => ({ ...o, partnerGrid: v })), "w-20")}
         {input("Satellite", has.satellite, set("satellite"))}
         {input("Mode", has.mode, set("mode"), "w-20")}
-        {input("Up, MHz", has.up, set("up"))}
-        {input("Down, MHz", has.down, set("down"))}
-        {input("Your call", call, onCall)}
-        <Button size="sm" variant="outline" type="submit" disabled={!other.partner.trim() || !call.trim()}>Send to the logger</Button>
+        {input("Uplink, MHz", has.up, set("up"))}
+        {input("Downlink, MHz", has.down, set("down"))}
+        {input("My callsign", call, onCall)}
+        <Button size="sm" variant="outline" type="submit" disabled={!other.partner.trim() || !call.trim()}>Log contact</Button>
       </form>
-      <p className="text-xs text-muted">{utc === null ? "The time is taken when you begin to type their call." : `Began ${new Date(utc * 1000).toISOString().slice(11, 19)} UTC.`} FathomLogger must be connected to the station.</p>
+      <p className="text-xs text-muted">{utc === null ? "The start time is set when you begin to type the call." : `Started ${new Date(utc * 1000).toISOString().slice(11, 19)} UTC.`} FathomLogger must be running and connected to the station.</p>
       {said && <p role={good ? "status" : "alert"} className={`text-xs ${good ? "" : "text-amber"}`}>{said}</p>}
     </details>
   )

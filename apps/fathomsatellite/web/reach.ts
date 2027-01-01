@@ -37,8 +37,8 @@ export function incomplete(list: readonly Candidate[], wish: Wish): string[] {
   const why: string[] = []
   const receive = parseRanges(wish.receive)
   const send = parseRanges(wish.transmit)
-  if (!receive?.length) why.push(receive ? "Enter what your receiver covers to sort these." : "What your receiver covers cannot be read.")
-  if (!send?.length) why.push(send ? "Enter what your transmitter covers to see which you can work." : "What your transmitter covers cannot be read.")
+  if (!receive?.length) why.push(receive ? "Enter the range of your receiver under Filters to sort these." : "The range of your receiver is not valid.")
+  if (!send?.length) why.push(send ? "Enter the range of your transmitter under Filters to see which you can work." : "The range of your transmitter is not valid.")
   if (receive?.length) {
     const unknown = list.filter(c => c.reach === "unknown").length
     if (unknown) why.push(`${unknown === 1 ? "One satellite has" : `${unknown} satellites have`} no published downlink.`)

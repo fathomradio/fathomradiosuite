@@ -4,10 +4,10 @@ import type { Shared } from "./partners.ts"
 import { clock, span, type Pass } from "./passes.ts"
 
 export type Kind = "soon" | "rise" | "sharedsoon" | "shared" | "set"
-export const KINDS: readonly (readonly [Kind, string])[] = [["soon", "Before it rises"], ["rise", "As it rises"], ["sharedsoon", "Before a partner has it too"], ["shared", "When a partner has it too"], ["set", "When it has set"]]
+export const KINDS: readonly (readonly [Kind, string])[] = [["soon", "Before it rises"], ["rise", "As it rises"], ["sharedsoon", "Before a shared pass"], ["shared", "When a shared pass begins"], ["set", "When it has set"]]
 export type How = "off" | "text" | "speech"
 
-export const SPELLINGS = [["letters", "Letter by letter"], ["words", "Alfa, Bravo, Charlie"]] as const
+export const SPELLINGS = [["letters", "Letter by letter"], ["words", "Phonetic (Alfa, Bravo, Charlie)"]] as const
 export interface Speech {
   /** A voice of this device by its name, or empty for the one that fits the words. */
   voice: string

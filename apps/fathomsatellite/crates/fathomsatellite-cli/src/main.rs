@@ -9,57 +9,26 @@ use fathomsatellite_core::{AlertKind, PassAlert, PassWatch, WatchOptions};
 use std::process::ExitCode;
 
 mod downloads;
+mod help;
 
-const USAGE: &str = "Usage:
-  fathomsatellite preview AOS_UNIX LOS_UNIX NOW_UNIX DOWNLINK_HZ RANGE_RATE_MPS
-  fathomsatellite passes ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG] [--clock-uncertainty SECONDS] [--publish [127.0.0.1:7311]]
-  fathomsatellite next ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS [MASK_DEG]
-      [--only CATALOG,CATALOG] [--min-peak DEG] [--limit N] [--utc-offset +HH:MM]
-  fathomsatellite watch ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M [MASK_DEG] [--only CATALOG,CATALOG]
-      [--min-peak DEG] [--lead MINUTES] [--utc-offset +HH:MM] [--run PROGRAM] [--test START_UNIX HOURS]
-      [--publish [127.0.0.1:7311]]
-  fathomsatellite track ELEMENTS_FILE START_UNIX MINUTES STEP_S [MASK_DEG]
-  fathomsatellite doppler ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS UPLINK_LOW-HIGH DOWNLINK_FROM-TO LISTEN_HZ [STEP_S]
-      [--strategy satellite|downlink|uplink] [--down-offset HZ] [--up-offset HZ]
-  fathomsatellite route ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS MIN_AZ MAX_AZ MIN_EL MAX_EL
-      [--step S] [--az-rate DEG_S] [--el-rate DEG_S]
-  fathomsatellite fetch [NAME ...] [--data DIR]
-  fathomsatellite app [--page DIR] [--data DIR] [--port N] [--station 127.0.0.1:7311] [--watch ELEMENTS_FILE] ...
-      [--recordings DIR] [--stream 127.0.0.1:7312]
-
-ELEMENTS_FILE holds TLE text, OMM JSON or OMM CSV. Times are UTC.
-passes --publish sends each pass to fathom-stationd on loopback as a
-predicted map observation. Nothing is tuned or pointed.
-next lists the passes of every satellite in time order, one line each, with
-the time left before each starts. --only keeps your favourites, by catalog
-number. --utc-offset shows times at your clock's offset instead of UTC.
-watch keeps running and prints a line --lead minutes (default 5) before a
-pass starts and another as it ends. It reads ELEMENTS_FILE again when the
-file changes. --run also starts PROGRAM for each line, with the line as its
-one argument. --test prints the alerts for a past or future time at once.
---publish tells fathom-stationd on loopback every 15 seconds which
-satellites are up, for the map and for a contact in the logger.
-For doppler, the uplink's low end comes down on DOWNLINK_FROM: write the
-downlink high to low for an inverting transponder. --strategy keeps the
-frequency at the satellite fixed (default) or holds the ground downlink or
-uplink still. Offsets are your radio's dial minus the true frequency.
-route plans rotator positions for the first pass: MIN_AZ..MAX_AZ is the
-mechanical azimuth range (-180 180 for a south stop, 0 450 for overlap),
-and MAX_EL above 90 allows pointing past the zenith. A plan only.
-fetch downloads orbital elements and transmitter data once, and prints
-where each file is kept. NAME is celestrak, amsat, satnogs-elements or
-satnogs-transmitters. No site is asked again within 2 hours.
-app shows the app page at http://127.0.0.1:43121 to browsers on this
-computer. It downloads only when you ask on the page or turn on daily
-refresh there. --watch also reads a file of your own whenever it changes.
-With fathom-stationd running, the page can follow a pass with the receiver
-and rotator that you allow it to use at the station, and record what is
-received from a sound input or a receive stream on this computer.";
+use help::{explain, help, version, USAGE};
 
 fn run(args: &[String]) -> Result<(), String> {
+    let asks = |arg: &String| arg == "--help" || arg == "-h";
+    let page = match args {
+        [] => help(None)?,
+        [flag] if asks(flag) || flag == "help" => help(None)?,
+        [flag] if flag == "--version" || flag == "-V" => version(),
+        [word, cmd] if word == "help" => help(Some(cmd))?,
+        [cmd, rest @ ..] if rest.iter().any(asks) => help(Some(cmd))?,
+        [cmd, ..] => return command(args).map_err(|error| explain(cmd, error)),
+    };
+    println!("{page}");
+    Ok(())
+}
+
+fn command(args: &[String]) -> Result<(), String> {
     match args {
-        [] => println!("{USAGE}"),
-        [flag] if flag == "--help" || flag == "-h" => println!("{USAGE}"),
         [cmd, aos, los, now, hz, rate] if cmd == "preview" => {
             let pass = Pass::new(
                 aos.parse().map_err(|_| "invalid acquisition time")?,
@@ -80,26 +49,9 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, rest @ ..] if cmd == "route" => route(rest)?,
         [cmd, rest @ ..] if cmd == "fetch" => downloads::fetch(rest)?,
         [cmd, rest @ ..] if cmd == "app" => downloads::app(rest)?,
-        [cmd, ..] => return Err(misused(cmd)),
+        _ => return Err(USAGE.into()),
     }
     Ok(())
-}
-
-/// What to say when a command is unknown or its arguments do not fit: only
-/// that command's lines, where the whole list would scroll the reason away.
-fn misused(cmd: &str) -> String {
-    let own: Vec<_> = USAGE
-        .lines()
-        .skip_while(|line| line.split_whitespace().nth(1) != Some(cmd))
-        .enumerate()
-        .take_while(|(i, line)| *i == 0 || line.starts_with("      "))
-        .map(|(_, line)| line)
-        .collect();
-    if own.is_empty() {
-        format!("there is no command {cmd:?}\n{USAGE}")
-    } else {
-        format!("{cmd} needs other arguments\nUsage:\n{}", own.join("\n"))
-    }
 }
 
 /// The address after `--publish`, or the station's usual one. Loopback only.
@@ -355,9 +307,7 @@ fn watch(args: &[String]) -> Result<(), String> {
                 }
                 test = Some((start, start + hours * 3600.0));
             }
-            other if other.starts_with("--") => {
-                return Err(format!("unknown option {other}\n{USAGE}"))
-            }
+            other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => positional.push(arg.as_str()),
         }
     }
@@ -554,9 +504,7 @@ fn next(args: &[String]) -> Result<(), String> {
                     .ok_or_else(|| format!("invalid UTC offset {text}: expected +HH:MM"))?;
                 offset = Some((text.to_owned(), seconds));
             }
-            other if other.starts_with("--") => {
-                return Err(format!("unknown option {other}\n{USAGE}"))
-            }
+            other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => positional.push(arg.as_str()),
         }
     }
@@ -779,9 +727,7 @@ fn doppler(args: &[String]) -> Result<(), String> {
                 options.calibration.downlink_hz = number(value()?, "downlink offset")?;
             }
             "--up-offset" => options.calibration.uplink_hz = number(value()?, "uplink offset")?,
-            other if other.starts_with("--") => {
-                return Err(format!("unknown option {other}\n{USAGE}"))
-            }
+            other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => positional.push(arg),
         }
     }
@@ -914,9 +860,7 @@ fn route(args: &[String]) -> Result<(), String> {
             "--step" => step = number(value()?, "step")?,
             "--az-rate" => az_rate = Some(number(value()?, "azimuth rate")?),
             "--el-rate" => el_rate = Some(number(value()?, "elevation rate")?),
-            other if other.starts_with("--") => {
-                return Err(format!("unknown option {other}\n{USAGE}"))
-            }
+            other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => positional.push(arg.as_str()),
         }
     }
@@ -1121,20 +1065,5 @@ mod tests {
         assert_eq!(super::utc(951_825_600.0), "2000-02-29T12:00:00Z");
         assert_eq!(super::utc(1_222_000_000.4), "2008-09-21T12:26:40Z");
         assert_eq!(super::utc(-1.0), "1969-12-31T23:59:59Z");
-    }
-}
-
-#[cfg(test)]
-mod usage_tests {
-    use super::*;
-
-    #[test]
-    fn a_misused_command_shows_its_own_lines() {
-        let bogus = run(&["bogus".into()]).unwrap_err();
-        assert!(bogus.starts_with("there is no command \"bogus\"\nUsage:"));
-        let own = misused("next");
-        assert!(own.contains("  fathomsatellite next ELEMENTS_FILE"));
-        assert!(own.contains("--only"));
-        assert_eq!(own.matches("  fathomsatellite ").count(), 1);
     }
 }

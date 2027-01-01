@@ -31,7 +31,7 @@ Consume [FathomMap](https://github.com/fathomradio/fathom/issues/27). Plot obser
 
 Preview Doppler and transponder inversion against recorded passes. Exercise receive tracking first. Route authorized changes through station leases, limits and local overrides. Test loss of time, owner, orbit and telemetry. Never resume on reconnect. The station owns the rotator and tuning: this app asks for a short tracking lease that the operator approves, and it ends on any lost link. Hand one reviewed contact with satellite, band pair and UTC to Logger.
 
-Done with a simulated radio and rotator: the app page [follows a pass](../README.md#follow-a-pass) under the station's lease and hands a reviewed contact to Logger. It can also set the uplink by split. It can record what is received. What is left is in [#50](https://github.com/fathomradio/fathomsatellite/issues/50).
+Done with a simulated radio and rotator: the app page [tracks a pass](../README.md#track-a-pass) under the station's lease and hands a reviewed contact to Logger. It can also set the uplink by split. It can record what is received. What is left is in [#50](https://github.com/fathomradio/fathomsatellite/issues/50).
 
 ## Feature-gap audit
 

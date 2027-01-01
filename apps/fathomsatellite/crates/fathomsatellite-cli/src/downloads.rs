@@ -8,7 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use fathomsatellite_fetch::{default_dir, App, Get, Https, Keeper, Records, Store};
 use fathomsatellite_station::{chosen_radio, default_stream, Follower, StationAt};
 
-use crate::{utc, USAGE};
+use crate::help::USAGE;
+use crate::utc;
 
 /// Satellite's own port next to the other apps'.
 const PORT: u16 = 43121;
@@ -34,7 +35,7 @@ fn options(args: &[String], allowed: &[&str]) -> Result<Options, String> {
             continue;
         }
         if !allowed.contains(&arg.as_str()) {
-            return Err(format!("unknown option {arg}\n{USAGE}"));
+            return Err(format!("unknown option {arg}"));
         }
         let value = iter.next().ok_or_else(|| format!("{arg} needs a value"))?;
         match arg.as_str() {

@@ -29,15 +29,15 @@ test("names are logged in their short form", () => {
 
 test("how it stands is a sentence", () => {
   const f: Follow = { phase: "following", satellite: 1, target: "TEST-1", dialHz: 435_851_230, downlinkHz: 435_850_000, uplinkDialHz: null, uplinkOffsetHz: 0, noUplink: false, recording: null, antenna: [91.6, 12.2], note: "", until: 1 }
-  assert.equal(follows(f), "Following TEST-1: dial 435.85123 MHz, antenna 92°, 12° up.")
-  assert.equal(follows({ ...f, phase: "waiting", dialHz: null, antenna: null }), "Ready to follow TEST-1 when it rises.")
-  assert.equal(follows({ ...f, phase: "over", note: "The pass ended." }), "TEST-1 is no longer followed. The pass ended.")
+  assert.equal(follows(f), "Tracking TEST-1: dial 435.85123 MHz, antenna 92°, 12° elevation.")
+  assert.equal(follows({ ...f, phase: "waiting", dialHz: null, antenna: null }), "Ready to track TEST-1 when it rises.")
+  assert.equal(follows({ ...f, phase: "over", note: "The pass ended." }), "TEST-1 is no longer tracked. The pass ended.")
 })
 
 test("the uplink says where it sends", () => {
   const f: Follow = { phase: "following", satellite: 1, target: "TEST-1", dialHz: 435_851_230, downlinkHz: 435_850_000, uplinkDialHz: 145_950_300, uplinkOffsetHz: 300.4, noUplink: false, recording: null, antenna: null, note: "", until: 1 }
-  assert.equal(follows(f), "Following TEST-1: dial 435.85123 MHz, sends on 145.95030 MHz, 300 Hz above the usual.")
-  assert.equal(follows({ ...f, noUplink: true }), "Following TEST-1: dial 435.85123 MHz, no uplink for this spot.")
+  assert.equal(follows(f), "Tracking TEST-1: dial 435.85123 MHz, transmits on 145.95030 MHz, 300 Hz above the calculated frequency.")
+  assert.equal(follows({ ...f, noUplink: true }), "Tracking TEST-1: dial 435.85123 MHz, no matching uplink.")
 })
 
 test("modes for both ways", () => {
@@ -65,9 +65,9 @@ test("the recording says what is missing from it", () => {
   const r = { file: "TEST-1.wav", seconds: 61.2, mutedS: 0, lostS: 0, holds: "", running: true, error: "" }
   assert.equal(recorded(null), "")
   assert.equal(recorded(r), "Recording: 61 s.")
-  assert.equal(recorded({ ...r, file: "" }), "The recording begins.")
-  assert.equal(recorded({ ...r, running: false, mutedS: 12, lostS: 2, error: "The stream ended." }), "Recorded 61 s (12 s silent while you sent, 2 s lost) in TEST-1.wav. The stream ended.")
-  assert.equal(recorded({ ...r, running: false, holds: "noise" }), "Recorded 61 s in TEST-1.wav. It sounds like nothing but noise.")
+  assert.equal(recorded({ ...r, file: "" }), "Recording is starting.")
+  assert.equal(recorded({ ...r, running: false, mutedS: 12, lostS: 2, error: "The stream ended." }), "Recorded 61 s (12 s silent while you transmitted, 2 s lost) in TEST-1.wav. The stream ended.")
+  assert.equal(recorded({ ...r, running: false, holds: "noise" }), "Recorded 61 s in TEST-1.wav. It seems to hold only noise.")
   assert.equal(recorded({ ...r, running: false, holds: "something" }), "Recorded 61 s in TEST-1.wav.")
   assert.equal(recorded({ ...r, file: "", running: false, error: "No sound." }), "No sound.")
 })

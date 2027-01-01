@@ -38,8 +38,8 @@ test("a page that the local app does not serve has no downloads", async () => {
 
 test("a feed says how it stands", () => {
   assert.equal(standing(feed({ good: null }), 0), "Not downloaded yet")
-  assert.equal(standing(feed({ skipped: 2, wait: 7200 }), 1000), "97 satellites, up to date a moment ago, 2 skipped. Can be asked again in 2 h")
-  assert.equal(standing(feed({ busy: true, holds: "transmitters" }), 1000 + 7200), "97 transmitters, up to date 2 h ago. Asking now")
+  assert.equal(standing(feed({ skipped: 2, wait: 7200 }), 1000), "97 satellites, up to date a moment ago, 2 skipped. Can be refreshed in 2 h")
+  assert.equal(standing(feed({ busy: true, holds: "transmitters" }), 1000 + 7200), "97 transmitters, up to date 2 h ago. Downloading")
   assert.deepEqual([0, 600, 86400, 864000].map(ago), ["a moment", "10 min", "24 h", "10 days"])
   assert.equal(feedName(feed(), [{ name: "A", text: "", imported: 0, on: true, first: false }]), "A (downloaded)")
 })

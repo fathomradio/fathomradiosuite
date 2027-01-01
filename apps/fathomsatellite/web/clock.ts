@@ -10,7 +10,7 @@ export interface Planned {
   speed: number
 }
 
-export const SPEEDS: readonly [number, string][] = [[0, "Standing still"], [1, "Running"], [10, "10 times as fast"], [60, "60 times as fast"]]
+export const SPEEDS: readonly [number, string][] = [[0, "Stopped"], [1, "Normal speed"], [10, "10× speed"], [60, "60× speed"]]
 
 /** Years the predictions are asked for at most, so that a slip of a digit is no year 20026. */
 const FIRST = Date.UTC(1990, 0, 1) / 1000

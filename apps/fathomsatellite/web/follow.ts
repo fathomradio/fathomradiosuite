@@ -130,23 +130,23 @@ const mhz = (hz: number) => (hz / 1e6).toFixed(5)
 export function recorded(r: Recorded | null): string {
   if (!r) return ""
   const s = (x: number) => `${Math.round(x)} s`
-  const quiet = [r.mutedS >= 0.5 ? `${s(r.mutedS)} silent while you sent` : "", r.lostS >= 0.5 ? `${s(r.lostS)} lost` : ""].filter(Boolean).join(", ")
+  const quiet = [r.mutedS >= 0.5 ? `${s(r.mutedS)} silent while you transmitted` : "", r.lostS >= 0.5 ? `${s(r.lostS)} lost` : ""].filter(Boolean).join(", ")
   const long = r.file && `${s(r.seconds)}${quiet && ` (${quiet})`}`
-  if (r.running) return r.file ? `Recording: ${long}.` : "The recording begins."
-  const holds = { noise: "It sounds like nothing but noise.", silence: "It is silent. Check the sound input." }[r.holds] ?? ""
+  if (r.running) return r.file ? `Recording: ${long}.` : "Recording is starting."
+  const holds = { noise: "It seems to hold only noise.", silence: "It is silent. Check the audio input." }[r.holds] ?? ""
   return [r.file && `Recorded ${long} in ${r.file}.`, holds, r.error].filter(Boolean).join(" ")
 }
 
 /** How it stands, in a sentence or two. */
 export function follows(f: Follow): string {
   const turned = Math.round(f.uplinkOffsetHz)
-  const up = f.noUplink ? "no uplink for this spot" : f.uplinkDialHz === null ? "" : `sends on ${mhz(f.uplinkDialHz)} MHz${turned ? `, ${Math.abs(turned)} Hz ${turned > 0 ? "above" : "below"} the usual` : ""}`
-  const at = [f.dialHz === null ? "" : `dial ${mhz(f.dialHz)} MHz`, up, f.antenna ? `antenna ${Math.round(f.antenna[0])}°, ${Math.round(f.antenna[1])}° up` : ""].filter(Boolean).join(", ")
+  const up = f.noUplink ? "no matching uplink" : f.uplinkDialHz === null ? "" : `transmits on ${mhz(f.uplinkDialHz)} MHz${turned ? `, ${Math.abs(turned)} Hz ${turned > 0 ? "above" : "below"} the calculated frequency` : ""}`
+  const at = [f.dialHz === null ? "" : `dial ${mhz(f.dialHz)} MHz`, up, f.antenna ? `antenna ${Math.round(f.antenna[0])}°, ${Math.round(f.antenna[1])}° elevation` : ""].filter(Boolean).join(", ")
   switch (f.phase) {
     case "idle": return ""
-    case "asking": return `Allow ${f.target} on the station's panel. Nothing moves before that.`
-    case "waiting": return `Ready to follow ${f.target} when it rises${at && `: ${at}`}.`
-    case "following": return `Following ${f.target}${at && `: ${at}`}.`
-    case "over": return `${f.target} is no longer followed. ${f.note}`
+    case "asking": return `Press Allow on the Station page to track ${f.target}. Nothing moves before that.`
+    case "waiting": return `Ready to track ${f.target} when it rises${at && `: ${at}`}.`
+    case "following": return `Tracking ${f.target}${at && `: ${at}`}.`
+    case "over": return `${f.target} is no longer tracked. ${f.note}`
   }
 }

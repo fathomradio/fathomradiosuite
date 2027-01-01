@@ -140,7 +140,7 @@ impl Keeper {
         let clock = clock.unwrap_or(system_clock);
         look_at_files(&mut state, clock());
         let app = fathom_update::App {
-            repo: "fathomsatellite",
+            name: "fathomsatellite",
             version: env!("CARGO_PKG_VERSION"),
         };
         let folder = state.store.folder().to_owned();

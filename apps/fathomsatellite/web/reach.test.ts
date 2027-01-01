@@ -31,7 +31,7 @@ test("only passes within the hour or with five minutes left are offered", () => 
   assert.deepEqual(found.map(c => [c.pass.satellite, c.pass.start, c.reach]), [[1, 900, "work"], [2, 4600, "hear"], [3, 1000, "unknown"]])
   assert.deepEqual(incomplete(found, rig), ["One satellite has no published downlink."])
   assert.deepEqual(incomplete(found, ANY).length, 2)
-  assert.match(incomplete(found, { ...rig, transmit: "2 m" })[0]!, /cannot be read/)
+  assert.match(incomplete(found, { ...rig, transmit: "2 m" })[0]!, /is not valid/)
   assert.deepEqual(candidates([pass(1, 900, 1300)], 1000, sent, ANY).map(c => c.reach), ["unknown"])
 })
 

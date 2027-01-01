@@ -34,7 +34,7 @@ export function HorizonChart({ pass, now }: { pass: Pass; now: Position | null }
         ))}
         {x !== undefined && <circle cx={x * scale} cy={y(now!.elevation)} r={4} fill="var(--color-foam)" />}
       </svg>
-      <figcaption className="text-xs text-muted">Over the horizon, for flat ground without trees or buildings</figcaption>
+      <figcaption className="text-xs text-muted">Path above a flat horizon, without trees or buildings</figcaption>
     </figure>
   )
 }

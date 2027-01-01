@@ -11,7 +11,7 @@ use fathom_ipc::{open, ConnectOptions, StationLink, SuiteEvent, SuitePeer};
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
 use fathom_rig::{Backend, RigOptions};
-use fathom_stationd::{start, Config, RotatorConfig, Running};
+use fathom_stationd::{start, Config, RotatorConfig, RotatorLink, Running};
 use fathom_stream::{Block, Payload, StreamOffer, StreamServer};
 use fathomsatellite_core::{
     heard_hz, import_tle, sent_hz, ContactDraft, Observer, Predictor, SearchOptions,
@@ -69,7 +69,7 @@ fn shack_that(before: f64, may_transmit: bool) -> Shack {
             backend: Backend::Rigctld { addr: radio.addr() },
         },
         rotator: Some(RotatorConfig {
-            addr: rotator.addr(),
+            link: RotatorLink::Rotctld(rotator.addr()),
             limits: fathom_ipc::RotatorLimits::default(),
         }),
         ..Config::default()

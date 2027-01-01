@@ -132,7 +132,7 @@ export function shadow(altitudeKm: number, utc: number, units: Units = "metric")
     sourceId: "shadow",
     observedAt: utc * 1000,
     layer: "satellite",
-    label: `Earth's shadow, ${distanceText(altitudeKm, units)} up`,
+    label: `Earth's shadow, ${distanceText(altitudeKm, units)} altitude`,
     position: { lat: -subsolar.lat, lon: subsolar.lon > 0 ? subsolar.lon - 180 : subsolar.lon + 180 },
     footprintKm: Math.asin(EARTH_KM / (EARTH_KM + Math.max(0, altitudeKm))) * EARTH_KM,
     predicted: true,

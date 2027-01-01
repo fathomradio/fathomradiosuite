@@ -23,10 +23,10 @@ export function PushTo({ push, offline, now, field, send }: {
     return (
       <div className="border-t border-line py-1">
         <div className="flex items-center justify-between gap-2">
-          <p className="min-w-0 break-words">Also sent to {site}{offline && ", not while you work offline"}</p>
+          <p className="min-w-0 break-words">Also sent to {site}{offline && ", paused while offline"}</p>
           <Button size="sm" variant="ghost" onClick={() => void send({ do: "push", to: null }).then(setSaid)}>Stop sending</Button>
         </div>
-        <p role="status" className="text-xs text-muted">{sent.good === null ? "Nothing has been sent yet." : `Last taken ${ago(now - sent.good)} ago.`}</p>
+        <p role="status" className="text-xs text-muted">{sent.good === null ? "Nothing has been sent yet." : `Last delivered ${ago(now - sent.good)} ago.`}</p>
         {(said || sent.error) && <p role="alert" className="text-xs text-amber">{said || sent.error}</p>}
       </div>
     )
@@ -50,15 +50,15 @@ export function PushTo({ push, offline, now, field, send }: {
     <details className="border-t border-line py-1">
       <summary>Send to a phone</summary>
       <form className="flex flex-col gap-2 py-1" onSubmit={e => { e.preventDefault(); void set() }}>
-        <p className="text-xs text-muted">Use a push service that takes plain text at an https address. The service sees the words of each announcement, with the satellite, the times and any partner's call.</p>
-        {input("Address, https only", url, setUrl)}
-        <label className="flex flex-col gap-1 text-xs text-muted">Service login
+        <p className="text-xs text-muted">Works with push services that accept plain text at an https address. The service sees the text of each announcement, with the satellite, the times and any partner's callsign.</p>
+        {input("Web address (https)", url, setUrl)}
+        <label className="flex flex-col gap-1 text-xs text-muted">Sign in
           <select className={field} value={how} onChange={e => { setHow(e.target.value as How); setSecret("") }}>
-            <option value="none">Not needed</option><option value="password">Name and password</option><option value="token">Token</option>
+            <option value="none">Not needed</option><option value="password">User name and password</option><option value="token">Token</option>
           </select>
         </label>
-        {how === "password" && input("Name at the service", user, setUser)}
-        {how !== "none" && input(how === "token" ? "Service token" : "Service password", secret, setSecret, "password")}
+        {how === "password" && input("User name", user, setUser)}
+        {how !== "none" && input(how === "token" ? "Token" : "Password", secret, setSecret, "password")}
         <div><Button size="sm" variant="outline" type="submit" disabled={!url.trim()}>Start sending</Button></div>
         {said && <p role="alert" className="text-xs text-amber">{said}</p>}
       </form>

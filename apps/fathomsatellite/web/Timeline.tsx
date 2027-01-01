@@ -42,7 +42,7 @@ export function Timeline({ passes, selected, now, hours, local, isShared, onSele
         ))}
       </div>
       {(bars.some(b => b.pass.byEye.length > 0) || bars.some(b => isShared(b.pass))) && (
-        <p className="pb-1 text-xs text-muted">Dot above: may be seen by eye. Line below: shared.</p>
+        <p className="pb-1 text-xs text-muted">Dot above: may be visible to the eye. Line below: shared with a partner.</p>
       )}
     </div>
   )

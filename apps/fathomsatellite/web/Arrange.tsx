@@ -1,10 +1,9 @@
-import { isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme/names"
-import { Button, readUnits } from "@fathom/ui"
+import { Button, SettingsGroup } from "@fathom/ui"
 import { COLORS, DASHES, DEFAULT_LINES, LINES, MAX_TRACK, MAX_WIDTH, type Color, type Dash, type Line, type LineId } from "./lines.ts"
 import { DEFAULTS, type Settings } from "./settings.ts"
 import { DEFAULT_PANELS, DEFAULT_ROWS, LOOKS, moveRow, PANELS, rowName, type Look, type Panels, type Row } from "./layout.ts"
 
-/** What the page shows, and how the readings of the satellite are arranged. */
+/** What the page shows beside the list, and how the readings of the satellite are arranged. */
 export function Arrange({ settings, field, onChange }: {
   settings: Settings
   field: string
@@ -24,23 +23,7 @@ export function Arrange({ settings, field, onChange }: {
   )
   const change = (row: Row, to: Partial<Row>) => onRows(rows.map(r => r === row ? { ...r, ...to } : r))
   return (
-    <details className="max-h-80 shrink-0 overflow-y-auto text-sm">
-      <summary>What to show</summary>
-      <div className="flex flex-wrap gap-2 py-1">
-        <label className="flex flex-col gap-1 text-xs text-muted">Theme
-          <select className={field} value={settings.theme} onChange={e => { if (isThemeName(e.target.value)) onChange({ theme: e.target.value }) }}>
-            {THEME_GROUPS.map(g => (
-              <optgroup key={g.label} label={g.label}>{g.themes.map(t => <option key={t} value={t}>{themeLabel(t)}</option>)}</optgroup>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">Distances
-          <select className={field} value={settings.units} onChange={e => onChange({ units: readUnits(e.target.value) })}>
-            <option value="metric">Kilometres</option>
-            <option value="imperial">Miles</option>
-          </select>
-        </label>
-      </div>
+    <SettingsGroup title="Map, charts and readings">
       <fieldset className="py-1">
         <legend className="text-xs text-muted">Charts</legend>
         {PANELS.map(([id, name]) => (
@@ -50,7 +33,7 @@ export function Arrange({ settings, field, onChange }: {
         ))}
       </fieldset>
       <fieldset className="py-1">
-        <legend className="text-xs text-muted">Ground track, minutes</legend>
+        <legend className="text-xs text-muted">Ground track, minutes shown</legend>
         <div className="flex gap-2">{minutes("trackBefore", "Before now")}{minutes("trackAfter", "After now")}</div>
       </fieldset>
       {LINES.map(([id, name]) => (
@@ -82,7 +65,7 @@ export function Arrange({ settings, field, onChange }: {
             <label className="flex min-w-0 flex-1 items-center gap-1">
               <input type="checkbox" checked={row.shown} onChange={e => change(row, { shown: e.target.checked })} /> {rowName(row.id)}
             </label>
-            <select className={field} aria-label={`${rowName(row.id)} looks`} value={row.look} onChange={e => change(row, { look: e.target.value as Look })}>
+            <select className={field} aria-label={`${rowName(row.id)} style`} value={row.look} onChange={e => change(row, { look: e.target.value as Look })}>
               {LOOKS.map(([look, name]) => <option key={look} value={look}>{name}</option>)}
             </select>
             <Button size="sm" variant="ghost" aria-label={`Move ${rowName(row.id)} up`} disabled={i === 0} onClick={() => onRows(moveRow(rows, row.id, -1))}>↑</Button>
@@ -90,7 +73,7 @@ export function Arrange({ settings, field, onChange }: {
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="ghost" onClick={() => onChange({ rows: DEFAULT_ROWS, panels: DEFAULT_PANELS, lines: DEFAULT_LINES, trackBefore: DEFAULTS.trackBefore, trackAfter: DEFAULTS.trackAfter })}>Reset display</Button>
-    </details>
+      <Button size="sm" variant="ghost" onClick={() => onChange({ rows: DEFAULT_ROWS, panels: DEFAULT_PANELS, lines: DEFAULT_LINES, trackBefore: DEFAULTS.trackBefore, trackAfter: DEFAULTS.trackAfter })}>Reset map, charts and readings</Button>
+    </SettingsGroup>
   )
 }

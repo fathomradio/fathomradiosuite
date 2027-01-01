@@ -1,4 +1,4 @@
-import { Button } from "@fathom/ui"
+import { Button, SettingsGroup } from "@fathom/ui"
 import { useEffect, useState, type ReactNode } from "react"
 import { DEFAULT_ANNOUNCE, KINDS, ownVoices, PLACEHOLDERS, RANGES, SPELLINGS, unknownWords, type Announce, type How, type Speech } from "./announce.ts"
 
@@ -32,17 +32,16 @@ export function Announcements({ value, field, log, push, onChange, onTest }: {
   )
   const unknown = KINDS.flatMap(([k]) => unknownWords(value.words[k]))
   return (
-    <details className="max-h-72 shrink-0 overflow-y-auto text-sm">
-      <summary>Announcements ({value.how === "off" ? "off" : value.how === "text" ? "shown" : "shown and spoken"})</summary>
+    <SettingsGroup title="Pass announcements">
       <div className="flex flex-wrap items-end gap-2 py-1">
         <label className="flex flex-col gap-1 text-xs text-muted">Announce passes
           <select className={field} value={value.how} onChange={e => onChange({ ...value, how: e.target.value as How })}>
             <option value="off">Off</option>
-            <option value="text">On the page</option>
-            <option value="speech">On the page and aloud</option>
+            <option value="text">On screen</option>
+            <option value="speech">On screen and spoken</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">Minutes before
+        <label className="flex flex-col gap-1 text-xs text-muted">Minutes before rise
           <input type="number" className={`${field} w-20`} min={0} max={60} value={value.leadMin} onChange={e => {
             const v = e.target.valueAsNumber
             if (v >= 0 && v <= 60) onChange({ ...value, leadMin: v })
@@ -51,21 +50,21 @@ export function Announcements({ value, field, log, push, onChange, onTest }: {
         <Button size="sm" variant="outline" onClick={() => setTested(onTest())}>Test</Button>
       </div>
       {tested && <p role="status" className="py-1">{tested}</p>}
-      {value.how === "speech" && (voices.length === 0 ? <p className="py-1">This device offers no voice of its own, so passes are only shown.</p> : (
+      {value.how === "speech" && (voices.length === 0 ? <p className="py-1">This device has no built-in voice, so passes are only shown on screen.</p> : (
         <div className="flex flex-wrap items-end gap-2 py-1">
           <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">Voice
             <select className={`${field} max-w-full`} value={speech.voice} onChange={e => say({ voice: e.target.value })}>
-              <option value="">The one that fits the words</option>
+              <option value="">Automatic, by language</option>
               {[...new Set([...voices, speech.voice])].filter(Boolean).map(n => <option key={n} value={n}>{voices.includes(n) ? n : `${n} (not found)`}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted">Partners' calls
+          <label className="flex flex-col gap-1 text-xs text-muted">Speak partners' callsigns
             <select className={field} value={speech.spelling} onChange={e => say({ spelling: e.target.value as Speech["spelling"] })}>
               {SPELLINGS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
           {slider("Speed", "rate")}{slider("Pitch", "pitch")}{slider("Volume", "volume")}
-          <p className="w-full text-xs text-muted">Speech plays on this device's usual sound output. Make sure that it is not the radio's.</p>
+          <p className="w-full text-xs text-muted">Speech plays on this device's default audio output. Make sure it does not feed your radio.</p>
         </div>
       ))}
       {KINDS.map(([kind, label]) => (
@@ -73,11 +72,11 @@ export function Announcements({ value, field, log, push, onChange, onTest }: {
           <input className={`${field} w-full`} maxLength={200} value={value.words[kind]} onChange={e => onChange({ ...value, words: { ...value.words, [kind]: e.target.value } })} />
         </label>
       ))}
-      {unknown.length > 0 && <p role="alert" className="text-xs text-amber">Not known: {unknown.join(" ")}</p>}
-      <p className="text-xs text-muted">Leave a line empty to say nothing. You can use {PLACEHOLDERS.join(" ")}.</p>
+      {unknown.length > 0 && <p role="alert" className="text-xs text-amber">Unknown placeholders: {unknown.join(" ")}</p>}
+      <p className="text-xs text-muted">Leave a line empty to skip that announcement. Placeholders you can use: {PLACEHOLDERS.join(" ")}.</p>
       <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, words: DEFAULT_ANNOUNCE.words })}>Reset announcement text</Button>
       {push}
-      {log.length > 0 && <ul aria-label="Said so far" className="border-t border-line pt-1 text-xs">{log.map((line, i) => <li key={log.length - i}>{line}</li>)}</ul>}
-    </details>
+      {log.length > 0 && <ul aria-label="Announcements so far" className="border-t border-line pt-1 text-xs">{log.map((line, i) => <li key={log.length - i}>{line}</li>)}</ul>}
+    </SettingsGroup>
   )
 }

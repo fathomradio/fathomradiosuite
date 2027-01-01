@@ -1,4 +1,4 @@
-import { Button, UpdatePanel } from "@fathom/ui"
+import { Button, SettingsGroup, UpdatePanel } from "@fathom/ui"
 import { useEffect, useRef, useState } from "react"
 import { active } from "./follow.ts"
 import { ask, files, standing, status, type Ask, type Feed, type Kept, type Login, type Status, versions } from "./remote.ts"
@@ -57,7 +57,7 @@ export function useRemote(): Remote {
       setNow(await ask(what))
       look.current()
       return ""
-    } catch (e) { return e instanceof TypeError ? "The local app does not answer." : (e as Error).message }
+    } catch (e) { return e instanceof TypeError ? "FathomSatellite is not responding." : (e as Error).message }
   }
   return { status: now, files: kept, lost, send }
 }
@@ -87,18 +87,18 @@ function AddAddress({ field, send }: { field: string; send: Remote["send"] }) {
   )
   return (
     <details>
-      <summary>Add an address</summary>
+      <summary>Add a download address</summary>
       <form className="flex flex-col gap-2 py-1" onSubmit={e => { e.preventDefault(); void add() }}>
         {input("Name", name, setName)}
-        {input("Address of TLE, OMM JSON or OMM CSV, https only", url, setUrl)}
+        {input("Web address (https) of TLE, OMM JSON or OMM CSV data", url, setUrl)}
         <label className="flex flex-col gap-1 text-xs text-muted">Sign in
           <select className={field} value={how} onChange={e => { setHow(e.target.value as typeof how); setSecret("") }}>
-            <option value="none">Not needed</option><option value="password">Name and password</option><option value="token">Token</option>
+            <option value="none">Not needed</option><option value="password">User name and password</option><option value="token">Token</option>
           </select>
         </label>
         {how === "password" && input("User name", user, setUser)}
         {how !== "none" && input(how === "token" ? "Token" : "Password", secret, setSecret, "password")}
-        {how !== "none" && <p className="text-xs text-muted">It is kept in a file that only your account on this computer can read, and sent only to this address.</p>}
+        {how !== "none" && <p className="text-xs text-muted">Kept in a file that only your account on this computer can read, and sent only to this address.</p>}
         <div><Button size="sm" variant="outline" type="submit" disabled={!name.trim() || !url.trim()}>Add and download</Button></div>
         {said && <p role="alert" className="text-amber">{said}</p>}
       </form>
@@ -109,7 +109,7 @@ function AddAddress({ field, send }: { field: string; send: Remote["send"] }) {
 const days = (seconds: number) => (seconds / 86400).toFixed(1)
 
 /** What the local app downloads, when, and how that went. */
-export function Downloads({ remote, reports, names, now, field, open }: {
+export function Downloads({ remote, reports, names, now, field }: {
   remote: Remote
   /** By source name. */
   reports: ReadonlyMap<string, SourceReport>
@@ -117,16 +117,14 @@ export function Downloads({ remote, reports, names, now, field, open }: {
   names: ReadonlyMap<string, string>
   now: number
   field: string
-  open: boolean
 }) {
   const [said, setSaid] = useState("")
   const { status: s, lost } = remote
   if (!s) {
     return (
-      <details className="text-sm">
-        <summary>Downloads</summary>
-        <p className="py-1 text-xs text-muted">This page cannot download anything by itself. Start it with <code>fathomsatellite app</code> to fetch elements and transmitter data when you ask, or once a day.</p>
-      </details>
+      <SettingsGroup title="Downloads">
+        <p className="text-xs text-muted">This page cannot download anything by itself. Start it with <code>fathomsatellite app</code> to download orbital and transmitter data when you ask, or once a day.</p>
+      </SettingsGroup>
     )
   }
   const send = async (what: Ask) => setSaid(await remote.send(what))
@@ -151,28 +149,30 @@ export function Downloads({ remote, reports, names, now, field, open }: {
         {r && r.read > 0 && r.newest !== null && r.oldest !== null && (
           <p className="text-xs text-muted">{r.used} of {r.read} used, {days(now - r.newest)}{r.read > 1 ? ` to ${days(now - r.oldest)}` : ""} days old</p>
         )}
-        {f.error && <p className="text-xs text-amber">{f.error}{f.halted ? ". It is not asked again until you do." : ""}</p>}
-        {(f.credit || f.own || f.local) && <p className="break-all text-xs text-muted">{f.credit || f.from}{f.login ? ", with your login" : ""}</p>}
+        {f.error && <p className="text-xs text-amber">{f.error}{f.halted ? ". Press Refresh to try again." : ""}</p>}
+        {(f.credit || f.own || f.local) && <p className="break-all text-xs text-muted">{f.credit || f.from}{f.login ? ", with your sign-in" : ""}</p>}
       </li>
     )
   }
   return (
-    <details className="max-h-96 shrink-0 overflow-y-auto text-sm" open={open || undefined}>
-      <summary>Downloads ({s.offline ? "offline" : s.daily ? "once a day" : "only when you ask"}){s.newer && `, version ${s.newer} is out`}</summary>
-      {lost && <p role="alert" className="py-1 text-amber">The local app does not answer. What was downloaded is still used.</p>}
+    <>
+    <SettingsGroup title="Downloads">
+      {lost && <p role="alert" className="py-1 text-amber">FathomSatellite is not responding. Data already downloaded is still used.</p>}
       <div className="flex flex-wrap items-center gap-3 py-1">
         <Button size="sm" variant="outline" disabled={!ready} onClick={() => void send({ do: "refresh", id: null })}>Refresh all now</Button>
         <label className="flex items-center gap-1"><input type="checkbox" checked={s.daily} onChange={e => void send({ do: "daily", on: e.target.checked })} /> Refresh once a day</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={s.offline} onChange={e => void send({ do: "offline", on: e.target.checked })} /> Work offline</label>
       </div>
-      {s.offline && <p className="py-1 text-xs text-muted">No site is asked and no announcement goes to a phone. Predictions, watched files, the station and the other apps go on. Your choices above come back when you go online.</p>}
+      {s.offline && <p className="py-1 text-xs text-muted">Nothing is downloaded and no announcement goes to a phone. Predictions, watched files, the station and the other apps keep working.</p>}
       {said && <p role="alert" className="py-1 text-amber">{said}</p>}
       <ul>{feeds.map(row)}</ul>
-      {locals.length > 0 && <><p className="pt-1 text-xs text-muted">Watched files, read again when they change</p><ul>{locals.map(row)}</ul></>}
+      {locals.length > 0 && <><p className="pt-1 text-xs text-muted">Watched files, reloaded when they change</p><ul>{locals.map(row)}</ul></>}
       <AddAddress field={field} send={remote.send} />
-      <h3 className="pt-2 font-medium">New versions</h3>
-      <UpdatePanel key={s.newer} {...versions} className="py-1" />
-      <p className="py-1 text-xs text-muted">A request names only the file. Your location stays on this computer. No site is asked more than once in 2 hours. Elements you open or paste yourself can be put first under Elements.</p>
-    </details>
+      <p className="text-xs text-muted">A request names only the file. Your location stays on this computer. No site is asked more than once in 2 hours.</p>
+    </SettingsGroup>
+    <SettingsGroup title="Updates">
+      <UpdatePanel key={s.newer} {...versions} />
+    </SettingsGroup>
+    </>
   )
 }

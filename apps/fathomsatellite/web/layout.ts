@@ -2,14 +2,14 @@
 
 /** Readings of the satellite now, in the order the page starts with. */
 export const ROWS = [
-  ["azimuth", "Azimuth"], ["elevation", "Elevation"], ["range", "Range"], ["ground", "Over ground"], ["altitude", "Altitude"],
-  ["speed", "Speed"], ["sunlight", "Sunlight"], ["sky", "Your sky"], ["coverage", "Coverage"],
+  ["azimuth", "Azimuth"], ["elevation", "Elevation"], ["range", "Range"], ["ground", "Ground distance"], ["altitude", "Altitude"],
+  ["speed", "Speed"], ["sunlight", "Sunlight"], ["sky", "Sky at my station"], ["coverage", "Coverage"],
 ] as const
 export type RowId = typeof ROWS[number][0]
 export const rowName = (id: RowId) => ROWS.find(([r]) => r === id)![1]
 
 export type Look = "plain" | "large" | "amber" | "foam"
-export const LOOKS: readonly (readonly [Look, string])[] = [["plain", "Plain"], ["large", "Large"], ["amber", "Large, first color"], ["foam", "Large, second color"]]
+export const LOOKS: readonly (readonly [Look, string])[] = [["plain", "Plain"], ["large", "Large"], ["amber", "Large, highlight color"], ["foam", "Large, second color"]]
 
 export interface Row { id: RowId; shown: boolean; look: Look }
 export const DEFAULT_ROWS: Row[] = ROWS.map(([id]) => ({ id, shown: true, look: "plain" }))
@@ -36,7 +36,7 @@ export function moveRow(rows: readonly Row[], id: RowId, by: 1 | -1): Row[] {
 }
 
 export const PANELS = [
-  ["timeline", "Timeline"], ["map", "Map"], ["shadow", "Earth's shadow on the map"], ["sky", "Sky chart"], ["horizon", "Horizon"], ["elevation", "Elevation"],
+  ["timeline", "Timeline"], ["map", "Map"], ["shadow", "Earth's shadow on the map"], ["sky", "Sky chart"], ["horizon", "Horizon chart"], ["elevation", "Elevation chart"],
 ] as const
 export type PanelId = typeof PANELS[number][0]
 export type Panels = Record<PanelId, boolean>

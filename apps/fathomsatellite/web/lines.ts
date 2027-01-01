@@ -5,11 +5,11 @@ import type { Shared } from "./partners.ts"
 import { clock, type Pass, type Position } from "./passes.ts"
 
 export const LINES = [
-  ["past", "Where it was"], ["ahead", "Where it goes"], ["pass", "The selected pass"], ["shared", "While shared with a partner"], ["coverage", "Coverage"],
+  ["past", "Past ground track"], ["ahead", "Future ground track"], ["pass", "Selected pass"], ["shared", "While shared with a partner"], ["coverage", "Coverage"],
 ] as const
 export type LineId = typeof LINES[number][0]
 
-export const COLORS = [["amber", "First color"], ["foam", "Second color"], ["ink", "Text color"], ["muted", "Quiet"]] as const
+export const COLORS = [["amber", "Highlight color"], ["foam", "Second color"], ["ink", "Text color"], ["muted", "Muted color"]] as const
 export type Color = typeof COLORS[number][0]
 export const DASHES = [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]] as const
 export type Dash = typeof DASHES[number][0]
@@ -83,8 +83,8 @@ export function mapItems({ satellites, circled, pass, track, windows, partners, 
     if (path.length > 1) items.push({ ...common, sourceId: id, label, path: path.map(({ lat, lon }) => ({ lat, lon })), style: look })
   }
   if (pass) line("pass", `${pass.name} pass`, pass.track.map(([lat, lon]) => ({ utc: 0, lat, lon })), style(lines.pass, { arrow: true }))
-  line("past", "Where it was", track.filter(p => p.utc <= now), style(lines.past))
-  line("ahead", "Where it goes", track.filter(p => p.utc >= now), style(lines.ahead, { arrow: true }))
+  line("past", "Past ground track", track.filter(p => p.utc <= now), style(lines.past))
+  line("ahead", "Future ground track", track.filter(p => p.utc >= now), style(lines.ahead, { arrow: true }))
   for (const { with: w, track: shared } of windows) {
     const { lat, lon } = shared[Math.floor(shared.length / 2)] ?? {}
     line(`shared:${w.call}:${w.start}`, `Shared with ${w.call}`, shared, style(lines.shared))

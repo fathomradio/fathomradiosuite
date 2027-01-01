@@ -34,7 +34,7 @@ export function SkyChart({ pass, now, local }: { pass: Pass; now: Position | nul
         {here && <circle cx={here[0]} cy={here[1]} r={0.06} fill="var(--color-foam)" />}
       </svg>
       <figcaption className="text-xs text-muted">
-        Open ring: rise. Filled: peak at {clock(pass.peak, local)}. Dots are minutes.{pass.byEye.length > 0 && " Wide: may be seen by eye."}
+        Open circle: rise. Filled circle: peak at {clock(pass.peak, local)}. One dot per minute.{pass.byEye.length > 0 && " Thick line: may be visible to the eye."}
       </figcaption>
     </figure>
   )
