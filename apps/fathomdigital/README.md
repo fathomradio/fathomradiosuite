@@ -73,6 +73,8 @@ cd src-tauri && npx @tauri-apps/cli@2 build --bundles deb,rpm
 
 This writes a `.deb` and an `.rpm` for the computer it runs on to `src-tauri/target/release/bundle/`. Build on the oldest system that should be able to use them. They are not signed. Installing one, for example with `sudo apt install ./Fathom\ Digital_0.1.0_amd64.deb`, adds the app to the menu. It starts nothing and opens no port.
 
+Whoever gets a package must be able to get its source. Commit, then run `scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
+
 The `.rpm` needs OpenSSL 3, which Fedora 45 and openSUSE Tumbleweed install with it. Packages built on Ubuntu 24.04 open their window on both. Arch Linux has no package: with `webkit2gtk-4.1`, `alsa-lib`, `openssl-3` and `gst-plugins-base` installed, the program from the `.deb` runs there.
 
 ### RTTY
