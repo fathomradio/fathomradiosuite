@@ -34,7 +34,7 @@ fn tx_file_and_rx_round_trip_through_a_wav_file() {
     ]);
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("no radio was keyed"), "{text}");
+    assert!(text.contains("Nothing was transmitted"), "{text}");
     let saved = dir.join("rx");
     std::fs::create_dir_all(&saved).unwrap();
     let output = run(&[
@@ -71,7 +71,7 @@ fn rx_reports_nothing_in_silence() {
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8(output.stdout)
         .unwrap()
-        .contains("nothing received"));
+        .contains("No files received"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -556,7 +556,7 @@ fn serve_survives_a_closed_stdout() {
             let mut text = String::new();
             let _ = stderr.read_to_string(&mut text);
             assert_eq!(status.code(), Some(130), "{text}");
-            assert!(text.contains("the radio is unkeyed"), "{text}");
+            assert!(text.contains("back in receive"), "{text}");
             return;
         }
         if Instant::now() > deadline {

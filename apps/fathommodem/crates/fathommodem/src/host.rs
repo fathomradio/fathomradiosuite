@@ -62,29 +62,48 @@ pub enum SimChannel {
 
 #[derive(Args)]
 pub struct ServeArgs {
-    /// Serve stations on the channel simulator instead of a radio.
+    /// Use simulated stations instead of a radio. Nothing is transmitted.
     #[arg(long)]
     sim: bool,
     /// Your station callsign. Only --sim may omit it or use N0CALL.
     #[arg(long, value_name = "CALL")]
     call: Option<String>,
     /// First port: command, then data, KISS and native API on the next
-    /// three. 0 lets the OS pick.
-    #[arg(long, default_value_t = 8300)]
+    /// three. 0 lets the system choose.
+    #[arg(
+        help_heading = "Connections from programs",
+        long,
+        default_value_t = 8300
+    )]
     port: u16,
     /// Address to listen on. Anything but 127.0.0.1 shares the modem on
     /// the network.
-    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1")]
+    #[arg(
+        help_heading = "Connections from programs",
+        long,
+        value_name = "ADDR",
+        default_value = "127.0.0.1"
+    )]
     bind: IpAddr,
     /// Another simulated station on the same channel, with its own ports
     /// 10 above the previous station's. Repeat for more.
-    #[arg(long = "sim-station", value_name = "CALL")]
+    #[arg(
+        help_heading = "Simulator, with --sim",
+        long = "sim-station",
+        value_name = "CALL"
+    )]
     sim_stations: Vec<String>,
     /// Channel between the stations.
-    #[arg(long, value_enum, default_value = "awgn")]
+    #[arg(
+        help_heading = "Simulator, with --sim",
+        long,
+        value_enum,
+        default_value = "awgn"
+    )]
     channel: SimChannel,
     /// Signal-to-noise ratio in 3000 Hz.
     #[arg(
+        help_heading = "Simulator, with --sim",
         long,
         value_name = "DB",
         default_value_t = 20.0,
@@ -92,51 +111,66 @@ pub struct ServeArgs {
     )]
     snr_db: f64,
     /// Run the simulated clock this many times faster than real time.
-    #[arg(long, default_value_t = 1.0)]
+    #[arg(help_heading = "Simulator, with --sim", long, default_value_t = 1.0)]
     speed: f64,
     /// Seed of the channel simulator.
-    #[arg(long, default_value_t = 1)]
+    #[arg(help_heading = "Simulator, with --sim", long, default_value_t = 1)]
     seed: u64,
     /// Frame format of broadcasts and datagrams.
-    #[arg(long, value_enum, default_value = "robust")]
+    #[arg(
+        help_heading = "Files and messages",
+        long,
+        value_enum,
+        default_value = "robust"
+    )]
     format: FormatArg,
     /// OFDM profile of broadcasts and datagrams, by occupied bandwidth.
     /// Connected sessions always use 2300.
-    #[arg(long, value_enum, default_value = "2300")]
+    #[arg(
+        help_heading = "Files and messages",
+        long,
+        value_enum,
+        default_value = "2300"
+    )]
     broadcast_profile: ProfileArg,
     /// Repair packets of broadcasts, in percent.
-    #[arg(long, value_name = "PERCENT", default_value_t = 50)]
+    #[arg(
+        help_heading = "Files and messages",
+        long,
+        value_name = "PERCENT",
+        default_value_t = 50
+    )]
     repair: u32,
     /// Sign broadcasts with the ed25519 key whose 32-byte seed is in this
     /// file. Signing proves who sent a file; it does not hide anything.
     /// With --sim, only the --call station signs.
-    #[arg(long, value_name = "FILE")]
+    #[arg(help_heading = "Files and messages", long, value_name = "FILE")]
     key: Option<PathBuf>,
     /// Text file of signing keys you know, one `HEXKEY NAME` a line. A
     /// received file then shows whether one of them signed it. Files are
     /// received either way.
-    #[arg(long, value_name = "FILE")]
+    #[arg(help_heading = "Files and messages", long, value_name = "FILE")]
     known_keys: Option<PathBuf>,
-    /// Keep what was heard of unfinished broadcasts in this directory.
+    /// Keep what was heard of unfinished broadcasts in this folder.
     /// After a restart a native client can resume or discard them; until
     /// then nothing is done with them.
-    #[arg(long, value_name = "DIR")]
+    #[arg(help_heading = "Files and messages", long, value_name = "DIR")]
     save_broadcasts: Option<PathBuf>,
-    /// Keep sessions in this directory, so that one that breaks can go on
+    /// Keep sessions in this folder, so that one that breaks can go on
     /// later, also after a restart. Uses a draft of on-air version 4 for
     /// them, which the other station must have on too. Not tried on the air
     /// yet.
-    #[arg(long, value_name = "DIR")]
+    #[arg(help_heading = "Files and messages", long, value_name = "DIR")]
     save_sessions: Option<PathBuf>,
     /// Do not answer connect requests.
-    #[arg(long)]
+    #[arg(help_heading = "Connections from programs", long)]
     no_listen: bool,
     /// LDPC decoder threads; defaults to up to two, none with
     /// --single-thread.
     #[arg(long, value_name = "N")]
     decode_threads: Option<usize>,
-    /// Print client connections, and each over sent and heard, on
-    /// standard error.
+    /// Show connections from programs, and each transmission sent and
+    /// heard, on standard error.
     #[arg(long)]
     verbose: bool,
     #[command(flatten)]
@@ -208,7 +242,7 @@ pub struct RxArgs {
     /// 8000 Hz).
     #[arg(long = "in", value_name = "WAV")]
     input: PathBuf,
-    /// Directory to save received files in.
+    /// Folder to save received files in.
     #[arg(long, value_name = "DIR", default_value = ".")]
     dir: PathBuf,
     /// Text file of signing keys you know, one `HEXKEY NAME` a line. A
@@ -499,7 +533,7 @@ pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
         audio.len() as f64 / f64::from(AUDIO_RATE),
         if key.is_some() { ", signed" } else { "" },
     );
-    println!("wrote {}; no radio was keyed", args.out.display());
+    println!("Wrote {}. Nothing was transmitted.", args.out.display());
     Ok(())
 }
 
@@ -575,7 +609,7 @@ pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
         let file = match completed.result {
             Ok(file) => file,
             Err(e) => {
-                println!("file {:08x}: unreadable: {e}", completed.file_id);
+                println!("File {:08x} cannot be read: {e}", completed.file_id);
                 continue;
             }
         };
@@ -593,7 +627,7 @@ pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
         );
     }
     if !any {
-        println!("nothing received");
+        println!("No files received.");
     }
     Ok(any)
 }

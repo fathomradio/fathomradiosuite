@@ -37,7 +37,7 @@ Crates live under `crates/`.
 | `fathommodem-rt` | Threaded receive and transmit pipeline, with a single-thread mode, overrun accounting, and per-thread CPU reports; the radio's receive chain and transmit thread. |
 | `fathommodem-audio` | Sound card capture and playback (ALSA, loaded at run time), and fake devices for tests. |
 | `fathommodem-rig` | The shared `fathom-rig` rigctld client, a rigctld started for the operator, and push-to-talk with its safety rules, plus keying through the `fathom-stationd` transmit lease. |
-| `fathommodem` | Command-line tool. `sim` runs the simulator, `serve` the host interface on a radio or the simulator, `tx-file` and `rx` write and read broadcasts as WAV files, `audio-devices` lists sound cards, and `rig-status` asks the radio how it is set. |
+| `fathommodem` | Command-line tool. `sim` runs the simulator, `serve` the host interface on a radio or the simulator, `tx-file` and `rx` write and read broadcasts as WAV files, `audio-devices` (or `devices`) lists sound cards, and `rig-status` shows the radio's frequency and mode. |
 
 ## Building
 

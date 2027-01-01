@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use fathommodem_broadcast::{BuildOptions, SignatureStatus, SigningKey, DATA_OVERHEAD};
 use fathommodem_fec::{BlockSize, LdpcCode, Rate};
 use fathommodem_phy::{Modulation, PaprControl};
@@ -45,12 +45,26 @@ use fathommodem_sim::{
     Measurement, Profile, ReferenceFsk, SimError, Trial,
 };
 
+/// Shown after `--help`, from the first try to a station on the air.
+const EXAMPLES: &str = "\
+Examples:
+  fathommodem serve --sim --sim-station K1AMXT
+  fathommodem tx-file notice.txt --call N0CALL --out notice.wav
+  fathommodem rx --in notice.wav --dir received
+  fathommodem devices
+  fathommodem rig-status
+  fathommodem manual
+
+Only 'serve' with --ptt and 'two-tone' can put your radio on the air.";
+
 #[derive(Parser)]
 #[command(
     name = "fathommodem",
     version,
-    about = "HF data modem and broadcast file transfer",
-    subcommand_required = true
+    about = "Sends files and messages between stations over HF radio.",
+    help_template = "{name} {version}\n{about}\n\nUsage: {usage}\n\n{all-args}{after-help}",
+    subcommand_required = true,
+    after_help = EXAMPLES
 )]
 struct Cli {
     /// Run the receive and transmit pipelines on one thread, for small
@@ -63,25 +77,30 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run the channel simulator and report bit-error rate and throughput.
+    /// Measure the modem on a simulated radio channel.
+    ///
+    /// Reports the bit-error rate and the throughput at each signal-to-noise
+    /// ratio (SNR).
     Sim(Box<SimArgs>),
-    /// Encode a broadcast as a WAV file without transmitting.
+    /// Write a file as modem audio to a WAV file. Nothing is transmitted.
     TxFile(host::TxFileArgs),
-    /// Receive broadcasts from a WAV file.
+    /// Receive files from a WAV recording.
     Rx(host::RxArgs),
-    /// Start the host interface. Use --sim to practice without a radio.
+    /// Run the modem for other programs. Use --sim to try it without a radio.
     Serve(Box<host::ServeArgs>),
-    /// List receive streams and sound cards.
+    /// List the sound cards and receive streams.
+    #[command(visible_alias = "devices")]
     AudioDevices,
-    /// Read or search the manual, which is part of this program.
+    /// Read or search the manual.
     Manual {
         /// Enter a topic number or search terms. Omit both to list all topics.
         words: Vec<String>,
     },
-    /// Ask the radio for its frequency, mode and PTT state, through
-    /// rigctld. Does not key it.
+    /// Show the radio's frequency, mode and transmit state. Never transmits.
     RigStatus(radio::RigStatusArgs),
-    /// Key the radio and transmit two tones to set the drive level.
+    /// Transmit two tones to set the drive level. This puts your radio on
+    /// the air.
+    ///
     /// Use a dummy load or a clear frequency.
     TwoTone(Box<radio::TwoToneArgs>),
 }
@@ -190,34 +209,40 @@ fn parse_rate(text: &str) -> Result<Coding, String> {
 #[derive(Args)]
 struct SimArgs {
     /// Modem under test.
-    #[arg(long, value_enum, default_value = "fsk")]
+    #[arg(help_heading = "Modem", long, value_enum, default_value = "fsk")]
     modem: ModemKind,
     /// OFDM profile, by occupied bandwidth.
-    #[arg(long, value_enum, default_value = "2300")]
+    #[arg(help_heading = "Modem", long, value_enum, default_value = "2300")]
     profile: host::ProfileArg,
     /// Have the OFDM receiver listen for every profile, one receiver per
     /// set of carriers, as for automatic mode detection. Each receiver
     /// runs on a thread of its own unless --single-thread is given.
-    #[arg(long)]
+    #[arg(help_heading = "Modem", long)]
     detect_all: bool,
     /// OFDM payload modulation.
-    #[arg(long, value_enum, default_value = "qpsk")]
+    #[arg(help_heading = "Modem", long, value_enum, default_value = "qpsk")]
     modulation: ModulationKind,
     /// OFDM peak-to-average power control: clip level in dB above the
     /// mean envelope power, or none.
-    #[arg(long, value_name = "DB", default_value = "6.5", value_parser = parse_clip)]
+    #[arg(help_heading = "Modem", long, value_name = "DB", default_value = "6.5", value_parser = parse_clip)]
     papr_clip_db: Clip,
     /// Channel model.
-    #[arg(long, value_enum, default_value = "awgn")]
+    #[arg(
+        help_heading = "Radio channel",
+        long,
+        value_enum,
+        default_value = "awgn"
+    )]
     channel: ChannelKind,
     /// Override the fading path delay, in milliseconds.
-    #[arg(long, value_name = "MS")]
+    #[arg(help_heading = "Radio channel", long, value_name = "MS")]
     delay_ms: Option<f64>,
     /// Override the fading frequency spread, in hertz.
-    #[arg(long, value_name = "HZ")]
+    #[arg(help_heading = "Radio channel", long, value_name = "HZ")]
     spread_hz: Option<f64>,
     /// SNR points in dB, comma-separated.
     #[arg(
+        help_heading = "Radio channel",
         long,
         value_name = "DB",
         value_delimiter = ',',
@@ -226,10 +251,11 @@ struct SimArgs {
     )]
     snr_db: Vec<f64>,
     /// Bandwidth the SNR refers to, in hertz.
-    #[arg(long, value_name = "HZ", default_value_t = DEFAULT_NOISE_BANDWIDTH_HZ)]
+    #[arg(help_heading = "Radio channel", long, value_name = "HZ", default_value_t = DEFAULT_NOISE_BANDWIDTH_HZ)]
     noise_bandwidth_hz: f64,
     /// Frequency offset, in hertz.
     #[arg(
+        help_heading = "Radio channel",
         long,
         value_name = "HZ",
         default_value_t = 0.0,
@@ -238,6 +264,7 @@ struct SimArgs {
     offset_hz: f64,
     /// Frequency drift, in hertz per second.
     #[arg(
+        help_heading = "Radio channel",
         long,
         value_name = "HZ",
         default_value_t = 0.0,
@@ -247,6 +274,7 @@ struct SimArgs {
     /// Sample clock offset between the sound cards: how far the
     /// receiving card runs fast, in parts per million.
     #[arg(
+        help_heading = "Radio channel",
         long,
         value_name = "PPM",
         default_value_t = 0.0,
@@ -255,62 +283,67 @@ struct SimArgs {
     clock_ppm: f64,
     /// Steady interfering carrier as FREQ_HZ:LEVEL_DB, relative to the
     /// signal. Repeat for more carriers.
-    #[arg(long, value_name = "FREQ:DB", value_parser = parse_interferer)]
+    #[arg(help_heading = "Radio channel", long, value_name = "FREQ:DB", value_parser = parse_interferer)]
     qrm: Vec<(f64, f64)>,
     /// Randomly keyed interfering carrier as FREQ_HZ:LEVEL_DB. Repeat for
     /// more carriers.
-    #[arg(long, value_name = "FREQ:DB", value_parser = parse_interferer)]
+    #[arg(help_heading = "Radio channel", long, value_name = "FREQ:DB", value_parser = parse_interferer)]
     qrm_keyed: Vec<(f64, f64)>,
     /// Element length of keyed carriers, in milliseconds.
-    #[arg(long, value_name = "MS", default_value_t = 60.0)]
+    #[arg(
+        help_heading = "Radio channel",
+        long,
+        value_name = "MS",
+        default_value_t = 60.0
+    )]
     keyed_element_ms: f64,
     /// Turn off the OFDM receiver's notch filters for strong carriers in
     /// the band, to measure what they do.
-    #[arg(long)]
+    #[arg(help_heading = "Modem", long)]
     no_notch: bool,
     /// Bits sent at each SNR point.
-    #[arg(long, default_value_t = 20_000)]
+    #[arg(help_heading = "Measurement", long, default_value_t = 20_000)]
     bits: usize,
     /// Bits per frame for the frame-error rate and throughput. Defaults
     /// to 256, or with --fec to the information bits of one codeword.
-    #[arg(long)]
+    #[arg(help_heading = "Measurement", long)]
     frame_bits: Option<usize>,
     /// LDPC code rate: none, 1/2, 2/3, 3/4 or 5/6. With a code, the bits
     /// are information bits and Eb/N0 is per information bit.
-    #[arg(long, value_name = "RATE", default_value = "none", value_parser = parse_rate)]
+    #[arg(help_heading = "Modem", long, value_name = "RATE", default_value = "none", value_parser = parse_rate)]
     fec: Coding,
     /// LDPC codeword length. Without a code, OFDM frames still carry
     /// blocks of this many bits.
-    #[arg(long, value_enum, default_value = "long")]
+    #[arg(help_heading = "Modem", long, value_enum, default_value = "long")]
     fec_size: CodeSize,
     /// Codewords interleaved together. OFDM sends one interleaver frame
     /// per PHY frame. Defaults to 1 for FSK and 4 for OFDM.
-    #[arg(long, value_name = "CODEWORDS")]
+    #[arg(help_heading = "Modem", long, value_name = "CODEWORDS")]
     interleave: Option<usize>,
-    /// Most LDPC decoder iterations per codeword.
-    #[arg(long, default_value_t = 20)]
+    /// Largest number of LDPC decoder iterations per codeword.
+    #[arg(help_heading = "Modem", long, default_value_t = 20)]
     ldpc_iterations: u32,
     /// LDPC decoder threads. Defaults to the available cores, at most 4;
     /// --single-thread decodes on the pipeline's thread.
-    #[arg(long, value_name = "N")]
+    #[arg(help_heading = "Modem", long, value_name = "N")]
     decode_threads: Option<usize>,
     /// Audio sample rate, in hertz.
-    #[arg(long, default_value_t = 8000)]
+    #[arg(help_heading = "Modem", long, default_value_t = 8000)]
     sample_rate: u32,
     /// Seed for the bits, fading, interference, and noise. Must be non-zero.
-    #[arg(long, default_value_t = 1)]
+    #[arg(help_heading = "Measurement", long, default_value_t = 1)]
     seed: u64,
     /// Print comma-separated values instead of a table.
-    #[arg(long)]
+    #[arg(help_heading = "Measurement", long)]
     csv: bool,
     /// Print CPU time per pipeline thread after the results. With --csv
     /// the report goes to standard error.
-    #[arg(long)]
+    #[arg(help_heading = "Measurement", long)]
     cpu: bool,
     /// Deliver audio to the receiver at this multiple of real time, as a
     /// sound card would, and report capture overruns. Without it the
     /// simulator runs as fast as the receiver takes audio.
-    #[arg(long, value_name = "SPEED")]
+    #[arg(help_heading = "Measurement", long, value_name = "SPEED")]
     pace: Option<f64>,
     #[command(flatten)]
     broadcast: BroadcastArgs,
@@ -319,6 +352,7 @@ struct SimArgs {
 }
 
 #[derive(Args)]
+#[command(next_help_heading = "Connected session")]
 struct SessionArgs {
     /// Send this file from one station to another in a connected session
     /// with ARQ and rate adaptation, over the same channel model in both
@@ -347,7 +381,7 @@ struct SessionArgs {
     /// milliseconds.
     #[arg(long, value_name = "MS", default_value_t = 300)]
     turnaround_ms: u64,
-    /// Fastest data mode, 0 to 9.
+    /// Fastest data mode, 0 to 11.
     #[arg(long, value_name = "MODE", default_value_t = fathommodem_link::TOP_MODE)]
     top_mode: u8,
     /// Break the session after this many overs, restart both stations and
@@ -360,6 +394,7 @@ struct SessionArgs {
 }
 
 #[derive(Args)]
+#[command(next_help_heading = "File broadcast")]
 struct BroadcastArgs {
     /// Send this file as a fountain-coded broadcast instead of random
     /// bits, and report when the receiver recovered it. Needs --fec.
@@ -1453,7 +1488,12 @@ fn print_row(m: &Measurement, stats: Option<&DecodeStats>, csv: bool) {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    // 80 columns suit every terminal, as in the other Fathom programs.
+    let matches = Cli::command().max_term_width(80).get_matches();
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(e) => e.exit(),
+    };
     let threading = if cli.single_thread {
         Threading::Single
     } else {

@@ -31,6 +31,7 @@ pub enum PttKind {
 
 /// Sound card settings.
 #[derive(Args, Clone)]
+#[command(next_help_heading = "Sound card")]
 pub struct AudioArgs {
     /// Sound card for both directions: an ALSA name such as `default`
     /// (the desktop's sound server), `pipewire`, `pulse`, or
@@ -77,6 +78,7 @@ impl AudioArgs {
 
 /// Radio control settings.
 #[derive(Args, Clone)]
+#[command(next_help_heading = "Radio control")]
 pub struct RigArgs {
     /// rigctld already running, as host:port.
     #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:4532")]
@@ -161,36 +163,66 @@ pub struct RadioArgs {
     pub audio: AudioArgs,
     /// How to key the transmitter. Needed for a radio: FathomModem only
     /// transmits when told how.
-    #[arg(long, value_enum)]
+    #[arg(help_heading = "Transmitting", long, value_enum)]
     pub ptt: Option<PttKind>,
     #[command(flatten)]
     pub rig: RigArgs,
     /// Key with the radio's data (rear) audio input selected, on radios
     /// that tell it apart (Hamlib's `T 3`).
-    #[arg(long)]
+    #[arg(help_heading = "Transmitting", long)]
     pub ptt_data: bool,
     /// Where fathom-stationd listens, on 127.0.0.1. While a station runs
     /// it owns the radio: use --ptt station, not --ptt rigctld.
-    #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:7311")]
+    #[arg(
+        help_heading = "Transmitting",
+        long,
+        value_name = "ADDR",
+        default_value = "127.0.0.1:7311"
+    )]
     pub station: SocketAddr,
     /// Time from keying to the start of the audio, in milliseconds.
-    #[arg(long, value_name = "MS", default_value_t = 100)]
+    #[arg(
+        help_heading = "Transmitting",
+        long,
+        value_name = "MS",
+        default_value_t = 100
+    )]
     pub ptt_lead_ms: u64,
     /// Time from the end of the audio to unkeying, in milliseconds.
-    #[arg(long, value_name = "MS", default_value_t = 20)]
+    #[arg(
+        help_heading = "Transmitting",
+        long,
+        value_name = "MS",
+        default_value_t = 20
+    )]
     pub ptt_tail_ms: u64,
     /// Longest time the transmitter may stay keyed, in seconds; a
     /// watchdog unkeys it after that, whatever else happens.
-    #[arg(long, value_name = "S", default_value_t = 45)]
+    #[arg(
+        help_heading = "Transmitting",
+        long,
+        value_name = "S",
+        default_value_t = 45
+    )]
     pub max_tx_s: u64,
     /// Transmit audio level, 0 to 1. Set the radio's input level so its
     /// ALC barely moves at 1.
-    #[arg(long, value_name = "LEVEL", default_value_t = 1.0)]
+    #[arg(
+        help_heading = "Transmitting",
+        long,
+        value_name = "LEVEL",
+        default_value_t = 1.0
+    )]
     pub tx_level: f32,
     /// Time from the end of an over heard to the start of the answer, in
     /// milliseconds; covers both radios switching between receive and
     /// transmit.
-    #[arg(long, value_name = "MS", default_value_t = 600)]
+    #[arg(
+        help_heading = "Transmitting",
+        long,
+        value_name = "MS",
+        default_value_t = 600
+    )]
     pub turnaround_ms: u64,
 }
 
@@ -322,10 +354,10 @@ pub fn list_devices() -> Result<(), String> {
         Ok(cards) => devices.extend(cards),
         // Streams need no sound system.
         Err(e) if devices.is_empty() => return Err(e.to_string()),
-        Err(e) => eprintln!("no sound cards: {e}"),
+        Err(e) => eprintln!("fathommodem devices: cannot list the sound cards: {e}"),
     }
     if devices.is_empty() {
-        println!("no sound devices found");
+        println!("No sound cards or receive streams found.");
         return Ok(());
     }
     for d in devices {
@@ -358,15 +390,15 @@ pub fn rig_status(args: &RigStatusArgs) -> Result<(), String> {
     let addr = managed.as_ref().map_or(args.rig.rigctld, Managed::addr);
     let mut client = Client::connect(addr).map_err(|e| e.to_string())?;
     let freq = client.frequency().map_err(|e| e.to_string())?;
-    println!("rigctld at {addr}");
-    println!("frequency {:.0} Hz", freq);
+    println!("Radio at {addr}");
+    println!("Frequency {:.6} MHz", freq / 1e6);
     match client.mode() {
-        Ok((mode, width)) => println!("mode {mode}, passband {width} Hz"),
-        Err(e) => println!("mode: {e}"),
+        Ok((mode, width)) => println!("Mode {mode}, {width} Hz wide"),
+        Err(e) => println!("Mode not read: {e}"),
     }
     match client.ptt() {
-        Ok(on) => println!("transmitting: {}", if on { "yes" } else { "no" }),
-        Err(e) => println!("PTT state not read: {e}"),
+        Ok(on) => println!("Transmitting: {}", if on { "yes" } else { "no" }),
+        Err(e) => println!("Transmit state not read: {e}"),
     }
     drop(managed);
     Ok(())
@@ -377,7 +409,7 @@ pub struct TwoToneArgs {
     #[command(flatten)]
     pub radio: RadioArgs,
     /// How long to transmit, in seconds.
-    #[arg(long, value_name = "S", default_value_t = 10,
+    #[arg(help_heading = "Transmitting", long, value_name = "S", default_value_t = 10,
           value_parser = clap::value_parser!(u64).range(1..=30))]
     pub seconds: u64,
 }
@@ -402,13 +434,13 @@ pub fn play_two_tone(args: &TwoToneArgs) -> Result<(), String> {
     println!("{}", radio.summary);
     let io = RadioIo::start(radio.config).map_err(|e| format!("cannot start the radio: {e}"))?;
     println!(
-        "transmitting 700 and 1900 Hz for {} s; Ctrl-C stops it",
+        "Transmitting 700 and 1900 Hz for {} s. Press Ctrl+C to stop.",
         length.as_secs()
     );
     let sent = send_two_tone(io, length);
     drop(radio.rigctld);
     sent?;
-    println!("done; the radio is unkeyed");
+    println!("Done. The radio is back in receive.");
     Ok(())
 }
 
@@ -444,7 +476,7 @@ pub fn install_safety() {
         fathommodem_rig::shutdown();
         // stderr may be a pipe nobody reads any more. A failed write must
         // not stop the process from exiting.
-        let _ = writeln!(std::io::stderr(), "stopped; the radio is unkeyed");
+        let _ = writeln!(std::io::stderr(), "Stopped. The radio is back in receive.");
         std::process::exit(130);
     });
 }
