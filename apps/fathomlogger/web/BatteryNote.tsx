@@ -42,7 +42,7 @@ export function BatteryNote({ field }: { field: string }) {
           Average current, A
           <input inputMode="decimal" className={`${field} w-20`} defaultValue={battery.amps ?? ""} onChange={(e) => number("amps", e.target.value)} />
         </label>
-        {battery.readings.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => keep({ ...NO_BATTERY, capacity: battery.capacity, amps: battery.amps })}>Forget readings</Button>}
+        {battery.readings.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => keep({ ...NO_BATTERY, capacity: battery.capacity, amps: battery.amps })}>Clear readings</Button>}
       </form>
       <p className="font-sans">Two readings ten minutes apart give the use so far. Until then the capacity and current do. A battery can give out sooner than this, above all in the cold.</p>
     </details>

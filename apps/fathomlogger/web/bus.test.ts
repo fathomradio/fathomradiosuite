@@ -18,8 +18,8 @@ test("dots are muted without the station, ink when present, ringed for the owner
   assert.equal(dotState(live, "fathomcw"), "owner")
   assert.equal(dotState(live, "fathomdigital"), "present")
   assert.equal(dotState(live, "fathommodem"), "absent")
-  assert.equal(dotLabel("FathomCW", "owner"), "FathomCW: on the bus, owns the radio")
-  assert.equal(dotLabel("WSJT-X", "absent"), "WSJT-X: absent")
+  assert.equal(dotLabel("FathomCW", "owner"), "FathomCW: running, and controls the radio")
+  assert.equal(dotLabel("WSJT-X", "absent"), "WSJT-X: not running")
 })
 
 test("only a fresh reading of an open radio fills the dial", () => {

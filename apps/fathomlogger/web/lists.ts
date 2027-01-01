@@ -20,7 +20,7 @@ export const onlyFromFile = (kind: ListKind): boolean => kind === "hunted"
 const DAY_MS = 86_400_000
 
 export function listNote(l: ListView, now: number): string {
-  if (l.busy) return "Fetching…"
+  if (l.busy) return "Downloading…"
   if (!l.rows) return onlyFromFile(l.kind) ? "Not read yet" : "Not fetched"
   const days = Math.floor((now - l.fetchedMs) / DAY_MS)
   return `${l.rows.toLocaleString("en-US")} entries, ${days < 1 ? "from today" : days === 1 ? "1 day old" : `${days} days old`}`

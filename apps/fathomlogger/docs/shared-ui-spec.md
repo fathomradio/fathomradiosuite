@@ -2,7 +2,7 @@
 
 FathomLogger, FathomCW, FathomDigital, and FathomModem are one product family. A person who learned one window should already know the others: the same type, the same chrome, the same themes, the same focus ring, and the same way settings open. The shared kit lives in [fathomradio/fathom](https://github.com/fathomradio/fathom). The apps are [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger).
 
-FathomCW is the reference implementation of this contract today (`web/src/index.css`, `web/package.json`, `src-tauri/tauri.conf.json`). FathomLogger's shell, when it is built, copies that stack and those tokens. It does not invent a second theme.
+Words, window layout, settings, shortcuts, color meanings and command-line rules for the whole family are in the [interface guide](https://github.com/fathomradio/fathom/blob/main/docs/interface.md). `@fathom/ui` draws the shared parts: the top bar, Settings, Help and the panels. This page holds what is particular to FathomLogger. Where the two differ, the interface guide wins.
 
 ## Stack
 
@@ -97,9 +97,9 @@ The active theme is a setting, remembered, and included in a settings backup. A 
 
 - `:focus-visible` is a 2px solid `var(--color-amber)` outline, offset 1px. Do not remove outlines. Do not replace them with a glow that only shows on hover.
 - Hit targets in the entry line are at least 32px tall. The log table can be denser: one QSO per row, mono call and frequency.
-- The top bar carries, from left to right: the product mark, UTC clock, frequency, mode, band, and a status dot per suite peer (FathomCW, FathomDigital, FathomModem, WSJT-X). A dot is muted when that peer is absent and ink when it is on the bus. The radio owner is the dot with the amber ring.
-- Settings open as one drawer, not a stack of windows. The shortcut is `S`, the same as FathomCW. Tabs live inside the drawer.
-- `?` opens the key reference and closes it. `Esc` closes the topmost layer: the key reference, then the drawer, then a dialog. `Esc` does not delete the QSO being typed unless the entry line itself is focused and the operator confirms a clear.
+- The top bar carries, from left to right: the mark and name, the clock, frequency, mode, band, **Hold frequency**, **Start phone contact**, **Satellite**, a status dot for each other app (FathomCW, FathomDigital, FathomModem, WSJT-X), my callsign and the operator, then the app's windows, **Tools**, **Layout…**, **Help** and **Settings**. A dot is muted when that app is not running and ink when it is. The app that controls the radio has the amber ring.
+- Settings open in one panel along the right edge, with tabs. The shortcut is `S`.
+- `?` opens **Help** at the keyboard shortcuts. `Esc` closes the window on top. `Esc` does not delete the QSO being typed unless the entry line itself is focused and the operator confirms a clear.
 
 ## Keyboard-first logging
 
@@ -115,9 +115,9 @@ The call field is focused when the window opens and after every successful log.
 | `Enter` in contest mode | Send the next message of the contact; at its end, log and send. `Shift+Enter` logs only |
 | `Alt+R` | In contest mode, change between Run and Search |
 | `Alt+X` | With an entry line for a second radio, change to the other line |
-| `Esc` | Close the top layer, or clear the uncommitted entry when the entry line is focused |
-| `S` | Settings drawer |
-| `?` | Help, with the key reference |
+| `Esc` | Close the window on top, or clear the uncommitted entry when the entry line is focused |
+| `S` | Settings |
+| `?` | Help, at the keyboard shortcuts |
 | `Ctrl+F` | Log search |
 | `Alt+Up` / `Alt+Down` | Previous and next spot |
 | `Ctrl+Enter` | QSY to the selected spot. This sends a bus request. It does not open a COM port |
@@ -142,33 +142,30 @@ The spot list is a second pane, same row height and mono calls as the log. Colum
 
 **Activity** lists contacts, heard stations and file transfers together, newest first, for a call or any log search. Each row says **Contact**, **Heard** or **Transfer**, and the last two name who reported it. Keeping them is off until the operator turns it on. Deleting them takes a second press and never touches a contact.
 
-**Band map** swaps the list for one band drawn to scale, low at the top. It opens on the radio's band and follows the radio to another band. Labels that would touch spread out around their frequencies, each with a line to its place on the scale. The radio's dial is an amber mark, hidden when the reading is stale. A worked spot also says "worked", so the state does not depend on color or the strike. A click selects, a double click or `Ctrl+Enter` QSYs, and `Alt+Up` / `Alt+Down` move in frequency order. Clicking the scale does nothing. The choice between list and band map is remembered.
+**Band map** swaps the list for one band drawn to scale, low at the top. It opens on the radio's band and follows the radio to another band. Labels that would touch spread out around their frequencies, each with a line to its place on the scale. The radio's frequency is an amber mark, hidden when the reading is stale. A worked spot also says "worked", so the state does not depend on color or the strike. A click selects, a double click or `Ctrl+Enter` QSYs, and `Alt+Up` / `Alt+Down` move in frequency order. Clicking the scale does nothing. The choice between list and band map is remembered.
 
 **Map** uses the same selection for the map and keyboard station list. The log and spot filters still apply. Selecting a grid leaves the radio and log alone. Use **Open contact** for a saved record or **Draft** for a spot. A spot without a grid of its own is placed by the grid the same station gave when it was last worked, and says "grid from your log". Contacts with a station at a park or summit or signing with a `/` do not count, and a spot of a station at a park or summit is not placed this way.
 
-Select a report and choose **Draft** to fill an empty entry without tuning. The source and UTC stay visible while reviewing. A contact picked in FathomCW or another suite app opens the same way, or waits under the entry line with **Open** and **Dismiss** while another entry is in progress. **Hold dial** also freezes automatic updates for manual entry. Frequency and mode stay editable. **Release hold**, saving or clearing resumes following a fresh dial. Tuning is unavailable during the hold.
+Select a report and choose **Draft** to fill an empty entry without tuning. The source and UTC stay visible while reviewing. A contact picked in FathomCW or another suite app opens the same way, or waits under the entry line with **Open** and **Dismiss** while another entry is in progress. **Hold frequency** also freezes automatic updates for manual entry. Frequency and mode stay editable. **Release frequency**, saving or clearing resumes following a fresh reading. Tuning is unavailable during the hold.
 
 `Ctrl+Enter` on a row publishes `SuiteEvent::Qsy` for the radio owner. If no peer owns the radio, it tunes another logger's radio the operator allowed, or fills the call in at a decoder on that band and mode. A line under the controls names the destination, or why there is none. Otherwise the frequency is copied into the entry line and nothing is transmitted. FathomLogger does not key the radio.
 
-## Settings drawer
-
-One drawer, opened with `S`, same posture as FathomCW's settings. Tabs:
+## Settings
 
 | Tab | Contents |
 | --- | --- |
-| Station | Call, operator, grid, power, antenna, default profile |
-| Radio | Which peer owns the radio, or "none". No serial settings unless this app is the owner |
-| Activities | POTA, SOTA, contest, the award set to highlight |
-| Sync | One switch per target, all off by default. Queue depth and the last error |
-| Spots | One switch per source, all off by default |
-| Display | Theme, text size, spot pane side |
-| Backup | Export and import settings JSON. Switches that upload stay off in the file |
+| Station | My callsign, operator, my grid square, power, antenna, radio, where you operate from, first steps |
+| Radio | What Fathom Station reports, which radio to follow, antennas, voice recording. No serial settings |
+| Spots | One switch per source, all off by default, and DX clusters |
+| Online services | Online logs with one switch each, all off by default, queue and last error; callsign lookup; lists for offline use |
+| Entry and messages | Entry fields, the F1 to F8 messages, call files |
+| Log files | Import, export, backup and other programs, recently deleted |
+| Display | Theme, units, zoom, layout, other screens |
+| System | Updates, offline use |
 
 ## Suite-wide rule
 
-When a better pattern shows up in FathomLogger, FathomCW, FathomDigital, or FathomModem, all four adopt it. That includes a token, a focus rule, a shortcut, a drawer, a density choice, or a window behavior.
-
-The pull request that changes the pattern in this repository updates this spec in the same commit and says which of the other three apps still need the same change. A pattern is not done while the four apps disagree.
+When a better pattern shows up in one app, all of them adopt it. Change it in `@fathom/ui` and the interface guide first, then move the apps to that version. A pattern is not done while the apps disagree.
 
 Do not fork the tokens locally "just for the logger". A logger-only color is a bug.
 

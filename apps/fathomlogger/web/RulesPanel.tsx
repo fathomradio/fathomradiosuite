@@ -49,7 +49,7 @@ export function RulesPanel({ rules, spot, field, onChange }: {
   const options = (list: readonly (readonly [string, string])[]) => list.map(([value, label]) => <option key={value} value={value}>{label}</option>)
 
   return (
-    <div className="max-h-[70vh] overflow-auto text-sm">
+    <div className="text-sm">
       {spot && (
         <section aria-label="Selected spot" className="mb-5">
           <h3 className="mb-2 font-medium">Selected: <span className="font-mono">{spot.call}</span></h3>

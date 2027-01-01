@@ -31,7 +31,7 @@ test("the exchange comes from the decoder and from who is called", () => {
   assert.deepEqual([reportIn("N0CALL K1ABC R-12"), reportIn("N0CALL K1ABC +03"), reportIn("N0CALL K1ABC RR73"), reportIn("CQ K1ABC FN31")], ["-12", "+03", null, null])
   assert.deepEqual({ ...reportsTo(["N0CALL"], [s.decode, decode({ to: "K1ABD", message: "K1ABD K1ABC -01" })]) }, { K1ABC: { db: "-12", atMs: T } })
   assert.equal(doing(decoder({ transmitting: true, txMessage: "K1ABC N0CALL FN31" })), "Transmitting: K1ABC N0CALL FN31")
-  assert.equal(doing(decoder({ dxCall: "K1ABC", txEnabled: true })), "Set to work K1ABC, sends in its turn")
+  assert.equal(doing(decoder({ dxCall: "K1ABC", txEnabled: true })), "Set to call K1ABC, sends in its turn")
   assert.equal(doing(decoder()), "Receiving")
 })
 

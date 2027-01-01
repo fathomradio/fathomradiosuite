@@ -66,6 +66,6 @@ test("the preview saves a profile and refuses an empty call", async () => {
   assert.equal((await backend.info()).profile?.grid, "FN31");
   await assert.rejects(
     backend.saveProfile({ ...edit, call: " " }),
-    /call cannot be empty/,
+    /callsign cannot be empty/,
   );
 });

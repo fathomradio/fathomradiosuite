@@ -22,7 +22,7 @@ export function supportReport(o: {
     facts: [
       ["Log", `${about(o.facts.contacts)} contacts`],
       ["Internet", o.offline ? "switched off in the app" : "allowed"],
-      ["Station program", o.station ? "connected" : "not connected"],
+      ["Fathom Station", o.station ? "connected" : "not connected"],
       ["Radio", o.radio],
     ],
   })

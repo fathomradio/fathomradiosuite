@@ -1,6 +1,6 @@
-import { applyTheme, readTheme, THEME_GROUPS, themeLabel, type ThemeName } from "@fathom/theme"
+import { applyTheme, readTheme, type ThemeName } from "@fathom/theme"
 import { redact } from "@fathom/ui/support"
-import { Button, canPicture, cn, RadioPicker, readUnits, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl, WorkspaceView } from "@fathom/ui"
+import { AppBar, Button, canPicture, Clock, cn, DisplaySettings, RadioPicker, SettingsGroup, SettingsRow, SidePanel, StationOffer, UpdatePanel, useWindowPicture, useZoom, WorkspaceView, type HelpTab } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
@@ -8,7 +8,7 @@ import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
-import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
+import { HINTS, LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
 import { Flag } from "./Flag.tsx"
 import { ProgramsPanel } from "./ProgramsPanel.tsx"
@@ -220,33 +220,39 @@ const KEYS: [string, string][] = [
   ["Type", "Into the call field, unless another field is focused"],
   ["Tab / Shift+Tab", "Call, reports, exchanges, comment, references"],
   ["Enter", "Log the contact, then return to the call field"],
-  ["Enter in contest mode", "Send the next message of the contact, and log at its end. Shift+Enter logs and sends nothing"],
-  ["Alt+R", "In contest mode, change between running and searching"],
-  ["Alt+X", "With an entry line for a second radio, change to the other line"],
-  ["Enter on a dupe", "Asks first; Enter again logs it"],
-  ["Esc", "Close the top layer; in the entry line, press twice to clear it"],
+  ["Enter in contest mode", "Send the next message of the contact, and log it at the end. Shift+Enter logs without sending"],
+  ["Alt+R", "In contest mode, change between Run (you call CQ) and Search (you answer others)"],
+  ["Alt+X", "Change to the entry line of the second radio"],
+  ["Enter on a duplicate", "Asks first. Enter again logs it"],
+  ["Esc", "Close the window on top. In the entry line, press twice to clear it"],
   ["Ctrl+F", "Search the log"],
   ["Alt+L", "Look up who a call belongs to"],
   ["S", "Settings (when not typing in a field)"],
-  ["?", "Help: the manual, these keys and a report for support"],
+  ["?", "Help, at these keyboard shortcuts"],
   ["Arrow keys", "Move through the log when it is focused"],
   ["Enter in the log", "Open the selected contact to correct or delete it (or double-click it)"],
   ["Ctrl+Z", "Restore the contact deleted last (when not typing in a field)"],
-  ["Ctrl+O", "Change operator; a half-typed contact can be parked for whoever started it"],
+  ["Ctrl+O", "Change operator. A half-typed contact can be set aside for the one who started it"],
   ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
-  ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
-  ["Alt+W", "Go to the next panel, when several are shown. With Shift, the one before"],
-  ["Alt+P", "Pin a phone contact: the radio's frequency and the time now"],
-  ["Alt+Q", "QTCs, in a contest that has them"],
-  ["Alt+M, right click", "What can be done with the selected spot"],
-  ["Alt+N", "Mute every sound of this window, or let them be heard again"],
-  ["Alt+S", "Switch the alert script off or on, once one is chosen"],
+  ["Ctrl+Enter", "Tune the radio to the selected spot. Without a radio, its frequency is copied"],
+  ["Alt+W", "Go to the next panel, when several are shown. Alt+Shift+W goes back"],
+  ["Alt+P", "Start a phone contact: keeps the radio's frequency and the time now"],
+  ["Alt+Q", "QTC traffic, in a contest that has it"],
+  ["Alt+M, right click", "Actions for the selected spot"],
+  ["Alt+N", "Mute or unmute every sound of this app"],
+  ["Alt+S", "Turn the alert script on or off, once one is chosen"],
   ["Alt+F", "Log files and backup: import, load, export and back up"],
-  ["Alt+O", "Keep off the internet. Pressed again, it opens the switch in Settings"],
-  ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
+  ["Alt+O", "Stay offline. Pressed again, it opens the switch in Settings"],
+  ["F1 to F8", "Send the message on that key: Morse in CW, a recording in phone. Fathom Station or the app that holds the transmitter sends it"],
   ["Esc after a message", "Stop the message or your voice on the air, before clearing the line"],
 ]
+
+const SETTINGS_TABS = [
+  { id: "station", label: "Station" }, { id: "radio", label: "Radio" }, { id: "spots", label: "Spots" }, { id: "online", label: "Online services" },
+  { id: "entry", label: "Entry and messages" }, { id: "files", label: "Log files" }, { id: "display", label: "Display" }, { id: "system", label: "System" },
+] as const
+type SettingsTab = (typeof SETTINGS_TABS)[number]["id"]
 
 /** How long after a message Esc stops it rather than clearing the line. */
 const STOP_WINDOW_MS = 60_000
@@ -291,9 +297,20 @@ export function App({ backend }: { backend: Backend }) {
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState("")
   const [drawer, setDrawer] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("station")
+  const openSettings = (tab: SettingsTab) => {
+    setSettingsTab(tab)
+    setDrawer(true)
+  }
+  const [helpAt, setHelpAt] = useState<HelpTab | null>(null)
+  const openHelp = (tab: HelpTab | null) => {
+    setHelpAt(tab)
+    setKeys(true)
+  }
+  const [toolsOpen, setToolsOpen] = useState(false)
   /** A file is being read into the log. Logging goes on. */
   const [importing, setImporting] = useState(false)
-  const sayImporting = () => setStatus("Importing. You can go on logging. If you quit before it ends, import the file again: what is in the log already is skipped")
+  const sayImporting = () => setStatus("Importing. You can keep logging. If you quit before it ends, import the file again. Contacts already in the log are skipped")
   const [keys, setKeys] = useState(false)
   const [awards, setAwards] = useState(false)
   const [chaserOpen, setChaserOpen] = useState(false)
@@ -685,7 +702,7 @@ export function App({ backend }: { backend: Backend }) {
     try {
       await backend.postSpot(bus.clusterSession, spot.call, spot.hz, spot.note)
       keepWaiting(waitingSpots.filter((s) => s.id !== spot.id))
-      setStatus(`Sent ${spot.call} to the cluster. Publication unconfirmed.`)
+      setStatus(`Sent ${spot.call} to the cluster. The cluster does not confirm that it was published.`)
     } catch (e) {
       setStatus(String(e))
     } finally {
@@ -978,7 +995,7 @@ export function App({ backend }: { backend: Backend }) {
     setUnassisted(readUnassisted(localStorage, setup))
     setShowAgain(false)
     setConfirmDupe(false)
-    setStatus(setup ? `Logging into ${setup.id}` : "Contest stopped; contacts log without a contest")
+    setStatus(setup ? `Logging into ${setup.id}` : "Contest stopped. New contacts are logged without a contest")
   }
 
   useEffect(() => {
@@ -1209,7 +1226,7 @@ export function App({ backend }: { backend: Backend }) {
     const scripted = forScript(due, script)
     if (scripted.length) backend.runScript(rosterFor(roster.rows, scripted, new Date(now)), false).catch((e) => setStatus(String(e)))
     const spoken = wants("speak")
-    if (spoken.length && !speakAlert(spokenText(spoken, alerts.words, alerts.speech.spelling), alerts.speech)) setStatus("This computer has no voice of its own for alerts")
+    if (spoken.length && !speakAlert(spokenText(spoken, alerts.words, alerts.speech.spelling), alerts.speech)) setStatus("This computer has no speech voice for alerts")
   }, [backend, script, roster, alerts, line.call, dialBand, dialMode, mapShown])
 
   useEffect(() => {
@@ -1249,7 +1266,7 @@ export function App({ backend }: { backend: Backend }) {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.code !== "KeyN") return
       e.preventDefault()
       changeAlerts({ ...alerts, mute: !alerts.mute })
-      setStatus(alerts.mute ? "Sounds can be heard again" : "Every sound is muted")
+      setStatus(alerts.mute ? "Sound is on again" : "All sound is muted")
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -1332,7 +1349,7 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     let live = true
     let stop = () => {}
-    backend.onUpdates((view) => live && view.newer && setStatus(`Version ${view.newer.version} is out. See Settings`))
+    backend.onUpdates((view) => live && view.newer && setStatus(`Version ${view.newer.version} is available. See Settings, under System`))
       .then((end) => (live ? (stop = end) : end()), () => {})
     return () => { live = false; stop() }
   }, [backend])
@@ -1343,8 +1360,8 @@ export function App({ backend }: { backend: Backend }) {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.code !== "KeyO") return
       e.preventDefault()
       // Going online again sends what waits, so that is not left to a key.
-      if (offline) setDrawer(true)
-      else backend.setOffline(true).then(() => setStatus("Off the internet. Go online again under Settings, Going offline"), (error) => setStatus(String(error)))
+      if (offline) openSettings("system")
+      else backend.setOffline(true).then(() => setStatus("Offline. Go online again in Settings, under System"), (error) => setStatus(String(error)))
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -1413,7 +1430,7 @@ export function App({ backend }: { backend: Backend }) {
     const [first] = newDrafts(bus.drafts, seenDrafts.current)
     if (!first) return
     if (!capture && spotDraft(line, first.spot)) openDraft(first)
-    else setStatus(`${first.spot.reporter} sent ${first.spot.call}. It waits below the entry line.`)
+    else setStatus(`${first.spot.reporter} sent ${first.spot.call}. It is below the entry line.`)
   }, [bus.drafts])
 
   // What another app picked. Only what comes after the window opened counts.
@@ -1461,10 +1478,10 @@ export function App({ backend }: { backend: Backend }) {
     const asked = filling.current
     if (!asked || !bus.decoders?.some((d) => d.program === asked.program && d.dxCall === asked.call)) return
     filling.current = null
-    setStatus(`${asked.program} is set to work ${asked.call}. Start it there`)
+    setStatus(`${asked.program} is set to call ${asked.call}. Start it there`)
   }, [bus.decoders])
   /** Why the entry line must not change now, or empty. */
-  const heldBack = capture ? "Log, clear or release what the entry line holds first" : satellite ? "Turn Satellite off first" : ""
+  const heldBack = capture ? "Log or clear the contact in the entry line first" : satellite ? "Turn Satellite off first" : ""
   const picked = spots[spotSel]
   const goes = picked ? destinationText(destinationOf(picked, bus, heldBack), picked) : ""
 
@@ -1472,7 +1489,7 @@ export function App({ backend }: { backend: Backend }) {
   const askedTune = useRef<Asked | null>(null)
   const qsyTo = async (spot: SpotRow, tuneOnly = false) => {
     if (capture) {
-      setStatus("Release the held frequency or finish this entry before tuning")
+      setStatus("Release the held frequency or finish this contact before tuning")
       return
     }
     if (satellite) {
@@ -1506,7 +1523,7 @@ export function App({ backend }: { backend: Backend }) {
         ? `Asked the radio to tune to ${spot.call} on ${spot.mhz}`
         : how === "program"
           ? `Asked ${bus.holder?.name ?? "the other program"} to tune to ${spot.call} on ${spot.mhz}`
-        : `No radio to tune; copied ${spot.call} on ${spot.mhz} into the entry line`,
+        : `No radio to tune. Copied ${spot.call} on ${spot.mhz} into the entry line`,
     )
     focusCall()
   }
@@ -1516,7 +1533,7 @@ export function App({ backend }: { backend: Backend }) {
     if (alone) return "this entry is unassisted"
     if (radio) {
       const other = ownBus.radios?.find((r) => r.name === radio)
-      return !other ? "its station is gone" : !other.answers ? "the radio does not answer" : other.transmits ? "it transmits" : other.follows ? `it follows ${other.follows}` : ""
+      return !other ? "its station is not running" : !other.answers ? "the radio is not responding" : other.transmits ? "it transmits" : other.follows ? `it follows ${other.follows}` : ""
     }
     const armed = ownBus.decoders?.find((d) => d.transmitting || d.txEnabled)
     return !ownBus.connected || !ownBus.owner ? "no radio is open at the station"
@@ -1574,7 +1591,7 @@ export function App({ backend }: { backend: Backend }) {
     stoppedAt.current = stopped.atMs
     endCqs()
     for (const radio of Object.keys(scansNow.current)) setScan(radio, null)
-    setStatus(`${stopped.by} stopped the station. Nothing scans or calls CQ now, and the panel of the station lets it transmit again`)
+    setStatus(`${stopped.by} stopped the station. Nothing scans or calls CQ now, and allow transmitting again on the Station page`)
   }, [bus.stopped])
   const scanning = Object.keys(scans).length > 0
   useEffect(() => {
@@ -1674,7 +1691,7 @@ export function App({ backend }: { backend: Backend }) {
     if (scan) {
       endScan(to, "a message is sent")
       if (scan.phase === "going") {
-        setStatus("The scan was moving the dial, so nothing was sent. Look at the frequency and press again")
+        setStatus("The scan was changing the frequency, so nothing was sent. Check the frequency and press again")
         return null
       }
     }
@@ -1701,8 +1718,8 @@ export function App({ backend }: { backend: Backend }) {
         say(`${key} to ${second === null ? "the station" : radioName(to)}: ${out.text}${out.kind === "voice" && !to && !ownBus.voice ? ". No voice sender is running here" : ""}`)
         return sent.requestId
       }
-      if (sent.kind === "noStation") say(`${to ? `The station of ${to} is gone` : "No station on this computer"}; ${key} was not sent`)
-      else if (sent.kind === "oldStation") say(`The station cannot relay messages yet (it needs station API 1.7); ${key} was not sent`)
+      if (sent.kind === "noStation") say(`${to ? `The station of ${to} is gone` : "Fathom Station is not running on this computer"}; ${key} was not sent`)
+      else if (sent.kind === "oldStation") say(`Fathom Station is too old to send messages (it needs station API 1.7); ${key} was not sent`)
       else say(`${key}: ${sent.problem}`)
     } catch (e) {
       say(String(e))
@@ -1783,12 +1800,12 @@ export function App({ backend }: { backend: Backend }) {
     }
     lastMessage.current = null
     backend.stopMessages(null).then(
-      (sent) => setStatus(sent ? "Asked the station to stop the message" : "No station to stop the message"),
+      (sent) => setStatus(sent ? "Stopping the message" : "Fathom Station is not connected, so the message could not be stopped from here. Stop it at the radio"),
       (e) => setStatus(String(e)),
     )
     return true
   }
-  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
+  const outOfSight = spotsOnly || keys || drawer || toolsOpen || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
   /** Why no CQ may follow the last one, or null. */
   const whyNoCq = (): string | null => {
     const from = cqs.current
@@ -1872,7 +1889,7 @@ export function App({ backend }: { backend: Backend }) {
     setConfirmDupe(false)
     setClearArmed(false)
     setUseGrid(false)
-    setStatus(`You type for ${radioName(to)}${armed ? ". Voice keying was switched off" : ""}`)
+    setStatus(`You are entering contacts for ${radioName(to)}${armed ? ". Voice keying was switched off" : ""}`)
     setTimeout(focusCall, 0)
   }
   // The ears of a headset with two radios follow the line and the message.
@@ -2032,7 +2049,7 @@ export function App({ backend }: { backend: Backend }) {
     } else if (result.kind === "dupe") {
       setConfirmDupe(true)
       setStatus(
-        `Dupe of ${result.of.call} at ${result.of.time} on ${result.of.band} ${result.of.mode}. Enter logs it anyway; Esc keeps editing.`,
+        `Duplicate of ${result.of.call} at ${result.of.time} on ${result.of.band} ${result.of.mode}. Enter logs it anyway. Esc goes back to editing.`,
       )
     } else {
       // The contest cannot read the exchange. Enter once more logs it as typed.
@@ -2064,7 +2081,7 @@ export function App({ backend }: { backend: Backend }) {
       return
     }
     if (line.startMs !== undefined) {
-      setStatus("This contact is already pinned. Its times are below the entry line")
+      setStatus("This contact has started already. Its times are below the entry line")
       return
     }
     const radio = satellite ? null : rigDial(bus)
@@ -2076,17 +2093,17 @@ export function App({ backend }: { backend: Backend }) {
     setFreqText(formatFrequency(next.freqHz))
     setConfirmDupe(false)
     setClearArmed(false)
-    setStatus(radio && modeGroup(radio.mode) !== "Phone" ? `Pinned. The radio says ${radio.mode || "no mode"}, so check the mode` : "Pinned the frequency and the start")
+    setStatus(radio && modeGroup(radio.mode) !== "Phone" ? `Phone contact started. The radio says ${radio.mode || "no mode"}, so check the mode` : "Phone contact started. Frequency and start time are kept")
     focusCall()
   }
 
   /** Hand the seat over. A pending entry is parked first, or dropped when asked. */
   const changeOperator = async (call: string, pending: "park" | "discard") => {
     const profile = info?.profile
-    if (!profile) throw new Error("Set the station call in Settings first")
+    if (!profile) throw new Error("Set your callsign in Settings first")
     const drafting = !!capture || hasEntry(line)
     const next = drafting && pending === "park" ? addParked(parked, park(line, profile.operator, crypto.randomUUID(), Date.now())) : parked
-    if (!next) throw new Error("Too many parked contacts. Finish or remove one first")
+    if (!next) throw new Error("Too many contacts set aside. Finish or remove one first")
     const saved = await backend.saveProfile({ ...profileFields(profile), operator: call })
     // The message on the air belongs to the last operator.
     stopMessage()
@@ -2103,7 +2120,7 @@ export function App({ backend }: { backend: Backend }) {
 
   const openParked = (draft: ParkedDraft) => {
     if (capture || hasEntry(line)) {
-      setStatus("Save or clear the current entry before opening a parked one")
+      setStatus("Save or clear the current entry before opening one set aside")
       return
     }
     // The radio may have moved since, so the draft holds its own frequency.
@@ -2183,7 +2200,7 @@ export function App({ backend }: { backend: Backend }) {
         return
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typingIn(e.target)) {
-        if (keys || drawer || contactId !== null || correcting || qslOpen || about !== null) return
+        if (keys || drawer || toolsOpen || contactId !== null || correcting || qslOpen || about !== null) return
         const id = undoTarget(undo)
         e.preventDefault()
         if (id === null) setStatus("Nothing deleted to restore")
@@ -2193,9 +2210,9 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         // A browser would open a file.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || sharedOpen || rulesOpen || about !== null) return
+        if (keys || drawer || toolsOpen || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || sharedOpen || rulesOpen || about !== null) return
         if (info?.profile) setSeatOpen(true)
-        else setStatus("Set the station call in Settings before choosing an operator")
+        else setStatus("Set your callsign in Settings first")
         return
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
@@ -2220,7 +2237,7 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || toolsOpen || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) pinPhoneRef.current()
         return
       }
@@ -2241,13 +2258,13 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
+        if (keys || drawer || toolsOpen || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
         if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
         return
       }
       if (e.altKey && e.code === "KeyF" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || toolsOpen || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) setFilesOpen(true)
         return
       }
@@ -2267,7 +2284,8 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.key === "?" && !(e.target instanceof HTMLInputElement && e.target.name === "comment")) {
         e.preventDefault()
-        setKeys((v) => !v)
+        if (keys) setKeys(false)
+        else openHelp("keys")
         return
       }
       if (spotsOnly || typingIn(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
@@ -2280,7 +2298,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, qtcOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space, outOfSight, contestMode, second])
+  }, [keys, drawer, toolsOpen, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, qtcOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space, outOfSight, contestMode, second])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -2288,15 +2306,15 @@ export function App({ backend }: { backend: Backend }) {
   const goToStep = (place: StepPlace) => {
     setRulesOpen(null)
     if (place === "files") return setFilesOpen(true)
-    setDrawer(true)
-    // Once the drawer is there.
+    openSettings(({ Station: "station", Radio: "radio", Spots: "spots", "Call files": "entry", Import: "files" } as const)[place])
+    // Once the panel is there.
     setTimeout(() => [...document.querySelectorAll("h3")].find((h) => h.textContent === place)?.scrollIntoView({ block: "start" }), 50)
   }
   const shownTiles = tilesFor(tiles, line, check?.problems.map((p) => p.field) ?? [], contest !== null, inBox)
 
   const topButtons: Record<ButtonId, React.ReactNode> = {
     map: <Button variant="ghost" size="sm" aria-pressed={mapShown} onClick={() => showMap(!mapShown)}>{mapOpen ? "Back to log" : "Map"}</Button>,
-    activity: <Button variant="ghost" size="sm" onClick={() => (alone ? setStatus("Activity lists stations that were heard, so it stays closed in an unassisted entry") : setActivity(true))}>Activity</Button>,
+    activity: <Button variant="ghost" size="sm" onClick={() => (alone ? setStatus("Activity lists stations that were heard, so it stays closed while you enter a contest as unassisted") : setActivity(true))}>Activity</Button>,
     contest: <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>{contest ? `Contest: ${contest.id}` : "Contest"}</Button>,
     awards: <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>Awards</Button>,
     correct: <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>Correct contacts</Button>,
@@ -2355,11 +2373,11 @@ export function App({ backend }: { backend: Backend }) {
                 <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => choose({ show: e.target.value as Show })}>
                   {Object.entries(SHOW).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-                <Button variant={follow ? "outline" : "ghost"} size="sm" aria-pressed={follow} title="Show the radio's band and kind of mode" onClick={() => {
+                <Button variant={follow ? "outline" : "ghost"} size="sm" aria-pressed={follow} title="Show the band and mode of the radio" onClick={() => {
                   localStorage.setItem(SPOT_FOLLOW_KEY, follow ? "off" : "on")
                   setFollow(!follow)
                 }}>Follow radio</Button>
-                <label className="flex items-center gap-1 text-xs text-muted" title="Keep the mode, feed and spots shown for each band by itself">
+                <label className="flex items-center gap-1 text-xs text-muted" title="Keep separate filters for each band">
                   <input type="checkbox" checked={view.perBand} onChange={(e) => {
                     // What is on the screen stays as it is.
                     setChoices((all) => withChoice(all, e.target.checked, chosenBand, choiceOf(all, view.perBand, chosenBand)))
@@ -2378,8 +2396,8 @@ export function App({ backend }: { backend: Backend }) {
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
                 <label className="flex items-center gap-1 text-xs text-muted" title="How many stations are on each band"><input type="checkbox" checked={view.bars} onChange={(e) => setView({ bars: e.target.checked })} />Band activity</label>
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.clearOnBand} onChange={(e) => setView({ clearOnBand: e.target.checked })} />Clear on a new band</label>
-                <label className="flex items-center gap-1 text-xs text-muted" title="What the suite's apps heard in the last 15 minutes comes before the rest"><input type="checkbox" checked={view.heardFirst} onChange={(e) => setView({ heardFirst: e.target.checked })} />Heard here first</label>
-                <label className="flex items-center gap-1 text-xs text-muted" title="New spots and those that end wait until the pointer leaves"><input type="checkbox" checked={view.hold} onChange={(e) => setView({ hold: e.target.checked })} />Hold still under the pointer</label>
+                <label className="flex items-center gap-1 text-xs text-muted" title="Stations that your own receivers heard in the last 15 minutes come first"><input type="checkbox" checked={view.heardFirst} onChange={(e) => setView({ heardFirst: e.target.checked })} />Heard by me first</label>
+                <label className="flex items-center gap-1 text-xs text-muted" title="The list stands still while the pointer is over it"><input type="checkbox" checked={view.hold} onChange={(e) => setView({ hold: e.target.checked })} />Pause under the pointer</label>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
                 {bus.parksOn && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("parks")}>Parks…</Button>}
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
@@ -2402,7 +2420,7 @@ export function App({ backend }: { backend: Backend }) {
                 <div role="group" aria-label="Next station" className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1 text-xs">
                   <span className="mr-auto" title="An estimate from the spots shown">Next: {nextText(best)}</span>
                   <Button size="sm" variant="ghost" onClick={() => selectSpot(spotKey(best))}>Select</Button>
-                  <Button size="sm" variant="ghost" title="Leaves it out for 10 minutes" onClick={() => setPassed(new Map(passed).set(passKey(best), Date.now()))}>Pass over</Button>
+                  <Button size="sm" variant="ghost" title="Leaves it out for 10 minutes" onClick={() => setPassed(new Map(passed).set(passKey(best), Date.now()))}>Skip</Button>
                 </div>
               )}
               <ScanBar scans={scans} radios={["", ...(bus.radios ?? []).map((r) => r.name)].map((name) => ({ name, stop: scanStop(name) }))} count={scanStops.length} ears={earsText(spots, bus.receivers ?? [])} settings={scanSettings} field={cn(FIELD, "h-7 font-sans")}
@@ -2442,11 +2460,11 @@ export function App({ backend }: { backend: Backend }) {
     switch (id) {
       case "map": return <div className="flex min-h-0 flex-1">{mapPane}</div>
       case "log": return logPane
-      case "spots": return alone ? note("Hidden: this entry is unassisted.") : hasSpots ? spotsPane : note("No spots are asked for. Settings turns them on.")
+      case "spots": return alone ? note("Hidden: this entry is unassisted.") : hasSpots ? spotsPane : note("Spots are off. Turn them on in Settings, under Spots.")
       case "bands": return bandBars
       case "decodes": return <div className="p-2">{sessionPane}</div>
       case "confirm": return <ConfirmPane backend={backend} sources={readQslSources()} at={totals} />
-      case "alerts": return past.length === 0 ? note(alerts.on ? "No alert since the window opened." : "Alerts are off. Alerts… above the spots turns them on.") : (
+      case "alerts": return past.length === 0 ? note(alerts.on ? "No alerts yet." : "Alerts are off. Turn them on with Alerts… above the spots.") : (
         <ul aria-label="Alerts since the window opened" className="p-1 text-xs">
           {past.map((n) => (
             <li key={n.id} className="flex items-baseline gap-2 px-1 py-0.5">
@@ -2468,21 +2486,26 @@ export function App({ backend }: { backend: Backend }) {
     <UnitsContext value={units}>
       <div className="flex h-full flex-col print:hidden">
         {backend.practice && <PracticeBar practice={backend.practice} />}
-        <header className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2", spotsOnly && "hidden")}>
-          <h1 className="font-semibold">FathomLogger</h1>
-          {backend.preview && (
-            <span className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-muted" title="Preview contacts are temporary">
-              Preview
-            </span>
-          )}
-          <span className="font-mono text-sm" aria-label="Clock">
-            <button type="button" className="min-h-6 rounded px-1 hover:bg-wash" title={clockHere ? "Show UTC. Contacts are always logged in UTC" : "Show local time"} onClick={() => {
-              localStorage.setItem(CLOCK_KEY, clockHere ? "utc" : "local")
-              setClockHere(!clockHere)
-            }}>{clockHere ? `${new Date().toTimeString().slice(0, 8)} here` : `${clock} UTC`}</button>
-          </span>
+        <AppBar
+          app="FathomLogger" preview={backend.preview ? "Preview contacts are made up and are not kept" : undefined} className={cn(spotsOnly && "hidden")}
+          clock={<Clock local={clockHere} onLocal={(local) => {
+            localStorage.setItem(CLOCK_KEY, local ? "local" : "utc")
+            setClockHere(local)
+          }} />}
+          helpOpen={keys} onHelp={() => openHelp(null)} settingsOpen={drawer} onSettings={() => setDrawer(true)}
+          actions={<>
+            {files?.files.filter((f) => f.toolbar).map((f) => (
+              <Button key={f.path} variant="ghost" size="sm" className="max-w-40" title={`Open ${f.path} again. ${f.problem ?? logFileNote(f)}`} onClick={() => withFiles(backend.changeLogFile(f, "load"))}>
+                <span className="truncate">↻ {f.name}</span>{f.problem && <span className="ml-1 text-amber">!</span>}
+              </Button>
+            ))}
+            {buttons.order.filter((id) => !buttons.hidden.includes(id)).map((id) => <Fragment key={id}>{topButtons[id]}</Fragment>)}
+            <Button variant="ghost" size="sm" title="Log files, activations, parks near you, best bands, antennas and recordings" onClick={() => setToolsOpen(true)}>Tools</Button>
+            <Button variant="ghost" size="sm" title="Arrange the window and its buttons" onClick={() => setRulesOpen("arrange")}>Layout…</Button>
+          </>}
+        >
           <label className="flex items-center gap-2 text-sm text-muted">
-            MHz
+            Frequency
             <input
               name="freq"
               readOnly={!!dial}
@@ -2499,13 +2522,14 @@ export function App({ backend }: { backend: Backend }) {
                 setLine((old) => ({ ...old, freqHz, ...(freqHz !== null && old.band && { band: undefined }) }))
               }}
             />
+            MHz
           </label>
           <label className="flex items-center gap-2 text-sm text-muted">
             Mode
             <input
               name="mode"
               readOnly={!!dial && !isDataMode(dial.mode)}
-              title={!dial ? undefined : isDataMode(dial.mode) ? "The radio only says that it is in a data mode. Enter the contact's mode" : "From the radio"}
+              title={!dial ? undefined : isDataMode(dial.mode) ? "The radio only reports a data mode. Enter the actual mode, such as FT8" : "From the radio"}
               aria-label="Mode"
               className={cn(FIELD, "w-20 uppercase")}
               value={line.mode}
@@ -2517,32 +2541,32 @@ export function App({ backend }: { backend: Backend }) {
               }}
             />
           </label>
-          {antenna && <Button size="sm" variant="outline" title="The antenna you said is in use. Press after a change" onClick={() => setAntennasOpen(true)}>{antenna}</Button>}
-          {alerts.mute && <Button size="sm" variant="outline" title="Every sound of this window is muted (Alt+N)" onClick={() => changeAlerts({ ...alerts, mute: false })}>Muted</Button>}
+          <span className="font-mono text-sm" aria-label="Band">
+            {check?.band ?? "—"}
+          </span>
+          {antenna && <Button size="sm" variant="outline" title="The antenna in use, as you entered it. Press to change it" onClick={() => setAntennasOpen(true)}>{antenna}</Button>}
+          {alerts.mute && <Button size="sm" variant="outline" title="All sound of this app is muted. Press to unmute (Alt+N)" onClick={() => changeAlerts({ ...alerts, mute: false })}>Muted</Button>}
           <Button size="sm" variant="outline" aria-pressed={!!capture}
-            title="Keep frequency and mode editable while the radio changes"
+            title="Keep this contact's frequency and mode while the radio is tuned elsewhere"
             onClick={() => {
               setCapture(capture ? null : "manual")
               setConfirmDupe(false)
-              setStatus(capture ? "Released frequency and mode" : "Frequency and mode held for this entry")
+              setStatus(capture ? "Frequency and mode follow the radio again" : "Frequency and mode are held for this contact")
             }}>
-            {capture ? "Release dial" : "Hold dial"}
+            {capture ? "Release frequency" : "Hold frequency"}
           </Button>
-          <Button size="sm" variant="outline" title="Pin the radio's frequency and the time for a phone contact (Alt+P)" onClick={pinPhone}>Phone contact</Button>
+          <Button size="sm" variant="outline" title="Keep the frequency and the start time for a long phone contact (Alt+P)" onClick={pinPhone}>Start phone contact</Button>
           <Button size="sm" variant="outline" aria-pressed={satellite}
             title="Log contacts through a satellite, with its name and downlink"
             onClick={() => {
               setConfirmDupe(false)
               if (satellite) setLine(({ satellite: _, downHz: __, ...direct }) => direct)
               else setLine((old) => ({ ...old, satellite: "", downHz: null }))
-              setStatus(satellite ? "Contacts no longer go through a satellite" : "Name the satellite. The radio no longer fills in the frequency.")
+              setStatus(satellite ? "Satellite entry is off" : "Enter the satellite's name. The radio no longer fills in the frequency.")
             }}>
             Satellite
           </Button>
-          <span className="font-mono text-sm" aria-label="Band">
-            {check?.band ?? "—"}
-          </span>
-          <ul aria-label="Suite apps" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <ul aria-label="Other Fathom apps" className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {PEERS.map((p) => {
               const state = dotState(bus, p.id)
               return (
@@ -2562,36 +2586,19 @@ export function App({ backend }: { backend: Backend }) {
               )
             })}
           </ul>
-          <span className="ml-auto min-w-0 truncate text-xs text-muted" title={info?.path}>
-            {info?.profile ? `${info.profile.call}${info.profile.activity ? ` · ${info.profile.activity}` : ""}` : "No station profile"}
-          </span>
-          <Button variant="outline" size="sm" title="Change operator (Ctrl+O)" disabled={!info?.profile} onClick={() => setSeatOpen(true)}>
-            Op: {info?.profile ? seatLabel(info.profile.operator ?? info.profile.call, info.seat) : "—"}
-          </Button>
-          <div className="ml-auto flex flex-wrap items-center gap-1">
-            {files?.files.filter((f) => f.toolbar).map((f) => (
-              <Button key={f.path} variant="ghost" size="sm" className="max-w-40" title={`Load ${f.path} again. ${f.problem ?? logFileNote(f)}`} onClick={() => withFiles(backend.changeLogFile(f, "load"))}>
-                <span className="truncate">↻ {f.name}</span>{f.problem && <span className="ml-1 text-amber">!</span>}
-              </Button>
-            ))}
-            {buttons.order.filter((id) => !buttons.hidden.includes(id)).map((id) => <Fragment key={id}>{topButtons[id]}</Fragment>)}
-            {offline && <Button variant="outline" size="sm" title="This app asks nothing on the internet. Change it under Settings." onClick={() => setDrawer(true)}>Offline</Button>}
-            <Button variant="ghost" size="sm" title="Arrange panels and customize the toolbar" onClick={() => setRulesOpen("arrange")}>Layout…</Button>
-            <Button variant="ghost" size="sm" onClick={() => setKeys(true)} title="Manual, keys and a report for support (?)">
-              Help
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
-              Settings
-            </Button>
-          </div>
-        </header>
+          {info?.profile
+            ? <span className="min-w-0 truncate text-sm text-muted" title={`My callsign. Logbook: ${info.path}`}>{info.profile.call}{info.profile.activity && ` · ${info.profile.activity}`}</span>
+            : <Button variant="outline" size="sm" className="text-amber" onClick={() => openSettings("station")}>Set my callsign…</Button>}
+          {info?.profile && <Button variant="outline" size="sm" title="Change operator (Ctrl+O)" onClick={() => setSeatOpen(true)}>Operator: {seatLabel(info.profile.operator ?? info.profile.call, info.seat)}</Button>}
+          {offline && <Button variant="outline" size="sm" title="This app uses no internet. Change it in Settings, under System" onClick={() => openSettings("system")}>Offline</Button>}
+        </AppBar>
 
         <section aria-label="Entry line" className="border-b border-line px-4 py-3">
           {radio && !spotsOnly && otherLine}
-          {second !== null && !spotsOnly && <p className="mb-1 text-xs font-medium">{radioName(radio)}{radio && !rigDial(bus) && <span className="ml-2 font-normal text-amber">Its station or radio does not answer</span>}</p>}
+          {second !== null && !spotsOnly && <p className="mb-1 text-xs font-medium">{radioName(radio)}{radio && !rigDial(bus) && <span className="ml-2 font-normal text-amber">Its station or radio is not responding</span>}</p>}
           <div className={cn("flex flex-wrap items-end gap-2", spotsOnly && "hidden")}>
             {shownTiles.map((field) => (
-              <label key={field} style={{ [field === "comment" ? "minWidth" : "width"]: `${tiles.widths[field]}rem` }} className={cn("flex max-w-full flex-col gap-1 text-xs text-muted", field === "comment" && "flex-1")}>
+              <label key={field} title={HINTS[field]} style={{ [field === "comment" ? "minWidth" : "width"]: `${tiles.widths[field]}rem` }} className={cn("flex max-w-full flex-col gap-1 text-xs text-muted", field === "comment" && "flex-1")}>
                 {LABELS[field]}
                 <input
                   ref={(el) => {
@@ -2619,6 +2626,7 @@ export function App({ backend }: { backend: Backend }) {
                 />
               </label>
             ))}
+            <Button size="sm" className="h-8" title="Log this contact (Enter)" onClick={() => void submit()}>Log contact</Button>
           </div>
           {!radio && !spotsOnly && otherLine}
           {voice?.on && !spotsOnly && <VoiceBar backend={backend} view={voice} onKeep={(seconds) => keepHeard(seconds, null)} onOpen={() => setVoiceOpen(true)} onSaid={setStatus} />}
@@ -2693,7 +2701,7 @@ export function App({ backend }: { backend: Backend }) {
             )}
             {dupe && !confirmDupe ? (
               <span className="text-muted">
-                Dupe: worked {dupe.call} at {dupe.time} on {dupe.band} {dupe.mode}
+                Duplicate: worked {dupe.call} at {dupe.time} on {dupe.band} {dupe.mode}
               </span>
             ) : line.call && problemFor("call") ? (
               <span className="text-muted">{problemFor("call")?.message}</span>
@@ -2711,7 +2719,7 @@ export function App({ backend }: { backend: Backend }) {
           </p>
           {moved && moved.slice(0, 4) !== gridKept && (
             <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-              <span>GPS says you are in <span className="font-mono">{moved}</span>. {ownGrid ? <>New contacts are logged from <span className="font-mono">{ownGrid}</span>.</> : "Your station profile has no grid."}</span>
+              <span>GPS says you are in <span className="font-mono">{moved}</span>. {ownGrid ? <>New contacts are logged from <span className="font-mono">{ownGrid}</span>.</> : "No grid square is set."}</span>
               <Button size="sm" onClick={() => {
                 backend.saveProfile({ ...profileFields(info!.profile), grid: moved })
                   .then((saved) => { setInfo(saved); setStatus(`New contacts are logged from ${moved}.`) })
@@ -2733,7 +2741,7 @@ export function App({ backend }: { backend: Backend }) {
             </ul>
           )}
           {parked.length > 0 && (
-            <ul aria-label="Parked contacts" className="mt-1 space-y-1 text-sm">
+            <ul aria-label="Contacts set aside" className="mt-1 space-y-1 text-sm">
               {parked.map((d) => (
                 <li key={d.id} className="flex flex-wrap items-center gap-2">
                   <span className="font-mono">{parkedLabel(d)}</span>
@@ -2831,7 +2839,7 @@ export function App({ backend }: { backend: Backend }) {
           {!spotsOnly && messageKindFor(line.mode) && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
               {second !== null && `${radioName(radio)}: `}{keyStrip(keysOf(messages[messageKindFor(line.mode)!], contestMode))}
-              {bus.connected && !bus.messages ? " · the station cannot relay messages yet" : ""}
+              {bus.connected && !bus.messages ? " · Fathom Station is too old to send messages" : ""}
             </p>
           )}
           {bus.voice && (!spotsOnly || vox !== "off") && (vox !== "off" || bus.voice.sending !== "" || messageKindFor(line.mode) === "voice") && (
@@ -2956,7 +2964,7 @@ export function App({ backend }: { backend: Backend }) {
 
         {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home, (bus.decoders ?? []).filter((d) => decoderProblem(d, menu.spot, bus.fills === true) === null).map((d) => d.program), othersHere(live.view))} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
         {voiceOpen && voice && (
-          <Layer label="Voice" wide onClose={() => {
+          <SidePanel title="Voice" wide onClose={() => {
             setVoiceOpen(false)
             // A microphone left open would go on recording unseen.
             void backend.voiceStop()
@@ -2970,15 +2978,15 @@ export function App({ backend }: { backend: Backend }) {
                 edit("call", call)
                 focusCall()
               }} />
-          </Layer>
+          </SidePanel>
         )}
         {programsOpen && (
-          <Layer label="Other logging programs" wide onClose={() => setProgramsOpen(false)}>
+          <SidePanel title="Other logging programs" wide onClose={() => setProgramsOpen(false)}>
             <ProgramsPanel backend={backend} field={FIELD} />
-          </Layer>
+          </SidePanel>
         )}
         {filesOpen && (
-          <Layer label="Log files and backup" wide onClose={() => setFilesOpen(false)}>
+          <SidePanel title="Log files and backup" wide onClose={() => setFilesOpen(false)}>
             <LogFilesPanel
               view={files}
               field={FIELD}
@@ -2989,23 +2997,23 @@ export function App({ backend }: { backend: Backend }) {
               onChooseFolder={() => withFiles(backend.chooseBackup())}
               onRestore={() => withFiles(backend.restoreBackup())}
             />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "arrange" && (
-          <Layer label="Arrange the window" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Arrange the window" wide onClose={() => setRulesOpen(null)}>
             <ArrangePanel all={space} onChange={setSpace} buttons={buttons} onButtons={(next) => {
               saveButtons(localStorage, next)
               setButtonsNow(next)
             }} />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "setup" && (
-          <Layer label="Set up logbook" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Set up logbook" wide onClose={() => setRulesOpen(null)}>
             <SetupPanel onGo={goToStep} steps={setupSteps({ profile: info?.profile ?? null, files, bus, countries: !!countryFile, contacts: totals?.contacts ?? 0 })} />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "entities" && (
-          <Layer label="Entities heard" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Entities heard" wide onClose={() => setRulesOpen(null)}>
             <HeardEntities spots={bus.spots} onEntity={(entity) => {
               setRulesOpen(null)
               setMapOpen(false)
@@ -3016,36 +3024,36 @@ export function App({ backend }: { backend: Backend }) {
               if (first) selectSpot(spotKey(first))
               else setStatus(`The rules hide the spots of ${entity}`)
             }} />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "session" && (
-          <Layer label="Stations decoded this session" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Stations decoded this session" wide onClose={() => setRulesOpen(null)}>
             {sessionPane}
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "ready" && (
-          <Layer label="Ready to go offline" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Ready to go offline" wide onClose={() => setRulesOpen(null)}>
             <ReadyPanel backend={backend} bus={bus} countries={!!countryFile} countryPath={countryPath} onCountries={(path) => void keepCountries(path)} onTaken={() => {
               changed()
               backend.info().then(setInfo, (e) => setStatus(String(e)))
             }} />
-          </Layer>
+          </SidePanel>
         )}
         {screens && (
           <ScreenFeed backend={backend} map={wantsMap(screens)} view={screensSetup.view} contacts={rows} spots={spots} markOf={markOf} tuned={tuned} radioBand={dialBand} home={info?.profile?.grid} own={info?.profile?.call} sources={readQslSources} report={setScreensProblem} />
         )}
         {rulesOpen === "screens" && (
-          <Layer label="Other screens" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Other screens" wide onClose={() => setRulesOpen(null)}>
             <ScreensPanel backend={backend} setup={screensSetup} view={screens} problem={screensProblem} field={FIELD} onSetup={chooseScreens} onLook={lookAtScreens} />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "parks" && (
-          <Layer label="Planned park visits" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Planned park visits" wide onClose={() => setRulesOpen(null)}>
             <PlannedParks backend={backend} />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "alerts" && (
-          <Layer label="Spot alerts" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Spot alerts" wide onClose={() => setRulesOpen(null)}>
             <AlertsPanel
               backend={backend}
               script={script}
@@ -3058,24 +3066,24 @@ export function App({ backend }: { backend: Backend }) {
               }
               changeAlerts(next)
             }} />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "columns" && (
-          <Layer label="Spot list columns" onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Spot list columns" onClose={() => setRulesOpen(null)}>
             <ColumnsPanel layout={layout} field={FIELD} onChange={setLayout} />
-          </Layer>
+          </SidePanel>
         )}
         {rulesOpen === "rules" && (
-          <Layer label="Spot rules" wide onClose={() => setRulesOpen(null)}>
+          <SidePanel title="Spot rules" wide onClose={() => setRulesOpen(null)}>
             <ScopedRules rules={rules} spot={spots[spotSel] ?? null} field={FIELD} onChange={(next) => {
               quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
               saveRules(localStorage, next)
               setRules(next)
             }} />
-          </Layer>
+          </SidePanel>
         )}
         {post && (
-          <Layer label="Post a public spot" onClose={() => setPost(null)}>
+          <SidePanel title="Post a public spot" onClose={() => setPost(null)}>
             <p className="mb-3 text-sm">{post.call} · {formatFrequency(post.hz)} MHz {post.cluster ? `via ${post.cluster}` : "· no cluster is connected"}</p>
             <label className="text-sm">Public comment (optional)
               <input className={cn(FIELD, "my-2 w-full")} maxLength={30} value={publicNote} onChange={e => setPublicNote(e.target.value)} />
@@ -3104,7 +3112,7 @@ export function App({ backend }: { backend: Backend }) {
               setPosting(true)
               try {
                 await backend.postSpot(post.session, post.call, post.hz, publicNote)
-                setStatus(`Sent ${post.call} to the cluster. Publication unconfirmed.`)
+                setStatus(`Sent ${post.call} to the cluster. The cluster does not confirm that it was published.`)
                 if (post.park) {
                   spotted.current.add(post.park)
                   setParkSpot(null)
@@ -3117,22 +3125,20 @@ export function App({ backend }: { backend: Backend }) {
                 setPosting(false)
               }
             }}>Send public spot</Button>}
-          </Layer>
+          </SidePanel>
         )}
         {keys && (
-          <Layer label="Help" wide onClose={() => setKeys(false)}>
-            <HelpPanel backend={backend} keys={KEYS} bus={bus} offline={offline} known={known} />
-          </Layer>
+          <HelpPanel open={helpAt} onClose={() => setKeys(false)} backend={backend} keys={KEYS} bus={bus} offline={offline} known={known} />
         )}
 
         {about !== null && (
-          <Layer label="Look up a call" onClose={() => setAbout(null)}>
+          <SidePanel title="Look up a call" onClose={() => setAbout(null)}>
             <LookUpPanel key={about} backend={backend} start={about} on={(lookup?.on.length ?? 0) > 0} />
-          </Layer>
+          </SidePanel>
         )}
 
         {contactId !== null && (
-          <Layer label="Contact" onClose={() => setContactId(null)}>
+          <SidePanel title="Contact" onClose={() => setContactId(null)}>
             <ContactPanel
               backend={backend}
               id={contactId}
@@ -3149,16 +3155,16 @@ export function App({ backend }: { backend: Backend }) {
                 changed()
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {seatOpen && (
-          <Layer label="Change operator" onClose={() => setSeatOpen(false)}>
+          <SidePanel title="Change operator" onClose={() => setSeatOpen(false)}>
             <OperatorPanel backend={backend} info={info} onInfo={setInfo} pending={!!capture || hasEntry(line)} onChange={changeOperator} />
-          </Layer>
+          </SidePanel>
         )}
         {qslOpen && (
-          <Layer label="QSL cards" onClose={() => setQslOpen(false)}>
+          <SidePanel title="QSL cards" onClose={() => setQslOpen(false)}>
             <QslPanel
               backend={backend}
               rows={rows}
@@ -3169,11 +3175,11 @@ export function App({ backend }: { backend: Backend }) {
                 changed()
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {correcting && (
-          <Layer label="Correct contacts" onClose={() => setCorrecting(false)}>
+          <SidePanel title="Correct contacts" onClose={() => setCorrecting(false)}>
             <CorrectPanel
               backend={backend}
               rows={rows}
@@ -3189,11 +3195,11 @@ export function App({ backend }: { backend: Backend }) {
                 changed()
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {sharedOpen && (
-          <Layer label="Shared log" onClose={() => setSharedOpen(false)}>
+          <SidePanel title="Shared log" onClose={() => setSharedOpen(false)}>
             <SharedPanel
               backend={backend}
               share={share}
@@ -3213,18 +3219,18 @@ export function App({ backend }: { backend: Backend }) {
                 exchangeNow.current()
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {contestOpen && (
-          <Layer label="Contest" onClose={() => setContestOpen(false)}>
+          <SidePanel title="Contest" onClose={() => setContestOpen(false)}>
             <ContestPanel
               backend={backend}
               contest={contest}
               score={score}
               assistance={contest ? unassistedLine(unassisted) : ""}
               onPractice={backend.practice ? null : async (setup) => {
-                if (!info?.profile) throw "Set the station call in Settings first"
+                if (!info?.profile) throw "Set your callsign in Settings first"
                 await backend.startPractice(seedOf(info.profile, setup, localStorage))
               }}
               board={scoreboard}
@@ -3234,11 +3240,11 @@ export function App({ backend }: { backend: Backend }) {
                 setContestOpen(false)
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {qtcOpen && contest?.definition?.qtc && (
-          <Layer label="QTCs" onClose={() => setQtcOpen(false)}>
+          <SidePanel title="QTCs" onClose={() => setQtcOpen(false)}>
             <QtcPanel
               backend={backend}
               contest={contest}
@@ -3256,11 +3262,11 @@ export function App({ backend }: { backend: Backend }) {
                 changed()
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {activity && (
-          <Layer label="Activity" wide onClose={() => setActivity(false)}>
+          <SidePanel title="Activity" wide onClose={() => setActivity(false)}>
             <ActivityPanel
               backend={backend}
               call={line.call.trim().toUpperCase()}
@@ -3277,29 +3283,29 @@ export function App({ backend }: { backend: Backend }) {
                 setContactId(id)
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {nearOpen && (
-          <Layer label="Parks and summits near me" wide onClose={() => setNearOpen(false)}>
+          <SidePanel title="Parks and summits near me" wide onClose={() => setNearOpen(false)}>
             <NearPanel backend={backend} field={cn(FIELD, "h-7")} grid={hereGrid} from={bus.gpsGrid ? "Where your GPS is" : "The grid of your profile"} myRef={line.myRef} onMyRef={(myRef) => setLine((now) => ({ ...now, myRef }))} />
-          </Layer>
+          </SidePanel>
         )}
 
         {chancesOpen && (
-          <Layer label="Best bands" wide onClose={() => setChancesOpen(false)}>
+          <SidePanel title="Best bands" wide onClose={() => setChancesOpen(false)}>
             <ChancesPanel backend={backend} field={cn(FIELD, "h-7")} call={line.call} />
-          </Layer>
+          </SidePanel>
         )}
 
         {antennasOpen && (
-          <Layer label="Compare antennas" wide onClose={() => setAntennasOpen(false)}>
+          <SidePanel title="Antennas" wide onClose={() => setAntennasOpen(false)}>
             <AntennasPanel backend={backend} field={cn(FIELD, "h-7")} asks={!!reception && !offline} onChange={setAntenna} />
-          </Layer>
+          </SidePanel>
         )}
 
         {outingsOpen && (
-          <Layer label="Activations" wide onClose={() => setOutingsOpen(false)}>
+          <SidePanel title="Activations" wide onClose={() => setOutingsOpen(false)}>
             <label className="mb-3 flex flex-wrap items-center gap-2 text-sm">
               Field mode
               <select
@@ -3324,17 +3330,17 @@ export function App({ backend }: { backend: Backend }) {
                 setOutingGoal(goal)
               }}
             />
-          </Layer>
+          </SidePanel>
         )}
 
         {chaserOpen && (
-          <Layer label="SOTA chaser file" wide onClose={() => setChaserOpen(false)}>
+          <SidePanel title="SOTA chaser file" wide onClose={() => setChaserOpen(false)}>
             <ChaserPanel backend={backend} field={cn(FIELD, "h-7")} />
-          </Layer>
+          </SidePanel>
         )}
 
         {awards && (
-          <Layer label="Awards" wide onClose={() => setAwards(false)}>
+          <SidePanel title="Awards" wide onClose={() => setAwards(false)}>
             <AwardsPanel
               countries={!!countryPath}
               backend={backend}
@@ -3351,80 +3357,63 @@ export function App({ backend }: { backend: Backend }) {
                 setQuery(next)
               }}
             />
-          </Layer>
+          </SidePanel>
+        )}
+
+        {toolsOpen && (
+          <SidePanel title="Tools" onClose={() => setToolsOpen(false)}>
+            <ul className="flex flex-col gap-3">
+              {([
+                ["Look up a callsign…", "Who a call belongs to, and when you worked them (Alt+L)", () => setAbout(callNow.current.trim().toUpperCase())],
+                ["Log files and backup…", "Import, export and back up the log (Alt+F)", () => setFilesOpen(true)],
+                ["Other logging programs…", "Exchange contacts with a program that runs beside this one", () => setProgramsOpen(true)],
+                ["Voice recording…", "Record a phone contact, and play earlier ones", () => setVoiceOpen(true)],
+                ["Best bands…", "Which band and hour worked best for a part of the world, from your own log", () => setChancesOpen(true)],
+                ["Antennas…", "Say which antenna is in use, and compare them", () => setAntennasOpen(true)],
+                ["Parks and summits near me…", "POTA, SOTA and WWFF references around a grid square", () => setNearOpen(true)],
+                ["Activations…", "Your own outings to parks and summits, with their contacts", () => setOutingsOpen(true)],
+                ["SOTA chaser file…", "Export the summits you worked from home, for the SOTA database", () => setChaserOpen(true)],
+                ["Set up logbook…", "What is set up and what is not", () => setRulesOpen("setup")],
+              ] as const).map(([name, about, open]) => (
+                <li key={name} className="flex flex-col items-start gap-1">
+                  <Button size="sm" variant="outline" onClick={() => { setToolsOpen(false); open() }}>{name}</Button>
+                  <span className="text-xs text-muted">{about}</span>
+                </li>
+              ))}
+            </ul>
+          </SidePanel>
         )}
 
         {drawer && (
-          <Layer label="Settings" onClose={() => setDrawer(false)} drawer>
-            <Button size="sm" variant="outline" className="mb-6 self-start" onClick={() => { setDrawer(false); setRulesOpen("setup") }}>Set up logbook…</Button>
-            <h3 className="mb-2 text-sm font-medium">Theme</h3>
-            <select
-              aria-label="Theme"
-              className={`${FIELD} mb-6`}
-              value={theme}
-              onChange={(e) => {
-                localStorage.setItem(THEME_KEY, e.target.value)
-                setTheme(applyTheme(e.target.value))
-              }}
-            >
-              {THEME_GROUPS.map((g) => (
-                    <optgroup key={g.label} label={g.label}>
-                      {g.themes.map((t) => <option key={t} value={t}>{themeLabel(t)}</option>)}
-                    </optgroup>
-                  ))}
-            </select>
-            <h3 className="mb-2 text-sm font-medium">Distances</h3>
-            <select aria-label="Distances" className={`${FIELD} mb-6`} value={units} onChange={(e) => {
-              const next = readUnits(e.target.value)
-              keepUnits(next)
-              setUnits(next)
-            }}>
-              <option value="metric">Kilometres</option>
-              <option value="imperial">Miles</option>
-            </select>
-            <StationOffer className="mb-6" ask={backend.stationIdentity} own={{ theme, units }} onUse={(take) => {
-              if (take.theme) {
-                localStorage.setItem(THEME_KEY, take.theme)
-                setTheme(applyTheme(take.theme))
-              }
-              if (take.units) {
-                keepUnits(take.units)
-                setUnits(take.units)
-              }
-            }} />
-            <label className="mb-6 flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                role="switch"
-                className="mt-1"
-                aria-checked={followPicks}
-                checked={followPicks}
-                onChange={(e) => {
-                  localStorage.setItem(PICK_FOLLOW_KEY, e.target.checked ? "on" : "off")
-                  setFollowPicks(e.target.checked)
-                }}
-              />
-              <span>Fill in the station that I pick in another Fathom app<span className="block text-xs text-muted">Only into an entry line that you have not started. It never tunes, sends or logs, and it stays out of an unassisted entry.</span></span>
-            </label>
-            {zoom && (
-              <>
-                <h3 className="mb-2 text-sm font-medium">Size of the contents</h3>
-                <ZoomControl zoom={zoom} className="mb-6" />
-              </>
-            )}
-            <h3 className="mb-2 text-sm font-medium">Station</h3>
-            <ProfileForm backend={backend} profile={info?.profile ?? null} gps={bus.gpsGrid ?? null} onSaved={setInfo} />
-            <h3 className="mb-2 text-sm font-medium">Radio</h3>
-            <p className="mb-6 text-sm text-muted">
-              {!bus.connected
-                ? "No station on this computer. Frequency and mode come from the entry line."
-                : bus.owner
-                  ? `Owned by ${bus.owner}${bus.rig ? `, ${formatFrequency(bus.rig.freqHz)} MHz ${bus.rig.mode}${bus.rig.stale ? " (not answering)" : ""}` : ""}. The logger never keys it.`
-                  : "None. The station has no radio open."}
-            </p>
-            <RadioPicker className="mb-6" field={FIELD} look={backend.radiosLook} choose={backend.radiosChoose} />
-            <h3 className="mb-2 text-sm font-medium">Spots</h3>
-            <label className="mb-6 flex items-center gap-2 text-sm">
+          <SidePanel title="Settings" onClose={() => setDrawer(false)} tabs={SETTINGS_TABS} tab={settingsTab} onTab={setSettingsTab}>
+            {settingsTab === "station" && <>
+              <SettingsGroup title="Station"><ProfileForm backend={backend} profile={info?.profile ?? null} gps={bus.gpsGrid ?? null} onSaved={setInfo} /></SettingsGroup>
+              <SettingsGroup title="First steps">
+                <p className="text-muted">A list of what is set up and what is not, with a way to each.</p>
+                <Button size="sm" variant="outline" className="self-start" onClick={() => { setDrawer(false); setRulesOpen("setup") }}>Set up logbook…</Button>
+              </SettingsGroup>
+            </>}
+            {settingsTab === "radio" && <>
+              <SettingsGroup title="Radio">
+                <p className="text-muted">
+                  {!bus.connected
+                    ? "Fathom Station is not running on this computer, so you type the frequency and mode yourself. Start it to have them filled in from the radio."
+                    : bus.owner
+                      ? `Connected through Fathom Station${bus.rig ? `: ${formatFrequency(bus.rig.freqHz)} MHz ${bus.rig.mode}${bus.rig.stale ? " (not responding)" : ""}` : ""}. Controlled by ${bus.owner}. FathomLogger reads the radio and never transmits.`
+                      : "Fathom Station is running, but no radio is connected to it. Choose one on the Station page."}
+                </p>
+                <RadioPicker field={FIELD} look={backend.radiosLook} choose={backend.radiosChoose} />
+              </SettingsGroup>
+              <SettingsGroup title="Antennas and recordings">
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setAntennasOpen(true) }}>Antennas…</Button>
+                  <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setVoiceOpen(true) }}>Voice recording…</Button>
+                </div>
+              </SettingsGroup>
+            </>}
+            {settingsTab === "spots" && <>
+              <SettingsGroup title="Spots">
+            <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 role="switch"
@@ -3435,9 +3424,9 @@ export function App({ backend }: { backend: Backend }) {
                   backend.setBusSpots(e.target.checked)
                 }}
               />
-              Spots from suite apps on the station bus
+              Spots from the other Fathom apps on this computer
             </label>
-            <label className="mb-6 flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 role="switch"
@@ -3448,9 +3437,9 @@ export function App({ backend }: { backend: Backend }) {
                   backend.setHistory(e.target.checked)
                 }}
               />
-              Keep spotted stations, messages, frequencies, equipment events and file transfers for 90 days, on this computer only
+              Keep a history of spots, messages, frequencies, equipment events and file transfers for 90 days, on this computer only
             </label>
-            <label className="mb-6 flex items-start gap-2 text-sm">
+            <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
                 role="switch"
@@ -3462,9 +3451,9 @@ export function App({ backend }: { backend: Backend }) {
                   backend.setParks(e.target.checked)
                 }}
               />
-              <span>Stations at parks, from the Parks on the Air site<span className="block text-xs text-muted">Asks the site for its public lists every two minutes. Nothing about you is sent.</span></span>
+              <span>Park activations, from the Parks on the Air (POTA) site<span className="block text-xs text-muted">Asks the site for its public lists every two minutes. Nothing about you is sent.</span></span>
             </label>
-            <label className="mb-6 flex items-start gap-2 text-sm">
+            <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
                 role="switch"
@@ -3476,33 +3465,31 @@ export function App({ backend }: { backend: Backend }) {
                   backend.setFlora(e.target.checked)
                 }}
               />
-              <span>Stations in WWFF areas, from the WWFF site<span className="block text-xs text-muted">Asks the site for its public list every two minutes. Nothing about you is sent.</span></span>
+              <span>Nature area activations, from the World Wide Flora and Fauna (WWFF) site<span className="block text-xs text-muted">Asks the site for its public list every two minutes. Nothing about you is sent.</span></span>
             </label>
-            <ClusterSettings backend={backend} links={bus.clusters ?? []} />
-            <section aria-label="Other screens" className="mb-6">
-              <h3 className="mb-2 text-sm font-medium">Other screens</h3>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("screens") }}>TV or second screen…</Button>
-              <p className={cn("mt-1 text-xs", screensProblem ? "text-amber" : "text-muted")}>{screensProblem || screensLine(screens)}</p>
-            </section>
-            <section aria-label="Going offline" className="mb-6">
-              <h3 className="mb-2 text-sm font-medium">Going offline</h3>
-              <label className="mb-3 flex items-start gap-2 text-sm">
-                <input type="checkbox" role="switch" className="mt-1" aria-checked={offline} checked={offline} onChange={(e) => backend.setOffline(e.target.checked).catch((error) => setStatus(String(error)))} />
-                <span>Keep off the internet
-                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park and WWFF spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and NOAA. What is on stays chosen, and contacts wait in the log.</span>
-                  <span className="block text-xs text-muted">The log, the map, awards, contests, the station, your radio and a log shared on your own network go on.</span>
-                </span>
-              </label>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("ready") }}>Check this computer…</Button>
-              <p className="mt-1 text-xs text-muted">Before a park or a field day: what is on this computer, and what is not.</p>
-            </section>
-            <section aria-label="Versions" className="mb-6">
-              <h3 className="mb-2 text-sm font-medium">New versions</h3>
-              <UpdatePanel {...backend.updates} />
-            </section>
-            <ListsSection backend={backend} />
-            {lookup && <LookupSection backend={backend} settings={lookup} onSettings={setLookup} onSaid={setStatus} />}
-            <SyncSection backend={backend} own={info?.profile?.call ?? ""} logged={rows.length} onSaid={setStatus} />
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                role="switch"
+                className="mt-1"
+                aria-checked={followPicks}
+                checked={followPicks}
+                onChange={(e) => {
+                  localStorage.setItem(PICK_FOLLOW_KEY, e.target.checked ? "on" : "off")
+                  setFollowPicks(e.target.checked)
+                }}
+              />
+              <span>Fill in the station I select in another Fathom app<span className="block text-xs text-muted">Only while the entry line is empty. It never tunes, transmits or logs, and it is off in an unassisted contest entry.</span></span>
+            </label>
+              </SettingsGroup>
+              <ClusterSettings backend={backend} links={bus.clusters ?? []} />
+            </>}
+            {settingsTab === "online" && <>
+              <SyncSection backend={backend} own={info?.profile?.call ?? ""} logged={rows.length} onSaid={setStatus} />
+              {lookup && <LookupSection backend={backend} settings={lookup} onSettings={setLookup} onSaid={setStatus} />}
+              <ListsSection backend={backend} />
+            </>}
+            {settingsTab === "entry" && <>
             <TilesSection tiles={tiles} onChange={(next) => {
               saveTiles(localStorage, next)
               setTiles(next)
@@ -3514,9 +3501,9 @@ export function App({ backend }: { backend: Backend }) {
                 setMessages(next)
               }}
             />
-            <h3 className="mb-2 text-sm font-medium">Call files</h3>
-            <p className="mb-2 text-xs text-muted">
-              Files you supply. Nothing is downloaded. FathomCW reads the same MASTER.SCP format, so both apps can use one file.
+              <SettingsGroup title="Call files">
+            <p className="text-xs text-muted">
+              Files you choose yourself, used while you type a call. FathomCW reads the same MASTER.SCP format, so both apps can use one file.
             </p>
             {(
               [
@@ -3524,7 +3511,7 @@ export function App({ backend }: { backend: Backend }) {
                 ["callHistory", "Call history", historyPath, callFiles.callHistory],
               ] as const
             ).map(([kind, label, path, count]) => (
-              <div key={kind} className="mb-2 flex items-center justify-between gap-2 text-sm">
+              <div key={kind} className="flex items-center justify-between gap-2 text-sm">
                 <span className="min-w-0">
                   {label}
                   <span className="block truncate text-xs text-muted" title={path ?? undefined}>
@@ -3537,13 +3524,13 @@ export function App({ backend }: { backend: Backend }) {
                   </Button>
                   {path ? (
                     <Button size="sm" variant="ghost" onClick={() => forgetFile(kind)}>
-                      Forget
+                      Remove
                     </Button>
                   ) : null}
                 </span>
               </div>
             ))}
-            <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+            <div className="flex items-center justify-between gap-2 text-sm">
               <span className="min-w-0">
                 Country file (cty.csv)
                 <span className="block text-xs text-muted" title={countryPath ?? undefined}>
@@ -3556,20 +3543,21 @@ export function App({ backend }: { backend: Backend }) {
                 </Button>
                 {countryPath ? (
                   <Button size="sm" variant="ghost" onClick={forgetCountries}>
-                    Forget
+                    Remove
                   </Button>
                 ) : null}
               </span>
             </div>
-            <p className="mb-2 text-xs text-muted">
+            <p className="text-xs text-muted">
               The country file gives the entity and zones of a call, marks new ones, and counts contacts that lack them. It never changes a
               saved contact. country-files.com publishes a current one.
             </p>
-            <h3 className="mb-2 mt-6 text-sm font-medium">ADIF</h3>
-            <div className="mb-2 flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setFilesOpen(true) }}>Log files and backup…</Button>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setProgramsOpen(true) }}>Other logging programs…</Button>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setVoiceOpen(true) }}>Voice…</Button>
+              </SettingsGroup>
+            </>}
+            {settingsTab === "files" && <>
+              <SettingsGroup title="Import">
+                <p className="text-muted">Contacts from another program come in as an ADIF file (.adi), which every logging program can export. Contest logs can also come as Cabrillo.</p>
+                <div className="flex flex-wrap gap-2">
               <Button
                 disabled={importing}
                 size="sm"
@@ -3587,7 +3575,7 @@ export function App({ backend }: { backend: Backend }) {
                   }
                 }}
               >
-                Import…
+                Import ADIF…
               </Button>
               <Button
                 disabled={importing}
@@ -3608,8 +3596,21 @@ export function App({ backend }: { backend: Backend }) {
               >
                 Import Cabrillo…
               </Button>
+                </div>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              Mode for digital contacts (DG) in Cabrillo
+              <select aria-label="Mode for Cabrillo DG lines" className={cn(FIELD, "h-7 font-sans")} value={digitalMode} onChange={(e) => setDigitalMode(e.target.value)}>
+                <option value="">Do not import</option>
+                {["FT8", "FT4", "PSK", "OLIVIA", "MSK144"].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+              </SettingsGroup>
+              <SettingsGroup title="Export">
+                <p className="text-muted">Saves every contact as an ADIF file, for other programs and online logs.</p>
               <Button
-                size="sm"
+                size="sm" className="self-start"
                 variant="outline"
                 onClick={async () => {
                   try {
@@ -3620,27 +3621,19 @@ export function App({ backend }: { backend: Backend }) {
                   }
                 }}
               >
-                Export…
+                Export ADIF…
               </Button>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setChaserOpen(true) }}>
-                SOTA chaser file…
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setOutingsOpen(true) }}>
-                Activations…
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setNearOpen(true) }}>
-                Parks and summits near me…
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setChancesOpen(true) }}>
-                Best bands…
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setAntennasOpen(true) }}>
-                Compare antennas…
-              </Button>
-            </div>
-            <h3 className="mb-2 mt-6 text-sm font-medium">Recently deleted</h3>
+              </SettingsGroup>
+              <SettingsGroup title="Backup and other programs">
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" title="Alt+F" onClick={() => { setDrawer(false); setFilesOpen(true) }}>Log files and backup…</Button>
+                  <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setProgramsOpen(true) }}>Other logging programs…</Button>
+                </div>
+                <p className="break-all text-xs text-muted">Logbook: {info?.path}</p>
+              </SettingsGroup>
+              <SettingsGroup title="Recently deleted">
             {deletedRows.length ? (
-              <ul aria-label="Recently deleted" className="mb-6 flex flex-col gap-1 text-sm">
+              <ul aria-label="Recently deleted" className="flex flex-col gap-1 text-sm">
                 {deletedRows.slice(0, 20).map((r) => (
                   <li key={r.id} className="flex items-center justify-between gap-2">
                     <span className="font-mono">
@@ -3653,19 +3646,56 @@ export function App({ backend }: { backend: Backend }) {
                 ))}
               </ul>
             ) : (
-              <p className="mb-6 text-sm text-muted">None. Deleted contacts stay in the logbook file until restored.</p>
+              <p className="text-sm text-muted">Nothing was deleted. Deleted contacts can be restored here.</p>
             )}
-            <label className="mb-2 flex items-center gap-2 text-xs text-muted">
-              Cabrillo DG lines are
-              <select aria-label="Mode for Cabrillo DG lines" className={cn(FIELD, "h-7 font-sans")} value={digitalMode} onChange={(e) => setDigitalMode(e.target.value)}>
-                <option value="">not imported (ask)</option>
-                {["FT8", "FT4", "PSK", "OLIVIA", "MSK144"].map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            </label>
-            <p className="break-all text-xs text-muted">Logbook: {info?.path}</p>
-          </Layer>
+              </SettingsGroup>
+            </>}
+            {settingsTab === "display" && <>
+              <DisplaySettings
+                theme={theme} units={units} zoom={zoom}
+                onTheme={(name) => {
+                  localStorage.setItem(THEME_KEY, name)
+                  setTheme(applyTheme(name))
+                }}
+                onUnits={(next) => {
+                  keepUnits(next)
+                  setUnits(next)
+                }}
+              />
+              <StationOffer ask={backend.stationIdentity} own={{ theme, units }} onUse={(take) => {
+                if (take.theme) {
+                  localStorage.setItem(THEME_KEY, take.theme)
+                  setTheme(applyTheme(take.theme))
+                }
+                if (take.units) {
+                  keepUnits(take.units)
+                  setUnits(take.units)
+                }
+              }} />
+              <SettingsGroup title="Window">
+                <SettingsRow label="Panels and buttons" hint="Show panels side by side, and choose the buttons of the top bar.">
+                  <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("arrange") }}>Layout…</Button>
+                </SettingsRow>
+                <SettingsRow label="TV or second screen" hint={<span className={cn(screensProblem && "text-amber")}>{screensProblem || screensLine(screens)}</span>}>
+                  <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("screens") }}>Other screens…</Button>
+                </SettingsRow>
+              </SettingsGroup>
+            </>}
+            {settingsTab === "system" && <>
+              <SettingsGroup title="Updates"><UpdatePanel {...backend.updates} /></SettingsGroup>
+              <SettingsGroup title="Offline use">
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" role="switch" className="mt-1" aria-checked={offline} checked={offline} onChange={(e) => backend.setOffline(e.target.checked).catch((error) => setStatus(String(error)))} />
+                <span>Stay offline
+                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park and WWFF spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and NOAA. Your choices are kept, and contacts wait to be uploaded.</span>
+                  <span className="block text-xs text-muted">The log, the map, awards, contests, your radio and a log shared on your own network keep working.</span>
+                </span>
+              </label>
+              <Button size="sm" variant="outline" className="self-start" onClick={() => { setDrawer(false); setRulesOpen("ready") }}>Check this computer…</Button>
+              <p className="mt-1 text-xs text-muted">Before a park or a field day: shows what works without internet on this computer and what is missing.</p>
+              </SettingsGroup>
+            </>}
+          </SidePanel>
         )}
       </div>
       {/* Print views render here, so paper starts at the top of the first page. */}
@@ -3703,7 +3733,7 @@ function LogTable({ whole, onSetup, rows, sort, onSort, onOpen }: { /** Nothing 
     return (
       <div className="mx-auto my-6 h-fit w-[calc(100%-2rem)] max-w-xl overflow-auto rounded-xl border border-line bg-panel p-6 text-sm shadow-sm">
         <h2 className="mb-2 text-lg font-semibold">Log your first contact</h2>
-        <p className="mb-4 text-muted">Enter a callsign above, check the frequency and mode, then press Enter to log the contact. Open setup to configure your station.</p>
+        <p className="mb-4 text-muted">Enter a callsign above, check the frequency and mode, then press Enter to log the contact. Set up logbook shows what else can help.</p>
         <Button size="sm" variant="outline" onClick={onSetup}>Set up logbook…</Button>
       </div>
     )
@@ -3809,7 +3839,7 @@ function OperatorPanel({
       <p className="mb-3 text-sm text-muted">
         Now {operatorName(profile?.operator)}. New contacts keep {profile?.call} as the station call and name the operator.
         {info?.seat.helper && ` ${info.seat.helper} stops typing when the operator changes.`}
-        {pending && " The contact on the entry line will be parked for whoever started it."}
+        {pending && " The contact in the entry line will be set aside for the operator who started it."}
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">
@@ -3817,7 +3847,7 @@ function OperatorPanel({
           <input ref={callRef} name="operator-call" autoComplete="off" spellCheck={false} className={cn(FIELD, "w-36 uppercase")} value={call}
             onChange={(e) => setCall(e.target.value)} />
         </label>
-        <Button type="submit">{pending ? "Park and change" : "Change"}</Button>
+        <Button type="submit">{pending ? "Set aside and change" : "Change"}</Button>
         {pending && (
           <Button type="button" variant="outline" disabled={!call.trim()} onClick={() => change(call, "discard")}>
             Discard and change
@@ -3894,26 +3924,26 @@ function ClusterSettings({ backend, links }: { backend: Backend; links: ClusterL
   const several = links.filter((l) => l.kind === "cluster").length > 1
   return (
     <section className="mb-6 space-y-2 text-sm">
-      <h4 className="font-medium">DX clusters and RBN</h4>
+      <h4 className="font-medium">DX clusters and Reverse Beacon Network (RBN)</h4>
       {links.length > 0 && (
         <ul aria-label="Connected clusters" className="space-y-1">
           {links.map((l) => (
             <li key={l.session} className="flex flex-wrap items-center gap-2">
               <span className="break-all">{l.label}</span>
-              <span className="text-xs text-muted">{l.kind === "rbn" ? "skimmers, receive only" : l.posts ? "your spots go here" : "receive"}</span>
+              <span className="text-xs text-muted">{l.kind === "rbn" ? "receive only" : l.posts ? "receives your spots" : "receive"}</span>
               {several && l.kind === "cluster" && !l.posts && <Button size="sm" variant="ghost" onClick={() => backend.postToCluster(l.session).catch((e) => setError(String(e)))}>Send my spots here</Button>}
               <Button size="sm" variant="outline" aria-label={`Disconnect ${l.label}`} onClick={() => backend.disconnectCluster(l.session)}>Disconnect</Button>
             </li>
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted">Connect sends your callsign in plain text for this session. Use trusted callsign-only servers, up to six.</p>
+      <p className="text-xs text-muted">A DX cluster is a server where operators share stations they hear. Connecting sends your callsign unencrypted. Use servers that ask only for a callsign, up to six.</p>
       <select aria-label="Kind of connection" className={cn(FIELD, "w-full font-sans")} value={kind} onChange={(e) => setKind(e.target.value as ClusterLink["kind"])}>
         <option value="cluster">DX cluster</option>
         <option value="rbn">Reverse Beacon Network or another skimmer feed</option>
       </select>
-      <input aria-label="Cluster host and port" className={cn(FIELD, "w-full")} placeholder="host:port" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />
-      <input aria-label="Cluster callsign" className={cn(FIELD, "w-full")} placeholder="Your callsign" value={login} onChange={(e) => setLogin(e.target.value)} />
+      <input aria-label="Server address and port" className={cn(FIELD, "w-full")} placeholder="server.example:7300" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />
+      <input aria-label="Callsign for the cluster" className={cn(FIELD, "w-full")} placeholder="Your callsign" value={login} onChange={(e) => setLogin(e.target.value)} />
       <Button size="sm" variant="outline" disabled={backend.preview || busy || !endpoint || !login} onClick={async () => {
         setBusy(true)
         setError("")
@@ -3967,7 +3997,7 @@ const EDI_MORE: readonly (readonly [string, string])[] = [
   ["RName", "Name of the responsible operator"],
   ["RCall", "Call of the responsible operator"],
   ["PClub", "Club, its call or name"],
-  ["SAntH", "Antenna height above ground; above sea, in metres"],
+  ["SAntH", "Antenna height above ground; above sea, in meters"],
   ["STXEq", "Transmitter"],
   ["SRXEq", "Receiver"],
   ["PAdr1", "Address of the station"],
@@ -4299,14 +4329,14 @@ function ContestPanel({
                 {limits && ` · ${header.categoryOperator}: ${limits}`}
               </span>
               <Button type="button" size="sm" variant="outline" onClick={() => setForm({ ...form, definition: null })}>
-                Clear definition
+                Remove definition
               </Button>
             </>
           ) : (
-            <span className="text-muted">Or load the contest's rules from a definition file.</span>
+            <span className="text-muted">Or open the contest's rules from a definition file.</span>
           )}
           <Button type="button" size="sm" variant="outline" onClick={loadDefinition}>
-            Load definition…
+            Open definition…
           </Button>
         </div>
         <div className="col-span-2 flex items-center gap-2">
@@ -4320,12 +4350,12 @@ function ContestPanel({
           )}
           {onPractice && (
             <Button type="button" size="sm" variant="outline" disabled={!countsMorse(form.definition)}
-              title={countsMorse(form.definition) ? "Work made-up stations in Morse, in a window of its own" : "Practice is in Morse, and this contest does not count it"}
+              title={countsMorse(form.definition) ? "Practice contacts with simulated Morse stations, in a separate window" : "Practice is in Morse, and this contest does not count it"}
               onClick={() => {
                 // Without a contest the stations send a serial number.
                 const setup = form.id.trim() ? filled() : null
                 if (typeof setup === "string") return setSaid({ ok: false, text: setup })
-                onPractice(setup).then(() => setSaid({ ok: true, text: "Practice opens in a window of its own" }), (e) => setSaid({ ok: false, text: String(e) }))
+                onPractice(setup).then(() => setSaid({ ok: true, text: "Practice opens in a separate window" }), (e) => setSaid({ ok: false, text: String(e) }))
               }}>
               Practice…
             </Button>
@@ -4338,7 +4368,7 @@ function ContestPanel({
         </div>
       </form>
       <p className="text-xs text-muted">
-        Without a definition, a dupe is the same call, band and mode anywhere in the contest. A state or grid multiplier is read from the
+        Without a definition, a duplicate is the same call, band and mode anywhere in the contest. A state or grid multiplier is read from the
         received exchange when the contact has none. A DXCC multiplier uses the entity in the record, or the one
         your country file gives for the call.
       </p>
@@ -4934,11 +4964,10 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
   const which = searching ? "search" : "keys"
   const put = (next: Partial<typeof set>) => onChange({ ...messages, [kind]: { ...set, ...next } })
   return (
-    <section aria-label="Messages" className="mb-6">
-      <h3 className="mb-2 text-sm font-medium">Messages</h3>
+    <SettingsGroup title="Messages">
       <p className="mb-2 text-xs text-muted">
-        F1 to F8 ask the station to send these. The app that sends for the station owner keys the radio, if it can; the logger never does. CW text can use{" "}
-        <span className="font-mono">{"{MYCALL} {CALL} {RST} {EXCH}"}</span>. A voice message is the name of a recording. Esc stops a message.
+        F1 to F8 send these on the air, through Fathom Station. Transmitting must be allowed there. CW text can use{" "}
+        <span className="font-mono">{"{MYCALL} {CALL} {RST} {EXCH}"}</span>. For voice, enter the name of a recording. Esc stops a message.
       </p>
       <div role="group" aria-label="Message set" className="mb-2 flex gap-2">
         {(["cw", "voice"] as const).map((k) => (
@@ -4948,7 +4977,7 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
         ))}
         <label className="flex items-center gap-1 text-xs">
           <input type="checkbox" checked={searching} onChange={(e) => setSearching(e.target.checked)} />
-          For searching, in contest mode
+          Messages for Search, in contest mode
         </label>
       </div>
       <ul className="mb-2 flex flex-col gap-1">
@@ -4974,12 +5003,12 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
         {kind === "cw" && (
           <>
             <label className="flex items-center gap-2">
-              Speed
+              Speed, WPM
               <input
                 key={resets}
                 aria-label="CW speed in wpm"
                 inputMode="numeric"
-                placeholder="keyer's"
+                placeholder="Default"
                 className={cn(FIELD, "w-20")}
                 defaultValue={set.wpm ?? ""}
                 onChange={(e) => {
@@ -4990,11 +5019,11 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={set.cut} onChange={(e) => put({ cut: e.target.checked })} />
-              Cut numbers (5NN, T for 0)
+              Cut numbers (send 5NN for 599 and T for 0)
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={set.follow} onChange={(e) => put({ follow: e.target.checked })} />
-              Correct the call in a message while it is sent
+              Keep correcting the call while its message is sent
             </label>
           </>
         )}
@@ -5009,7 +5038,7 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
           Reset {kind === "cw" ? "CW" : "voice"} messages
         </Button>
       </div>
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -5045,10 +5074,9 @@ function SyncSection({ backend, logged, own, onSaid }: { backend: Backend; logge
       (e) => onSaid(String(e)),
     )
   return (
-    <section aria-label="Sync" className="mb-6">
-      <h3 className="mb-2 text-sm font-medium">Sync</h3>
+    <SettingsGroup title="Online logs">
       <p className="mb-2 text-xs text-muted">
-        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Nothing is sent until you press Send now, or let a target send by itself. POTA cannot be sent to from here yet: export its contacts and upload the file.
+        All are off until you turn them on. While one is on, each contact you log or correct waits in its queue. Nothing is sent until you press Send now or turn on automatic sending. POTA cannot be sent to from here yet: export its contacts and upload the file.
       </p>
       <ul className="flex flex-col gap-2">
         {targets.map((t) => (
@@ -5062,7 +5090,7 @@ function SyncSection({ backend, logged, own, onSaid }: { backend: Backend; logge
               <span className="flex shrink-0 gap-1">
                 {t.on && (
                   <Button size="sm" variant="ghost" onClick={() => queue(t.target)}>
-                    Queue earlier
+                    Queue earlier contacts
                   </Button>
                 )}
                 {t.failed > 0 && (
@@ -5080,18 +5108,18 @@ function SyncSection({ backend, logged, own, onSaid }: { backend: Backend; logge
             {t.on && isService(t.target) && <ServiceFields backend={backend} target={t.target} name={t.name} waiting={t.waiting} onSaid={onSaid} onSent={status} />}
             {t.on && sendable(t.target) && (
               <label className="mt-1 flex items-center gap-2 text-xs">
-                <input type="checkbox" aria-label={`Send to ${t.name} by itself`} checked={auto.some((a) => a.target === t.target)} onChange={(e) => backend.setAutoSend(t.target, e.target.checked).then(setAuto, (error) => onSaid(String(error)))} />
-                Send by itself, {t.target === "lotw" ? "every 30 minutes" : "every 5 minutes"}
+                <input type="checkbox" aria-label={`Send to ${t.name} automatically`} checked={auto.some((a) => a.target === t.target)} onChange={(e) => backend.setAutoSend(t.target, e.target.checked).then(setAuto, (error) => onSaid(String(error)))} />
+                Send automatically, {t.target === "lotw" ? "every 30 minutes" : "every 5 minutes"}
               </label>
             )}
             {auto.filter((a) => a.target === t.target && a.held && t.on).map((a) => (
-              <p key={a.target} role="alert" className="text-xs text-amber">Stopped sending by itself. {a.held}. Put that right and press Send now to start it again.</p>
+              <p key={a.target} role="alert" className="text-xs text-amber">Automatic sending stopped. {a.held}. Correct that, then press Send now to start it again.</p>
             ))}
             {t.waiting + t.failed > 0 && <UnsentList backend={backend} target={t} own={own} onSaid={onSaid} onMarked={setTargets} />}
           </li>
         ))}
       </ul>
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -5107,7 +5135,7 @@ function UnsentList({ backend, target, own, onSaid, onMarked }: { backend: Backe
   return (
     <div role="group" aria-label={`Waiting for ${target.name}`} className="mt-1 text-xs text-muted">
       <div className="flex flex-wrap gap-1">
-        <Button size="sm" type="button" variant="ghost" aria-expanded={list !== null} onClick={() => setList(list ? null : [])}>{list ? "Hide the list" : "Show what waits"}</Button>
+        <Button size="sm" type="button" variant="ghost" aria-expanded={list !== null} onClick={() => setList(list ? null : [])}>{list ? "Hide the list" : "Show waiting contacts"}</Button>
         <Button size="sm" type="button" variant="ghost" onClick={() => backend.exportUnsent(target.target).then((out) => {
           if (!out) return
           onSaid(out.said)
@@ -5117,7 +5145,7 @@ function UnsentList({ backend, target, own, onSaid, onMarked }: { backend: Backe
           <Button size="sm" type="button" variant="outline" onClick={() => backend.markSent(target.target, written).then((next) => {
             setWritten([])
             onMarked(next)
-          }, (e) => onSaid(String(e)))}>I uploaded them: mark {written.length} as sent</Button>
+          }, (e) => onSaid(String(e)))}>Mark {written.length} as uploaded</Button>
         )}
       </div>
       {list && (
@@ -5340,10 +5368,9 @@ function LookupSection({ backend, settings, onSettings, onSaid }: { backend: Bac
     </label>
   )
   return (
-    <section aria-label="Callsign lookup" className="mb-6">
-      <h3 className="mb-2 text-sm font-medium">Callsign lookup</h3>
+    <SettingsGroup title="Callsign lookup">
       <p className="mb-2 text-xs text-muted">
-        Every service starts off. The ones that are on are told the call you look up, first to last, until nothing is missing. Your own log is always the backup. Answers are kept on this computer for when you are offline.
+        Finds the name and location behind a callsign. All are off until you turn them on. They are asked in this order until nothing is missing, and your own log comes last. Answers are kept on this computer for offline use.
       </p>
       <ol className="flex flex-col gap-2">
         {settings.order.map((source, i) => (
@@ -5361,18 +5388,18 @@ function LookupSection({ backend, settings, onSettings, onSaid }: { backend: Bac
         ))}
       </ol>
       <div className="mt-3 flex flex-col gap-1">
-        {box("Look a call up when I leave the call box", "auto")}
+        {box("Look up a call automatically when I leave the Call field", "auto")}
         {box("Fill the name, town, state and county of new contacts", "fill")}
         {box("Fill the grid too", "fillGrid", !settings.fill)}
       </div>
-      <p className="mt-1 text-xs text-muted">Only what you left blank is filled, never in a contest. For a portable call, a park or a summit only the name is. A grid from an address is cut to four characters. Each contact notes what was filled and by whom.</p>
+      <p className="mt-1 text-xs text-muted">Only empty fields are filled, and never in a contest. For a portable call, a park or a summit, only the name is filled. A grid from an address is cut to four characters. Each contact records what was filled and which service gave it.</p>
       {settings.kept > 0 && (
         <p className="mt-1 flex items-center gap-2 text-xs text-muted">
           Answers kept for {settings.kept} {settings.kept === 1 ? "call" : "calls"}
           <Button size="sm" variant="ghost" onClick={() => run(backend.clearLookups())}>Clear</Button>
         </p>
       )}
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -5414,8 +5441,8 @@ function LookupAccount({ backend, source, settings, onSettings }: { backend: Bac
         <Button size="sm" type="button" variant="outline" disabled={busy || !saved || secret !== ""} onClick={() => work(backend.checkLookup(source))}>{busy ? "Working…" : "Check"}</Button>
         {about.secret && saved && <Button size="sm" type="button" variant="ghost" disabled={busy} onClick={() => work(backend.setLookupAccount(source, "", null).then((next) => {
           onSettings(next)
-          return "Forgotten"
-        }))}>Forget</Button>}
+          return "Removed"
+        }))}>Remove</Button>}
       </div>
       {told && <p role="status" className="text-ink">{told}</p>}
     </form>
@@ -5462,18 +5489,18 @@ function ServiceFields({ backend, target, name, waiting, onSaid, onSent }: { bac
       }))
     }}>
       <div className="flex gap-2">
-        {box("call", "Station call", { maxLength: 20, className: "uppercase" })}
+        {box("call", "My callsign", { maxLength: 20, className: "uppercase" })}
         {box("secret", about.secret, { type: "password", maxLength: 500, placeholder: account.saved ? "Saved" : "" })}
       </div>
-      {target === "eqsl" && box("nickname", "QTH nickname, if you have several accounts", { maxLength: 100, className: "font-sans" })}
+      {target === "eqsl" && box("nickname", "QTH nickname, only if one call has several accounts", { maxLength: 100, className: "font-sans" })}
       <div className="flex flex-wrap gap-1">
         <Button size="sm" type="submit" variant="outline" disabled={!edit.call.trim() || !changed || busy !== ""}>Save</Button>
         {about.checks && <Button size="sm" type="button" variant="outline" disabled={!account.saved || changed || busy !== ""} onClick={() => work("check", backend.checkAccount(target))}>{busy === "check" ? "Checking…" : "Check"}</Button>}
         <Button size="sm" type="button" variant="outline" disabled={!account.saved || changed || !waiting || busy !== ""} onClick={() => work("send", backend.sendService(target), onSent)}>{busy === "send" ? "Sending…" : "Send now"}</Button>
         {account.saved && <Button size="sm" type="button" variant="ghost" disabled={busy !== ""} onClick={() => work("forget", backend.forgetAccount(target).then((all) => {
           show(all)
-          return "Forgotten"
-        }))}>Forget</Button>}
+          return "Removed"
+        }))}>Remove</Button>}
       </div>
       {told && <p role="status" className="text-ink">{told}</p>}
       <OtherCalls name={name} about={about.secret} secret calls={(account.others ?? []).map((o) => [o.call, ""])}
@@ -5530,7 +5557,7 @@ function GridRecord({ grid }: { grid: string }) {
   }, [open, grid])
   return (
     <details className="text-xs text-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer">Record of grids</summary>
+      <summary className="cursor-pointer">Earlier grid squares</summary>
       {list.length ? (
         <ol className="max-h-32 overflow-auto pt-1 select-text">{list.map((c) => <li key={c.at}>{gridTime(c.at)}: {c.grid ? <span className="font-mono">{c.grid}</span> : "no grid"}{c.from === "gps" ? ", from GPS" : ""}</li>)}</ol>
       ) : <p className="pt-1">No grid was set yet.</p>}
@@ -5582,15 +5609,15 @@ function ProfileForm({
       }}
     >
       <div className="grid grid-cols-2 gap-2">
-        {field("call", "Station call")}
-        {field("operator", "Operator", "same as call")}
-        {field("grid", "Grid")}
-        {field("power", "Power, W")}
+        {field("call", "My callsign")}
+        {field("operator", "Operator", "Same as my callsign")}
+        {field("grid", "My grid square")}
+        {field("power", "Power in watts")}
         {field("antenna", "Antenna")}
-        {field("rig", "Rig")}
+        {field("rig", "Radio")}
       </div>
       {gps && gps !== edit.grid && (
-        <p className="text-xs text-muted">GPS says {gps}.{" "}
+        <p className="text-xs text-muted">GPS reports {gps}.{" "}
           <Button size="sm" type="button" variant="ghost" onClick={() => setEdit({ ...edit, grid: gps })}>Fill in</Button>
         </p>
       )}
@@ -5676,16 +5703,16 @@ function FetchConfirmations({ backend, source, busy, onFetch }: { backend: Backe
       )}
       {account.saved && !edit && (
         <div className="flex flex-wrap items-center gap-1">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => onFetch(false).then(load)}>{busy ? "Working…" : account.fetchedMs ? "Fetch new" : "Fetch all"}</Button>
-          {account.fetchedMs > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onFetch(true).then(load)}>Fetch all again</Button>}
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => onFetch(false).then(load)}>{busy ? "Working…" : account.fetchedMs ? "Download new" : "Download all"}</Button>
+          {account.fetchedMs > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onFetch(true).then(load)}>Download all again</Button>}
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEdit({ call: account.call, secret: "" })}>Account…</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => backend.forgetAccount(source).then(show, (e) => setProblem(String(e)))}>Forget</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => backend.forgetAccount(source).then(show, (e) => setProblem(String(e)))}>Remove</Button>
         </div>
       )}
       {problem && <p role="alert" className="text-amber">{problem}</p>}
       <p>
         {account.saved
-          ? `${account.fetchedMs ? `Last fetched ${new Date(account.fetchedMs).toISOString().slice(0, 16).replace("T", " ")} UTC` : "Never fetched"} as ${account.call}.${account.problem ? ` The last try failed: ${account.problem}.` : ""}`
+          ? `${account.fetchedMs ? `Last downloaded ${new Date(account.fetchedMs).toISOString().slice(0, 16).replace("T", " ")} UTC` : "Never downloaded"} as ${account.call}.${account.problem ? ` The last try failed: ${account.problem}.` : ""}`
           : `The password is kept in this computer's password store. ${name} takes it in the address of a secure connection.`}
       </p>
     </div>
@@ -5723,7 +5750,7 @@ function ReadConfirmations({ backend, onChanged, onContact }: { backend: Backend
             <option value="eqsl">eQSL</option>
           </select>
         </label>
-        <Button size="sm" variant="outline" disabled={reading} onClick={() => read(backend.readConfirmations(source))}>Read file…</Button>
+        <Button size="sm" variant="outline" disabled={reading} onClick={() => read(backend.readConfirmations(source))}>Open file…</Button>
       </div>
       <FetchConfirmations key={source} backend={backend} source={source} busy={reading} onFetch={(all) => read(backend.fetchConfirmations(source, all))} />
       {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
@@ -5798,7 +5825,7 @@ function QslPanel({
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
 
   return (
-    <div className="flex max-h-[70vh] flex-col gap-4 overflow-auto text-sm">
+    <div className="flex flex-col gap-4 text-sm">
       <ReadConfirmations backend={backend} onChanged={onChanged} onContact={onContact} />
       <section aria-label="Queue cards" className="flex flex-wrap items-end gap-2">
         <label className={label}>
@@ -6428,7 +6455,7 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
                             aria-label={`Keep ${side.deleted ? "deleted" : "this version"}: ${row.call}, ${sideTitle(side)}`}
                             onClick={() => keep(c.contact, side)}
                           >
-                            {side.deleted ? "Keep deleted" : "Keep this"}
+                            {side.deleted ? "Keep deleted" : "Save this view"}
                           </Button>
                         </td>
                       ))}
@@ -6886,78 +6913,6 @@ function ActivityPanel({
         <span role="status" className="text-xs text-muted">{said}</span>
       </div>
     </section>
-  )
-}
-
-/** A dialog or the settings drawer. Esc closes it; focus moves in and back. */
-function Layer({
-  label,
-  onClose,
-  drawer = false,
-  wide = false,
-  children,
-}: {
-  label: string
-  onClose: () => void
-  drawer?: boolean
-  wide?: boolean
-  children: React.ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const backdrop = useRef(false)
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
-    ref.current?.focus()
-    return () => before?.focus()
-  }, [])
-  return (
-    <div className="fixed inset-0 z-10 bg-black/40"
-      onPointerDownCapture={e => { backdrop.current = e.button === 0 && e.target === e.currentTarget }}
-      onPointerCancel={() => { backdrop.current = false }}
-      onClick={e => { if (backdrop.current && e.target === e.currentTarget) onClose() }}>
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.defaultPrevented) return
-          if (e.key === "Tab") {
-            const panel = e.currentTarget
-            const items = [...panel.querySelectorAll<HTMLElement>("a[href],button,input,select,summary,textarea,[tabindex]")]
-              .filter(item => item.tabIndex >= 0 && !item.matches(":disabled") && item.getClientRects().length)
-              // Tab stops once in a group of radio buttons, at the chosen one.
-              .filter((item, _, all) => !(item instanceof HTMLInputElement) || item.type !== "radio" || !item.name || item.checked
-                || !all.some(other => other instanceof HTMLInputElement && other.type === "radio" && other.name === item.name && other.checked))
-            const edge = e.shiftKey ? items[0] : items.at(-1)
-            if (document.activeElement === panel || document.activeElement === edge) {
-              e.preventDefault()
-              const next = e.shiftKey ? items.at(-1) : items[0]
-              next?.focus()
-            }
-            return
-          }
-          if (e.key !== "Escape") return
-          e.preventDefault()
-          e.stopPropagation()
-          onClose()
-        }}
-        className={cn(
-          "absolute border border-line bg-panel p-5 shadow-lg",
-          drawer ? "inset-y-0 right-0 w-[28rem] max-w-full overflow-auto" : cn("left-1/2 top-24 max-h-[calc(100vh-7rem)] max-w-[95vw] -translate-x-1/2 overflow-y-auto rounded-lg", wide ? "w-[52rem]" : "w-[32rem]"),
-        )}
-      >
-        <div className="sticky -top-5 z-10 mb-4 flex items-center justify-between gap-3 border-b border-line bg-panel py-3">
-          <h2 className="font-semibold">{label}</h2>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Close
-          </Button>
-        </div>
-        {children}
-      </div>
-    </div>
   )
 }
 

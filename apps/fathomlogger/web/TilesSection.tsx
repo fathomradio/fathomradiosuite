@@ -1,12 +1,11 @@
-import { Button } from "@fathom/ui"
+import { Button, SettingsGroup } from "@fathom/ui"
 
 import { LABELS, moveTile, resizeTile, USUAL_TILES, type Tiles } from "./tiles.ts"
 
 /** Show, hide, order and size the boxes of the entry line. */
 export function TilesSection({ tiles, onChange }: { tiles: Tiles; onChange: (next: Tiles) => void }) {
   return (
-    <section aria-label="Entry line boxes" className="mb-6">
-      <h3 className="mb-2 text-sm font-medium">Entry line</h3>
+    <SettingsGroup title="Entry fields">
       <ul className="mb-2 flex flex-col text-sm">
         {tiles.order.map((f, i) => (
           <li key={f} className="flex items-center gap-1">
@@ -22,8 +21,8 @@ export function TilesSection({ tiles, onChange }: { tiles: Tiles; onChange: (nex
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="ghost" onClick={() => onChange(USUAL_TILES)}>Reset entry line</Button>
-      <p className="mt-1 text-xs text-muted">Tab follows this order. A hidden box shows itself when it holds something that would be logged, or when a contest asks for it.</p>
-    </section>
+      <Button size="sm" variant="ghost" className="self-start" onClick={() => onChange(USUAL_TILES)}>Reset entry fields</Button>
+      <p className="mt-1 text-xs text-muted">Choose the fields and their order. Tab moves through them in this order. A hidden field appears when it holds something that would be logged, or when a contest needs it.</p>
+    </SettingsGroup>
   )
 }

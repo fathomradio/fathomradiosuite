@@ -21,7 +21,7 @@ const mayUse = (view: AlertFeeds, sources: string[]) => {
   return ALERT_FEEDS.some(([feed]) => view[feed] && from[feed])
 }
 
-export const ALERT_FEEDS = [["cluster", "From clusters and RBN"], ["suite", "From suite apps"], ["parks", "From the park and WWFF sites"]] as const
+export const ALERT_FEEDS = [["cluster", "From clusters and RBN"], ["suite", "From other Fathom apps"], ["parks", "From the park and WWFF sites"]] as const
 
 type Due = { call: string; band: string; mode: string; kind: string; why: string }
 

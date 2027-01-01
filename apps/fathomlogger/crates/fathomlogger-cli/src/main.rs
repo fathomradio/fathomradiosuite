@@ -7,12 +7,15 @@
 
 mod catalog;
 mod field;
+mod help;
 mod listen;
 mod logbook;
 mod telnet;
 use std::env;
 use std::fs;
 use std::process::ExitCode;
+
+use help::USAGE;
 
 use fathomlogger_adif::{write_cabrillo, CabrilloLog, LineShape};
 use fathomlogger_core::{Band, Callsign, Mode, Qso, UtcDate, UtcTime};
@@ -33,60 +36,67 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Vec<String>) -> Result<String, String> {
-    let mut iter = args.into_iter();
-    let command = iter.next();
-    match command.as_deref() {
-        None | Some("help") | Some("--help") | Some("-h") => Ok(help()),
-        Some("version") | Some("--version") => {
-            Ok(concat!("fathomlogger ", env!("CARGO_PKG_VERSION")).into())
-        }
-        Some("telnet") => telnet::run(iter.collect()),
-        Some("field") => field::run(iter.collect()),
-        Some("path") => fathomlogger_db::default_logbook_path()
+    let command = args.first().map_or("help", String::as_str).to_string();
+    match command.as_str() {
+        "--help" | "-h" => return help::help(None),
+        "help" => return help::help(args.get(1).map(String::as_str)),
+        "version" | "--version" | "-V" => return Ok(help::version()),
+        _ => {}
+    }
+    if args[1..].iter().any(|a| a == "--help" || a == "-h") {
+        return help::help(Some(&command));
+    }
+    start(&command, args[1..].to_vec()).map_err(|error| help::explain(&command, error))
+}
+
+fn start(command: &str, args: Vec<String>) -> Result<String, String> {
+    match command {
+        "telnet" => telnet::run(args),
+        "field" => field::run(args),
+        "path" => fathomlogger_db::default_logbook_path()
             .map(|p| p.display().to_string())
             .ok_or_else(|| "no config folder; set FATHOMLOGGER_DB".to_string()),
-        Some("profile") => catalog::profile(iter.collect()),
-        Some("parks") => catalog::parks(iter.collect()),
-        Some("summits") => catalog::summits(iter.collect()),
-        Some("import") => logbook::import(iter.collect()),
-        Some("search") => logbook::search(iter.collect()),
-        Some("export") => logbook::export(iter.collect()),
-        Some("listen") => listen::listen(iter.collect()),
-        Some("review") => listen::review(iter.collect()),
-        Some("station") => Ok(
+        "profile" => catalog::profile(args),
+        "parks" => catalog::parks(args),
+        "summits" => catalog::summits(args),
+        "import" => logbook::import(args),
+        "search" => logbook::search(args),
+        "export" => logbook::export(args),
+        "listen" => listen::listen(args),
+        "review" => listen::review(args),
+        "station" => Ok(
             match fathomlogger_ipc::station().map_err(|e| e.to_string())? {
                 fathomlogger_ipc::StationLink::Live(_) => "connected".into(),
                 fathomlogger_ipc::StationLink::Standalone { .. } => "standalone".into(),
             },
         ),
-        Some("check-adif") => {
-            let path = iter.next().ok_or("usage: fathomlogger check-adif FILE")?;
-            let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
+        "check-adif" => {
+            let path = args.first().ok_or(USAGE)?;
+            let text = fs::read_to_string(path).map_err(|err| format!("{path}: {err}"))?;
             let file = fathomlogger_adif::parse(&text).map_err(|err| err.to_string())?;
             let qsos = file.qsos().map_err(|err| err.to_string())?;
             Ok(format!("records: {}", qsos.len()))
         }
-        Some("cabrillo") => cabrillo(iter.collect()),
-        Some("from-cabrillo") => from_cabrillo(iter.collect()),
-        Some("validate") => validate(iter.collect()),
-        Some(other) => Err(format!("unknown command `{other}`\n{}", help())),
+        "cabrillo" => cabrillo(args),
+        "from-cabrillo" => from_cabrillo(args),
+        "validate" => validate(args),
+        _ => Err(USAGE.into()),
     }
 }
 
 /// A Cabrillo log as ADIF on standard output.
 fn from_cabrillo(args: Vec<String>) -> Result<String, String> {
-    let usage = "usage: fathomlogger from-cabrillo FILE [--digital MODE]";
     let mut path = None;
     let mut digital = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--digital" => digital = Some(args.next().ok_or(usage)?),
+            "--digital" => digital = Some(args.next().ok_or(USAGE)?),
             _ if path.is_none() => path = Some(arg),
-            _ => return Err(usage.into()),
+            _ => return Err(USAGE.into()),
         }
     }
-    let path = path.ok_or(usage)?;
+    let path = path.ok_or(USAGE)?;
     let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
     let log = fathomlogger_adif::read_cabrillo(&text, digital.as_deref())?;
     Ok(fathomlogger_adif::write(
@@ -99,10 +109,7 @@ fn cabrillo(args: Vec<String>) -> Result<String, String> {
         .first()
         .filter(|arg| !arg.starts_with("--"))
         .cloned()
-        .ok_or(
-            "usage: fathomlogger from-cabrillo FILE [--digital MODE]
-fathomlogger cabrillo FILE --call CALL --contest CONTEST",
-        )?;
+        .ok_or(USAGE)?;
     let flags = parse_flags(
         &args[1..],
         &[
@@ -215,33 +222,6 @@ fn parse_flags<'a>(
         }
     }
     Ok(flags)
-}
-
-fn help() -> String {
-    "\
-fathomlogger version
-fathomlogger station
-fathomlogger path
-fathomlogger profile DB [--call CALL] [--operator CALL] [--grid GRID] [--power WATTS] [--antenna TEXT] [--rig TEXT] [--park REF[,REF...] | --summit REF | --home]
-fathomlogger parks import DB FILE.csv | parks search DB QUERY
-fathomlogger summits import DB FILE.csv | summits search DB QUERY
-fathomlogger import DB FILE.adi
-fathomlogger search DB [QUERY] [--limit N]
-fathomlogger export DB FILE.adi [--force]
-fathomlogger listen DB [--seconds N] [--station 127.0.0.1:PORT]
-fathomlogger review DB [--dismiss ID]
-fathomlogger telnet CALL [--practice]
-fathomlogger field key KEY
-fathomlogger field id
-fathomlogger field save DB KEY EVENT_ID CONTACT.adi
-fathomlogger field sync DB KEY DIRECTORY
-fathomlogger field export|import|verify DB KEY SNAPSHOT
-fathomlogger field conflicts DB KEY
-fathomlogger field resolve DB KEY CONTACT VERSION
-fathomlogger check-adif FILE
-fathomlogger cabrillo FILE --call CALL --contest CONTEST --operator CATEGORY --band BAND --power POWER [--score N] [--grid GRID] [--operators CALLS]
-fathomlogger validate --call CALL --date YYYYMMDD --time HHMMSS [--band 20M] [--mode CW] [--freq 14.025]"
-        .into()
 }
 
 #[cfg(test)]

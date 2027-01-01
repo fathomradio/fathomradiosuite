@@ -1,5 +1,5 @@
 // Whether the operator is heard now in the country of a spotted station: by the
-// reports of the last hour that the app keeps. It asks nobody.
+// reports of the last hour that the app keeps. Nothing is sent or asked for.
 
 import type { SpotRow } from "./bus.ts"
 import type { RosterRow } from "./rules.ts"

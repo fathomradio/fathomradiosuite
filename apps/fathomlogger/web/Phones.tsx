@@ -63,7 +63,7 @@ export function Phones({ backend, field }: { backend: Backend; field: string }) 
               {p.saved && <>
                 {ALERT_FEEDS.map(([feed, label]) => <label key={feed} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={p[feed]} disabled={busy} onChange={(e) => set({ [feed]: e.target.checked })} />{label}</label>)}
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(backend.testPhone(p.service), `${about.name} took the test message. Look at your phone.`)}>Send a test</Button>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(backend.forgetPhone(p.service), `${about.name} is forgotten`)}>Forget</Button>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(backend.forgetPhone(p.service), `${about.name} was removed`)}>Remove</Button>
               </>}
               {!account && <Button size="sm" variant="ghost" onClick={() => setTyped({ ...typed, [p.service]: EMPTY })}>{p.saved ? "Change account…" : "Add account…"}</Button>}
             </div>

@@ -118,7 +118,7 @@ function next(own: ReadonlyMap<string, number>, seen: Seen): Step {
 
 export function start(seen: Seen): Step {
   if (seen.stop) return { end: seen.stop }
-  if (!seen.dial) return { end: "the radio does not answer" }
+  if (!seen.dial) return { end: "the radio is not responding" }
   if (seen.entry) return { end: "finish or clear the entry line first" }
   return next(new Map(), seen)
 }
@@ -143,10 +143,10 @@ export function step(scan: Scan, settings: ScanSettings, seen: Seen): Step {
   const there = dial !== null && Math.abs(dial.freqHz - scan.freqHz) <= NEAR_HZ
   if (scan.phase === "going") {
     if (there) return { scan: { ...scan, phase: "listening", since: now, arrived: now } }
-    return now - scan.since > ARRIVE_MS ? { end: "the radio did not go there" } : { scan }
+    return now - scan.since > ARRIVE_MS ? { end: "the radio did not change frequency" } : { scan }
   }
-  if (!dial) return { end: "the radio does not answer" }
-  if (!there) return { end: "the dial was turned" }
+  if (!dial) return { end: "the radio is not responding" }
+  if (!there) return { end: "the radio was tuned by hand" }
   // With a call in the entry line it waits, and goes on when that is logged or cleared.
   if (seen.entry) return scan.phase === "busy" ? { scan } : { scan: { ...scan, phase: "busy", since: now } }
   if (scan.phase === "busy") return next(scan.visited, seen)

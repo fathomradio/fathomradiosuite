@@ -2,9 +2,9 @@ import type { FileView, LogbookService, LogFile } from "./api.ts"
 
 /** The choices for each log file. */
 export const WHEN = [
-  ["atStart", "Load at start"],
-  ["onConnect", "Load when an app connects"],
-  ["onChange", "Follow while loaded"],
+  ["atStart", "Open when FathomLogger starts"],
+  ["onConnect", "Open when another app connects"],
+  ["onChange", "Keep reading new contacts while open"],
   ["toolbar", "Button in the top bar"],
   ["add", "Add what is missing to my log"],
   ["send", "and queue it for uploads"],

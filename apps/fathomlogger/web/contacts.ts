@@ -133,7 +133,7 @@ export type FixKind = BulkFix["kind"]
 export const FIX_KINDS: [FixKind, string, string][] = [
   ["band", "Band", "20M"],
   ["mode", "Mode", "CW"],
-  ["stationCall", "Station call", "empty clears it"],
+  ["stationCall", "My callsign", "empty clears it"],
   ["operator", "Operator", "empty clears it"],
   ["myRef", "My park or summit", "US-9998, or empty to clear"],
   ["shiftTime", "Move time by minutes", "60 or -60"],

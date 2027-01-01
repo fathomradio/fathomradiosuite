@@ -103,7 +103,7 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "program": return s.decode?.program
     case "rank": return s.judged && s.judged.rank > 0 && <span className="tabular-nums" title={s.judged.reasons.join("; ")}>{s.judged.rank}</span>
     case "chance": return s.judged && s.judged.chance !== "unknown" && <span className="text-xs" title={s.judged.reasons.join("; ")}>{s.judged.chance}</span>
-    case "callers": return s.judged && (s.judged.callers !== null ? <span className="tabular-nums" title="Stations read calling it in the last 2 minutes">{s.judged.callers}</span> : s.judged.busy && <span className="text-xs text-muted" title="By its comment or its many spotters">may be busy</span>)
+    case "callers": return s.judged && (s.judged.callers !== null ? <span className="tabular-nums" title="Stations heard calling it in the last 2 minutes">{s.judged.callers}</span> : s.judged.busy && <span className="text-xs text-muted" title="By its comment or its many spotters">may be busy</span>)
     case "trust": return s.trust && <span className="whitespace-nowrap text-xs" title={`Reported by ${s.reporters} ${s.reporters === 1 ? "station" : "stations"}`}>{s.trust} <span className="text-muted">{s.reporters}</span></span>
   }
 }
@@ -207,7 +207,7 @@ export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, 
 /** Choose the columns, their order and how each one looks. */
 export function ColumnsPanel({ layout, field, onChange }: { layout: Layout; field: string; onChange: (next: Layout) => void }) {
   return (
-    <div className="flex max-h-[70vh] flex-col gap-3 overflow-auto text-sm">
+    <div className="flex flex-col gap-3 text-sm">
       <p className="text-xs text-muted">The call comes first and stays in view. Choose a heading in the list to sort by it, again to turn it around, and once more for the newest first.</p>
       <ul aria-label="Columns">
         {layout.order.map((c, i) => (

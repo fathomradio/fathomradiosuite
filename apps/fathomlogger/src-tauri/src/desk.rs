@@ -2644,7 +2644,7 @@ impl Desk {
             .logbook
             .default_profile()
             .map_err(err)?
-            .ok_or("set the station call in Settings first")?;
+            .ok_or("set your callsign in Settings first")?;
         let id = setup.id()?;
         let text = self.with_session(setup, |session| {
             let written = setup.definition.as_ref().map_or_else(
@@ -2718,7 +2718,7 @@ impl Desk {
             .logbook
             .default_profile()
             .map_err(err)?
-            .ok_or("set the station call in Settings first")?;
+            .ok_or("set your callsign in Settings first")?;
         let given = |tag: &str| header.more.get(tag).map_or("", |v| v.trim());
         let assisted = match given("CATEGORY-ASSISTED") {
             "ASSISTED" => true,
@@ -2800,7 +2800,7 @@ impl Desk {
             .logbook
             .default_profile()
             .map_err(err)?
-            .ok_or("set the station call in Settings first")?;
+            .ok_or("set your callsign in Settings first")?;
         if let Some(tag) = header
             .fields
             .keys()
@@ -3388,7 +3388,7 @@ impl Desk {
             .logbook
             .default_profile()
             .map_err(err)?
-            .ok_or("set the station call in Settings first")?;
+            .ok_or("set your callsign in Settings first")?;
         let text = |v: &Option<String>| v.as_deref().unwrap_or("").trim().to_string();
         let helper = match text(&seat.helper) {
             t if t.is_empty() => None,

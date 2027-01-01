@@ -107,7 +107,7 @@ export const FEEDS = [
   ["", "Every feed"],
   ["cluster", "Cluster"],
   ["rbn", "RBN"],
-  ["suite", "Suite apps"],
+  ["suite", "Other Fathom apps"],
   ["pota", "Park site"],
   ["wwff", "WWFF site"],
 ] as const

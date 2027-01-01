@@ -347,7 +347,7 @@ impl Uploads {
             return Err("type the password or key for that call".into());
         }
         if self.account(target)?.call == call {
-            return Err(format!("{call} is the usual call already"));
+            return Err(format!("{call} is the default call already"));
         }
         let mut others = self.others(target);
         if !others.iter().any(|o| o.call == call) {
@@ -491,7 +491,7 @@ impl Uploads {
         let call = plain_call(call)?;
         let now = self.choice().lotw.clone();
         if now.call == call {
-            return Err(format!("{call} is the usual call already"));
+            return Err(format!("{call} is the default call already"));
         }
         let mut others = now.others;
         others.retain(|p| p.call != call);

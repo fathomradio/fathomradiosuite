@@ -145,7 +145,7 @@ export function fillMessage(
   cut: boolean,
 ): Filled {
   const fields: Record<string, [string, string]> = {
-    MYCALL: [values.myCall, "Set the station call in Settings first"],
+    MYCALL: [values.myCall, "Set your callsign in Settings first"],
     CALL: [values.call, "Type a call first"],
     RST: [cut ? cutNumbers(values.rst) : values.rst, "Fill in the sent report first"],
     EXCH: [cut ? cutNumbers(values.exch) : values.exch, "Fill in the exchange sent first"],

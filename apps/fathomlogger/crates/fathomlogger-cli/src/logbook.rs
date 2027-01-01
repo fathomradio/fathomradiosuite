@@ -12,13 +12,10 @@
 use std::fs;
 use std::path::Path;
 
+use crate::help::USAGE;
 use fathomlogger_adif::AdifFile;
 use fathomlogger_core::{spawn_logbook, LogbookHandle, Qso, Saved, SourceKey};
 use fathomlogger_db::SqliteLogbook;
-
-const IMPORT_USAGE: &str = "usage: fathomlogger import DB FILE.adi";
-const SEARCH_USAGE: &str = "usage: fathomlogger search DB [QUERY] [--limit N]";
-const EXPORT_USAGE: &str = "usage: fathomlogger export DB FILE.adi [--force]";
 
 /// Rows `search` prints unless `--limit` says otherwise.
 const DEFAULT_LIMIT: usize = 50;
@@ -32,7 +29,7 @@ fn open(path: &str) -> Result<LogbookHandle, String> {
 
 pub fn import(args: Vec<String>) -> Result<String, String> {
     let [db, file] = args.as_slice() else {
-        return Err(IMPORT_USAGE.into());
+        return Err(USAGE.into());
     };
     let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let adif = fathomlogger_adif::parse(&text).map_err(|e| format!("{file}: {e}"))?;
@@ -93,10 +90,7 @@ pub fn import(args: Vec<String>) -> Result<String, String> {
 
 pub fn search(args: Vec<String>) -> Result<String, String> {
     let mut args = args.into_iter();
-    let db = args
-        .next()
-        .filter(|a| !a.starts_with("--"))
-        .ok_or(SEARCH_USAGE)?;
+    let db = args.next().filter(|a| !a.starts_with("--")).ok_or(USAGE)?;
     let mut words = Vec::new();
     let mut limit = DEFAULT_LIMIT;
     while let Some(arg) = args.next() {
@@ -105,9 +99,9 @@ pub fn search(args: Vec<String>) -> Result<String, String> {
                 .next()
                 .and_then(|v| v.parse::<usize>().ok())
                 .filter(|n| *n > 0)
-                .ok_or(SEARCH_USAGE)?;
+                .ok_or(USAGE)?;
         } else if arg.starts_with("--") {
-            return Err(SEARCH_USAGE.into());
+            return Err(USAGE.into());
         } else {
             words.push(arg);
         }
@@ -127,7 +121,7 @@ pub fn export(args: Vec<String>) -> Result<String, String> {
     let (db, file, force) = match args.as_slice() {
         [db, file] => (db, file, false),
         [db, file, flag] if flag == "--force" => (db, file, true),
-        _ => return Err(EXPORT_USAGE.into()),
+        _ => return Err(USAGE.into()),
     };
     if !force && Path::new(file).exists() {
         return Err(format!("{file} already exists; pass --force to replace it"));

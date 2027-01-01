@@ -48,7 +48,7 @@ export const dtText = (ms: number) => `${ms > 0 ? "+" : ms < 0 ? "−" : ""}${(M
 /** What a decoder program does now, in words. */
 export function doing(d: Decoder): string {
   if (d.transmitting) return `Transmitting${d.txMessage ? `: ${d.txMessage}` : ""}`
-  if (d.dxCall) return `Set to work ${d.dxCall}${d.txEnabled ? ", sends in its turn" : ""}`
+  if (d.dxCall) return `Set to call ${d.dxCall}${d.txEnabled ? ", sends in its turn" : ""}`
   return "Receiving"
 }
 

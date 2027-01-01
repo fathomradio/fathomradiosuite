@@ -8,16 +8,11 @@
 use std::collections::BTreeMap;
 use std::fs;
 
+use crate::help::USAGE;
 use fathomlogger_core::{
     LogbookStore, ParkRef, ProfileEdit, ProfilePlace, StationProfile, SummitRef,
 };
 use fathomlogger_db::{CatalogPlace, SqliteLogbook};
-
-const PROFILE_USAGE: &str = "usage: fathomlogger profile DB [--call CALL] [--operator CALL] \
-[--grid GRID] [--power WATTS] [--antenna TEXT] [--rig TEXT] [--park REF[,REF...] | --summit REF | --home]";
-const PARKS_USAGE: &str = "usage: fathomlogger parks import DB FILE.csv | parks search DB QUERY";
-const SUMMITS_USAGE: &str =
-    "usage: fathomlogger summits import DB FILE.csv | summits search DB QUERY";
 
 /// Catalog rows `search` prints.
 const SEARCH_LIMIT: usize = 25;
@@ -31,9 +26,9 @@ fn open(path: &str) -> Result<SqliteLogbook, String> {
 /// Show the default station profile, or change it. Options not given keep
 /// their current value; `--home` clears the park or summit.
 pub fn profile(args: Vec<String>) -> Result<String, String> {
-    let (db, rest) = args.split_first().ok_or(PROFILE_USAGE)?;
+    let (db, rest) = args.split_first().ok_or(USAGE)?;
     if db.starts_with("--") {
-        return Err(PROFILE_USAGE.into());
+        return Err(USAGE.into());
     }
     let mut flags = BTreeMap::new();
     let mut home = false;
@@ -54,7 +49,7 @@ pub fn profile(args: Vec<String>) -> Result<String, String> {
             "--summit",
         ];
         if !VALUED.contains(&name.as_str()) {
-            return Err(PROFILE_USAGE.into());
+            return Err(USAGE.into());
         }
         let value = iter
             .next()
@@ -135,13 +130,6 @@ enum Catalog {
 }
 
 impl Catalog {
-    fn usage(self) -> &'static str {
-        match self {
-            Catalog::Parks => PARKS_USAGE,
-            Catalog::Summits => SUMMITS_USAGE,
-        }
-    }
-
     /// Header names accepted for the reference, name and detail columns,
     /// in order of preference, compared without case.
     fn columns(self) -> [&'static [&'static str]; 3] {
@@ -180,7 +168,7 @@ fn catalog(kind: Catalog, args: Vec<String>) -> Result<String, String> {
             }
             Ok(hits.iter().map(place).collect::<Vec<_>>().join("\n"))
         }
-        _ => Err(kind.usage().into()),
+        _ => Err(USAGE.into()),
     }
 }
 

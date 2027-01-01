@@ -1,4 +1,4 @@
-import { Button, canPicture, InternetList, KeyList, LogView, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
+import { Button, HelpWindow, LogView, Manual, SupportReport, type HelpTab } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import type { Part } from "@fathom/ui/support"
 import { useEffect, useState } from "react"
@@ -6,34 +6,33 @@ import { useEffect, useState } from "react"
 import README from "../README.md?raw"
 import type { Backend } from "./api.ts"
 import type { BusView } from "./bus.ts"
+import { windowZoom } from "./zoom.ts"
 import { supportReport, type AppFacts } from "./support.ts"
 
 /** Parts for people who build the app rather than use it stay out. */
 const MANUAL = articles(README, ["What the engine does", "Layout", "Building", "License"])
 const PLACE_KEY = "fathomlogger.help.place"
-const TAB_KEY = "fathomlogger.help.tab"
-type Tab = "manual" | "keys" | "app"
+const MAP_KEYS = [["1 to 4", "Show or hide a layer, as numbered above the map"], ["Alt+1 to Alt+6", "Go to a saved view"], ["Arrow keys", "Move the map"], ["+ / −", "Zoom in or out"], ["0", "The whole map"]] as const
 
-function readTab(): Tab {
-  const v = localStorage.getItem(TAB_KEY)
-  return v === "manual" || v === "app" ? v : "keys"
-}
-
-const MAP_KEYS = [["1 to 4", "Show or hide a layer, as numbered above the map"], ["Alt+1 to Alt+6", "Go to a kept view"], ["Arrow keys", "Move the map"], ["+ / −", "Zoom in or out"], ["0", "The whole map"]] as const
+const START = [
+  "Press **Set my callsign…** at the top and enter your callsign and grid square. Every contact you log carries them.",
+  "Connect the radio on the Station page to have frequency and mode filled in. Without it, type them at the top.",
+  "Type the other station's callsign in **Call**. You see at once whether you worked them before.",
+  "Correct the signal reports if needed, then press **Enter** or **Log contact**. The contact appears in the log below.",
+  "To fix or delete a contact, double-click it in the log.",
+  "To bring in an earlier log, open **Settings**, then **Log files**, and press **Import ADIF…**. Uploads to LoTW, eQSL and others are under **Online services**, and start only when you turn them on.",
+]
 
 /** The manual, the keys, and what to send when something is wrong. */
-export function HelpPanel({ backend, keys, bus, offline, known }: { backend: Backend; keys: readonly [string, string][]; bus: BusView; offline: boolean; known: readonly (string | null | undefined)[] }) {
-  const [tab, setTab] = useState(readTab)
-  useEffect(() => localStorage.setItem(TAB_KEY, tab), [tab])
+export function HelpPanel({ open, onClose, keys, ...about }: { open: HelpTab | null; onClose: () => void; backend: Backend; keys: readonly [string, string][]; bus: BusView; offline: boolean; known: readonly (string | null | undefined)[] }) {
   return (
-    <div className="flex flex-col gap-3 text-sm">
-      <div role="group" aria-label="Help" className="flex flex-wrap gap-1">
-        {([["manual", "Manual"], ["keys", "Keyboard shortcuts"], ["app", "About and support"]] as const).map(([id, name]) => (
-          <Button key={id} size="sm" variant={tab === id ? "outline" : "ghost"} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</Button>
-        ))}
-      </div>
-      {tab === "manual" ? <Manual articles={MANUAL} storageKey={PLACE_KEY} /> : tab === "keys" ? <KeyList app="FathomLogger" groups={[{ title: "Logging", keys }, { title: "Window", keys: [...ZOOM_KEYS, ...(canPicture() ? PICTURE_KEYS : [])] }, { title: "Map, while it has the focus", keys: MAP_KEYS }]} /> : <ThisApp backend={backend} bus={bus} offline={offline} known={known} />}
-    </div>
+    <HelpWindow
+      app="FathomLogger" start={START} desktop={windowZoom !== null} open={open} onClose={onClose}
+      manual={<Manual articles={MANUAL} storageKey={PLACE_KEY} />}
+      keys={[{ title: "Logging", keys }, { title: "Map, while it has the focus", keys: MAP_KEYS }]}
+      internetNote="Stay offline, in Settings under System, pauses all of them at once."
+      about={<ThisApp {...about} />}
+    />
   )
 }
 
@@ -56,7 +55,7 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
     const rig = bus.rig
     return supportReport({
       now: Date.now(), facts: facts!, engine: navigator.userAgent, offline, station: bus.connected,
-      radio: !rig ? "none" : rig.stale ? "does not answer" : "answers", known: own,
+      radio: !rig ? "none" : rig.stale ? "not responding" : "answers", known: own,
       parts: [...all.flat(), { name: "DX cluster", on: !!bus.clusters?.length }, { name: "Heard stations", on: bus.historyOn, problem: bus.historyProblem }],
     })
   }
@@ -66,17 +65,12 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
       {facts && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
           <dt className="text-muted">Version</dt><dd>{facts.version}, {facts.os} {facts.arch}</dd>
-          <dt className="text-muted">Station program</dt><dd>{bus.connected ? "Connected" : "Not connected"}</dd>
+          <dt className="text-muted">Fathom Station</dt><dd>{bus.connected ? "Connected" : "Not connected"}</dd>
           <dt className="text-muted">Log</dt>
           <dd className="flex flex-wrap items-center gap-2"><code className="break-all font-mono text-xs">{facts.path || "Not in a file"}</code>
-            {facts.path && <Button size="sm" variant="outline" onClick={() => attempt(backend.showLogFile(), "")}>Show the file</Button>}</dd>
+            {facts.path && <Button size="sm" variant="outline" onClick={() => attempt(backend.showLogFile(), "")}>Show in folder</Button>}</dd>
         </dl>
       )}
-      <section>
-        <h3 className="mb-2 font-medium">Network activity</h3>
-        <InternetList app="FathomLogger" />
-        <p className="mt-2 text-muted">Keep off the internet, in Settings under Going offline, pauses all of them at once.</p>
-      </section>
       <SupportReport make={make} known={own} save={(text) => backend.saveReport(text)} name="fathomlogger-report" disabled={!facts} />
       <LogView look={backend.diagnosis} openFolder={backend.showDataFolder} known={own} />
       {said && <p role="status" className="text-xs text-muted">{said}</p>}

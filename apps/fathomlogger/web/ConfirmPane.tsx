@@ -24,7 +24,7 @@ export function ConfirmPane({ backend, sources, at }: { backend: Pick<Backend, "
   return (
     <div className="flex flex-col gap-3 p-2 text-xs">
       {problem && <p role="alert" className="text-amber">{problem}</p>}
-      {rows.length === 0 ? <p className="text-muted">Nothing is worked yet that an award counts.</p> : (
+      {rows.length === 0 ? <p className="text-muted">No contacts yet that count toward an award.</p> : (
         <ul aria-label="Confirmed of worked">
           {rows.map((r) => {
             const done = r.confirmed ?? 0

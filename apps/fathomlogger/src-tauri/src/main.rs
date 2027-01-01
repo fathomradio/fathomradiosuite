@@ -1992,7 +1992,7 @@ fn set_lookup_account(
 fn check_lookup(desk: State<'_, Arc<Desk>>, source: lookup::Source) -> Result<String, String> {
     let own = desk.info()?.profile.map(|p| p.call).unwrap_or_default();
     if own.is_empty() {
-        return Err("set your station call first".into());
+        return Err("set your callsign first".into());
     }
     desk.lookups.check(source, &own)
 }

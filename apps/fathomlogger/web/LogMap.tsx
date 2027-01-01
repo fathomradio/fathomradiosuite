@@ -380,14 +380,14 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
       <fieldset className="flex flex-col gap-1 text-sm">
         <legend className="font-semibold">Who heard a station</legend>
         <div className="flex flex-wrap gap-2">
-          <select aria-label="How to show who heard a station" className={FIELD} value={heardOn.show} onChange={(e) => chooseHeard({ show: e.target.value as HeardChoice["show"] })}>
+          <select aria-label="Show reports as" className={FIELD} value={heardOn.show} onChange={(e) => chooseHeard({ show: e.target.value as HeardChoice["show"] })}>
             <option value="">Off</option>
             <option value="stations">Stations</option>
             <option value="heat">Heat map</option>
           </select>
           {heardOn.show && (
             <>
-              <select aria-label="Whom they heard" className={FIELD} value={heardOn.other ? "other" : "you"} onChange={(e) => chooseHeard({ other: e.target.value === "other" })}>
+              <select aria-label="Stations they heard" className={FIELD} value={heardOn.other ? "other" : "you"} onChange={(e) => chooseHeard({ other: e.target.value === "other" })}>
                 <option value="you">You</option>
                 <option value="other">The selected spot</option>
               </select>
@@ -429,13 +429,13 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         }} />Gift route of 24 December</label>
       )}
       <fieldset className="flex flex-col gap-1 text-sm">
-        <legend className="font-semibold">Kept views</legend>
+        <legend className="font-semibold">Saved views</legend>
         {views.map((v, i) => (
           <div key={i} className="flex items-center gap-1">
             <input aria-label={`Name of view ${i + 1}`} className={`${FIELD} w-24 min-w-0 flex-1`} placeholder={`View ${i + 1}`} defaultValue={v?.name ?? ""} key={v?.name ?? ""}
               onBlur={(e) => { if (v && e.target.value.trim() !== v.name) keepViews(saveView(views, i, { ...v, name: e.target.value })) }} />
             <Button size="sm" variant="ghost" disabled={!v} title={`Alt+${i + 1} on the map`} onClick={() => showView(v)}>Show</Button>
-            <Button size="sm" variant="ghost" onClick={() => keepViews(saveView(views, i, { name: v?.name ?? "", projection, view }))}>{v ? "Replace" : "Keep this"}</Button>
+            <Button size="sm" variant="ghost" onClick={() => keepViews(saveView(views, i, { name: v?.name ?? "", projection, view }))}>{v ? "Replace" : "Save this view"}</Button>
           </div>
         ))}
       </fieldset>
@@ -471,7 +471,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           </select>
           {filterText(filter, radioBand) && <span className="text-xs text-amber">{filterText(filter, radioBand)}</span>}
         </span>
-        <Button size="sm" variant="ghost" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? "▾ Display" : "▸ Display"}</Button>
+        <Button size="sm" variant="ghost" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? "▾ Map options" : "▸ Map options"}</Button>
         <span className="text-xs text-muted">Current log results (up to 200) and filtered spots · {data.home ? `Home ${home}` : "Set a profile grid for range and bearing"}</span>
       </div>
       <div className="grid gap-4 @5xl:min-h-0 @5xl:flex-1 @5xl:grid-cols-[minmax(0,1fr)_32rem]">
@@ -501,7 +501,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
               {chances.length > 0 && STEPS.map((s) => <span key={s.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm border border-line" style={{ background: s.color }} />{s.text}</span>)}
             </p>
           )}
-          {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{heardCall ? heardText(heardMe, { ...heardOn, band: heardBand }, whom) : heardOn.other ? "Select a spot to see who heard it" : "Set the callsign of your profile to see who heard you"}</p>}
+          {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{heardCall ? heardText(heardMe, { ...heardOn, band: heardBand }, whom) : heardOn.other ? "Select a spot to see who heard it" : "Set your callsign in Settings to see who heard you"}</p>}
           {beaconsOn && <p className="text-center text-xs tabular-nums">{cwShown ? beaconText(turn, band) : "The beacons send in CW, which is not shown"}</p>}
           {gifts && (
             <p role="group" aria-label="Gift route" className="flex flex-wrap items-center justify-center gap-x-3 text-xs tabular-nums">

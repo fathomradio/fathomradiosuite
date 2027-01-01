@@ -186,7 +186,7 @@ pub fn run(args: Vec<String>) -> Result<String, String> {
     let check = match args.as_slice() {
         [_] => false,
         [_, option] if option == "--practice" => true,
-        _ => return Err("usage: fathomlogger telnet CALL [--practice]".into()),
+        _ => return Err(crate::help::USAGE.into()),
     };
     let call = Callsign::parse(&args[0]).map_err(|e| e.to_string())?;
     listen(call, check)

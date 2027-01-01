@@ -89,7 +89,7 @@ export function AntennasPanel({ backend, field, asks, onChange }: {
             if (!sure) return setSure(true)
             setSure(false)
             act(backend.forgetAntennas())
-          }}>{sure ? "Delete the antennas and their reports" : "Forget the antennas…"}</Button>
+          }}>{sure ? "Delete the antennas and their reports" : "Delete the antennas…"}</Button>
         </div>
       )}
       {problem && <p role="alert" className="text-amber">{problem}</p>}

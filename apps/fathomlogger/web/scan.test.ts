@@ -83,10 +83,10 @@ test("a station where another receiver hears nothing is left out", () => {
 
 test("a turned dial, a transmission or a silent radio ends it", () => {
   const scan = listening()
-  assert.equal(end(step(scan, settings, seen(4, 14_026_000))), "the dial was turned")
+  assert.equal(end(step(scan, settings, seen(4, 14_026_000))), "the radio was tuned by hand")
   assert.equal(end(step(scan, settings, seen(4, 14_025_000, { stop: "something transmits" }))), "something transmits")
-  assert.equal(end(step(scan, settings, seen(4, 0, { dial: null }))), "the radio does not answer")
-  assert.equal(end(step(go(start(seen(1, 7_000_000))), settings, seen(10, 7_000_000))), "the radio did not go there")
+  assert.equal(end(step(scan, settings, seen(4, 0, { dial: null }))), "the radio is not responding")
+  assert.equal(end(step(go(start(seen(1, 7_000_000))), settings, seen(10, 7_000_000))), "the radio did not change frequency")
   assert.equal(end(start(seen(1, 1, { entry: true }))), "finish or clear the entry line first")
   assert.equal(end(goOn(scan, seen(4, 14_025_000, { stop: "something transmits" }))), "something transmits")
 })

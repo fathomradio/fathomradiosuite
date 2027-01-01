@@ -78,6 +78,6 @@ export const reportsText = (reports: number, stations: number) => `${count(repor
 export function heardText(all: HeardWhere[], choice: HeardChoice, whom = "you"): string {
   const when = choice.minutes === 60 ? "in the last hour" : `in the last ${HORIZONS[choice.minutes as keyof typeof HORIZONS].toLowerCase()}`
   const where = choice.band ? ` on ${choice.band}` : ""
-  if (!all.length) return `Nobody is known to have heard ${whom}${where} ${when}. Ask PSK Reporter under Activity`
+  if (!all.length) return `No reports of anyone hearing ${whom}${where} ${when}. Ask PSK Reporter under Activity`
   return `Heard ${whom}${where} ${when}: ${reportsText(all.length, new Set(all.map((h) => h.reporter)).size)}`
 }

@@ -111,13 +111,13 @@ export function ScreensPanel({ backend, setup, view, problem, field, onSetup, on
           <option value="">The whole map</option>
           {views.map((v, i) => v && <option key={i} value={i}>{v.name || `View ${i + 1}`}</option>)}
         </select>
-        <span className="text-xs text-muted">Views are kept on the map, under Display. The bands, modes, lines and colors are the ones chosen there. The spots are the ones in the list here.</span>
+        <span className="text-xs text-muted">Views are saved on the map, under Map options. The bands, modes, lines and colors are the ones chosen there. The spots are the ones in the list here.</span>
       </label>
       <label className="flex flex-col gap-1 border-t border-line pt-4">On the station's page
         <select className={field} value={page ?? "nothing"} disabled={!page} onChange={(e) => void allow(e.target.value as PageLog)}>
           {Object.entries(PAGE_LOGS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
-        <span className="text-xs text-muted">The page that fathom-stationd serves to its paired devices, to operate from a phone or another room. A device also needs <strong>May use the log</strong> on the station's controls. This stays on while other screens are off.</span>
+        <span className="text-xs text-muted">The page that fathom-stationd serves to its paired devices, to operate from a phone or another room. A device also needs <strong>May use the log</strong> on the Station page. This stays on while other screens are off.</span>
       </label>
       {said && <p role="alert" className="text-amber">{said}</p>}
     </div>

@@ -74,5 +74,5 @@ export function outputsChanged(before: readonly string[], now: readonly string[]
   const names = (all: string[]) => (all.every(Boolean) ? all.join(", ") : all.length === 1 ? "a sound output" : `${all.length} sound outputs`)
   const said = [came.length && `${names(came)} came`, went.length && `${names(went)} went`].filter(Boolean).join(" and ")
   const who = output ? `Alert sounds play on ${output}. Speech plays` : "Alerts play"
-  return `${said[0].toUpperCase()}${said.slice(1)}. ${who} on this computer's usual output, so make sure that it is not the radio's`
+  return `${said[0].toUpperCase()}${said.slice(1)}. ${who} on this computer's default output, so make sure that it is not the radio's`
 }

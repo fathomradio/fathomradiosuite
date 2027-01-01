@@ -24,7 +24,7 @@ test("squares are stronger with more reports", () => {
 test("the line says how many and since when", () => {
   const choice = { show: "heat" as const, minutes: 60, band: "", other: false, alone: false }
   assert.equal(heardText(all, choice), "Heard you in the last hour: 5 reports from 3 stations")
-  assert.match(heardText([], { ...choice, minutes: 360, band: "40M" }), /^Nobody is known to have heard you on 40M in the last 6 hours/)
+  assert.match(heardText([], { ...choice, minutes: 360, band: "40M" }), /^No reports of anyone hearing you on 40M in the last 6 hours/)
 })
 
 test("it is off until asked for", () => {

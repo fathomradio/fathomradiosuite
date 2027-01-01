@@ -4,13 +4,25 @@ import { nextLine, TAB_ORDER, type EntryField, type EntryFields } from "./entry.
 
 export const LABELS: Record<EntryField, string> = {
   call: "Call",
-  rstSent: "Sent",
-  rstRcvd: "Rcvd",
+  rstSent: "RST sent",
+  rstRcvd: "RST rcvd",
   exchangeSent: "Exch sent",
   exchangeRcvd: "Exch rcvd",
   comment: "Comment",
   theirRef: "Their ref",
   myRef: "My ref",
+}
+
+/** What each field is for, in words that need no experience. */
+export const HINTS: Record<EntryField, string> = {
+  call: "The other station's callsign",
+  rstSent: "The signal report you gave: readability, strength and tone, such as 599 in CW or 59 in phone",
+  rstRcvd: "The signal report you were given",
+  exchangeSent: "What you sent in a contest, such as your zone or a serial number",
+  exchangeRcvd: "What the other station sent in a contest",
+  comment: "Anything you want to remember about the contact",
+  theirRef: "The park, summit or island the other station is at, such as US-9998",
+  myRef: "The park, summit or island you are at",
 }
 
 /** Widths in rem. The comment also takes what is left of its row. */

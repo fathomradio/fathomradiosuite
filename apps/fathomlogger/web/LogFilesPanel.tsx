@@ -35,15 +35,15 @@ export function LogFilesPanel({ view, field, onAct, onFetch, onAddFile, onBackup
         {view.backup && <p className="mt-1 break-all font-mono text-xs">{view.backup}</p>}
         {view.backupProblem && <p role="alert" className="mt-1 text-xs text-amber">{view.backupProblem}</p>}
         <div className="mt-2 flex gap-2">
-          <Button size="sm" variant="outline" disabled={!view.backup} onClick={onChooseFolder}>Keep it elsewhere…</Button>
-          <Button size="sm" variant="outline" disabled={!view.backup} onClick={onRestore}>Put back what is missing</Button>
+          <Button size="sm" variant="outline" disabled={!view.backup} onClick={onChooseFolder}>Choose another folder…</Button>
+          <Button size="sm" variant="outline" disabled={!view.backup} onClick={onRestore}>Restore missing contacts…</Button>
         </div>
         <p className="mt-1 text-xs text-muted">A card or drive apart from this computer's own disk is safest. The backup holds contacts as they were first logged, without later corrections, and never brings back one you deleted.</p>
       </section>
 
       <section aria-label="Log files">
         <h3 className="mb-1 font-medium">Logs of other programs</h3>
-        <p className="mb-2 text-xs text-muted">Contacts in a loaded file count as worked in spots, but are not in this log until you add them. The file is only read, never changed.</p>
+        <p className="mb-2 text-xs text-muted">Contacts in an open file count as worked in spots, but are not in this log until you add them. The file itself is never changed.</p>
         {view.files.map((f) => {
           const file: LogFile = f
           const keep = (change: Partial<LogFile>) => onAct({ ...file, ...change }, "keep")
@@ -53,10 +53,10 @@ export function LogFilesPanel({ view, field, onAct, onFetch, onAddFile, onBackup
                 <input aria-label="Name" className={`${field} w-48 font-sans`} maxLength={60} value={names[f.path] ?? f.name}
                   onChange={(e) => setNames({ ...names, [f.path]: e.target.value })}
                   onBlur={(e) => { if (e.target.value.trim() !== f.name) keep({ name: e.target.value.trim() }) }} />
-                <Button size="sm" onClick={() => onAct(file, "load")}>{f.contacts === null ? "Load" : "Load again"}</Button>
-                <Button size="sm" variant="outline" disabled={f.contacts === null} onClick={() => onAct(file, "unload")}>Unload</Button>
+                <Button size="sm" onClick={() => onAct(file, "load")}>{f.contacts === null ? "Load" : "Open again"}</Button>
+                <Button size="sm" variant="outline" disabled={f.contacts === null} onClick={() => onAct(file, "unload")}>Close</Button>
                 <Button size="sm" variant="outline" disabled={!f.missing} onClick={() => onAct(file, "add")}>Add to my log</Button>
-                {f.service && <Button size="sm" variant="outline" disabled={fetching !== null} onClick={() => f.service && fetchFrom(f.service)}>{fetching === f.service ? "Fetching…" : "Fetch again"}</Button>}
+                {f.service && <Button size="sm" variant="outline" disabled={fetching !== null} onClick={() => f.service && fetchFrom(f.service)}>{fetching === f.service ? "Downloading…" : "Download again"}</Button>}
                 <Button size="sm" variant="ghost" onClick={() => onAct(file, "forget")}>{f.service ? "Delete this copy" : "Remove"}</Button>
               </div>
               <p className="mt-1 break-all font-mono text-xs text-muted">{f.path}</p>
@@ -86,7 +86,7 @@ export function LogFilesPanel({ view, field, onAct, onFetch, onAddFile, onBackup
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={onAddFile}>Choose a file…</Button>
           {LOGBOOKS.filter(([service]) => !view.files.some((f) => f.service === service)).map(([service, name]) => (
-            <Button key={service} size="sm" variant="outline" disabled={fetching !== null} onClick={() => fetchFrom(service)}>{fetching === service ? "Fetching…" : `Fetch my ${name}`}</Button>
+            <Button key={service} size="sm" variant="outline" disabled={fetching !== null} onClick={() => fetchFrom(service)}>{fetching === service ? "Downloading…" : `Download my ${name}`}</Button>
           ))}
         </div>
         <p className="mt-2 text-xs text-muted">QRZ and Club Log give the whole logbook with the account saved in Settings. QRZ asks for a subscription. The copy stays on this computer and works offline. A large logbook can take minutes.</p>

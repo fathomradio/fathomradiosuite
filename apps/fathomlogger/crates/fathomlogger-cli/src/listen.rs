@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::help::USAGE;
 use fathomlogger_core::LogbookStore;
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{ingest, station_at, Ingested, StationLink};
@@ -16,9 +17,6 @@ use fathomlogger_ipc::{ingest, station_at, Ingested, StationLink};
 /// How long to wait before trying an absent or dropped station again.
 const RETRY: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(250);
-
-const LISTEN_USAGE: &str = "usage: fathomlogger listen DB [--seconds N] [--station 127.0.0.1:PORT]";
-const REVIEW_USAGE: &str = "usage: fathomlogger review DB [--dismiss ID]";
 
 #[derive(Default)]
 struct Tally {
@@ -31,20 +29,15 @@ struct Tally {
 
 pub fn listen(args: Vec<String>) -> Result<String, String> {
     let mut args = args.into_iter();
-    let path = args
-        .next()
-        .filter(|a| !a.starts_with("--"))
-        .ok_or(LISTEN_USAGE)?;
+    let path = args.next().filter(|a| !a.starts_with("--")).ok_or(USAGE)?;
     let mut seconds = None;
     let mut addr: SocketAddr = ([127, 0, 0, 1], 7311).into();
     while let Some(flag) = args.next() {
-        let value = args.next().ok_or(LISTEN_USAGE)?;
+        let value = args.next().ok_or(USAGE)?;
         match flag.as_str() {
-            "--seconds" => {
-                seconds = Some(value.parse::<u64>().map_err(|_| LISTEN_USAGE.to_string())?)
-            }
-            "--station" => addr = value.parse().map_err(|_| LISTEN_USAGE.to_string())?,
-            _ => return Err(LISTEN_USAGE.into()),
+            "--seconds" => seconds = Some(value.parse::<u64>().map_err(|_| USAGE.to_string())?),
+            "--station" => addr = value.parse().map_err(|_| USAGE.to_string())?,
+            _ => return Err(USAGE.into()),
         }
     }
     if !addr.ip().is_loopback() {
@@ -127,9 +120,9 @@ pub fn review(args: Vec<String>) -> Result<String, String> {
         [path] => (path, None),
         [path, flag, id] if flag == "--dismiss" => (
             path,
-            Some(id.parse::<i64>().map_err(|_| REVIEW_USAGE.to_string())?),
+            Some(id.parse::<i64>().map_err(|_| USAGE.to_string())?),
         ),
-        _ => return Err(REVIEW_USAGE.into()),
+        _ => return Err(USAGE.into()),
     };
     let db = SqliteLogbook::open(path).map_err(|e| format!("{path}: {e}"))?;
     if let Some(id) = dismiss {

@@ -48,7 +48,7 @@ export function useScoreboard(backend: Backend, contest: ContestSetup | null, sc
     } catch (e) {
       // Something is missing here, which stays so until the operator changes it.
       if (boardOn(now.current.board, contest)) change({ on: "" })
-      setSaid(`Posting is off: ${e}`)
+      setSaid(`Posting stopped: ${e}`)
     } finally {
       working.current = false
       setBusy(false)
@@ -89,7 +89,7 @@ export function ScoreboardPart({ backend, contest, state, field, name, call, onK
     backend.setScoreboardPassword(secret).then(
       () => {
         setPassword("")
-        setSaid(secret === null ? "The password is forgotten" : "The password is saved in this computer's password store")
+        setSaid(secret === null ? "The password was removed" : "The password is saved in this computer's password store")
       },
       (e) => setSaid(String(e)),
     )
@@ -117,7 +117,7 @@ export function ScoreboardPart({ backend, contest, state, field, name, call, onK
         </label>
         <div className="flex flex-wrap items-end gap-2">
           <Button size="sm" variant="outline" disabled={!password} onClick={() => keep(password)}>Save password</Button>
-          <Button size="sm" variant="ghost" onClick={() => { change({ on: "" }); void keep(null) }}>Forget it</Button>
+          <Button size="sm" variant="ghost" onClick={() => { change({ on: "" }); void keep(null) }}>Remove password</Button>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">

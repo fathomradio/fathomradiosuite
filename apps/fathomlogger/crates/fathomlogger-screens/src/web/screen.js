@@ -146,7 +146,7 @@
       $("save").disabled = $("again").disabled = false;
       $("again").hidden = !(got && got.kind === "dupe");
       if (status !== 200 || !got) {
-        $("wrote").textContent = got && got.error ? got.error : "No answer. Press Log it once more. It is not added twice.";
+        $("wrote").textContent = got && got.error ? got.error : "No answer. Press Log contact once more. It is not added twice.";
         return;
       }
       $("wrote").textContent = (got.kind === "saved" ? "Logged: " : got.kind === "dupe" ? "Already in the log: " : "") + got.text;
@@ -242,9 +242,9 @@
       if (status === 200 && s) {
         show(s);
         // The log is read as it is now, and does not wait for the window.
-        old(!logs(s.show) && (s.age_ms === null || s.age_ms > OLD) ? "FathomLogger does not update this now" : "");
+        old(!logs(s.show) && (s.age_ms === null || s.age_ms > OLD) ? "FathomLogger has stopped updating this" : "");
       } else if (last) {
-        old("FathomLogger does not answer. This is old");
+        old("FathomLogger is not responding. This is old");
       }
       setTimeout(look, EVERY);
     });
@@ -255,7 +255,7 @@
     $("said").textContent = "";
     ask("POST", "join", { code: $("code").value, name: $("name").value }, function (status, got) {
       if (status === 200) only("waiting");
-      else $("said").textContent = got && got.error ? got.error : "FathomLogger does not answer";
+      else $("said").textContent = got && got.error ? got.error : "FathomLogger is not responding";
     });
   };
   $("compare").hidden = location.protocol !== "https:";

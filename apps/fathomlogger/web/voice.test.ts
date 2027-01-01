@@ -50,7 +50,7 @@ test("a phone key asks for the operator's own recording, and else for the plain 
 test("the voice sender says what is on the air first", () => {
   const s = { sending: "", vox: "off" as const, microphone: true, problem: "", byHand: false, takesHand: true }
   assert.equal(senderWords(s), null)
-  assert.match(senderWords({ ...s, vox: "armed" })!, /armed/)
+  assert.match(senderWords({ ...s, vox: "armed" })!, /keying is on/)
   assert.match(senderWords({ ...s, vox: "armed", byHand: true })!, /Hold it to talk/)
   assert.match(senderWords({ ...s, vox: "open" })!, /on the air/)
   assert.equal(senderWords({ ...s, vox: "armed", sending: "K1ABC/cq" }), "Sending K1ABC/cq")

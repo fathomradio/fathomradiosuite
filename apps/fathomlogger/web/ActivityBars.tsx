@@ -74,7 +74,7 @@ export function ActivityBars({ counts, band, onBand, around, onAround, grid, fit
         <label className="flex items-center gap-1" title="Asks PSK Reporter every five minutes while the bars are shown, and tells it only the square">
           <input type="checkbox" checked={around} onChange={(e) => onAround(e.target.checked)} />Heard around you, from PSK Reporter
         </label>
-        {around && (square.length < 4 ? <span>Set a grid in the station profile first</span> : offline ? <span>Paused while the app keeps off the internet</span> : problem && <span>{problem}</span>)}
+        {around && (square.length < 4 ? <span>Set a grid in the station profile first</span> : offline ? <span>Paused while the app stays offline</span> : problem && <span>{problem}</span>)}
       </span>
     </div>
   )

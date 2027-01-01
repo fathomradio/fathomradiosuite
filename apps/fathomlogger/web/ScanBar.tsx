@@ -25,7 +25,7 @@ export function ScanBar({ scans, radios, count, ears, settings, field, onSetting
       {Object.entries(scans).map(([radio, scan]) => (
         <div key={radio} role="group" aria-label={radio ? `Scan on ${radio}` : "Scan"} className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1 text-xs">
           <span role="status" className="mr-auto">{radio && `${radio}: `}{scanText(scan)}. {count} in the round.</span>
-          <Button size="sm" variant="outline" onClick={() => onGoOn(radio)}>Resume scan</Button>
+          <Button size="sm" variant="outline" onClick={() => onGoOn(radio)}>Continue scan</Button>
           <Button size="sm" variant="outline" onClick={() => onStop(radio)}>Stop</Button>
         </div>
       ))}
@@ -43,14 +43,14 @@ export function ScanBar({ scans, radios, count, ears, settings, field, onSetting
               {DWELLS.map((s) => <option key={s} value={s}>{s} s</option>)}
             </select></label>
             <label>Wait at a decoded one <select className={field} value={settings.holdS} onChange={(e) => onSettings({ holdS: Number(e.target.value) })}>
-              {HOLDS.map((s) => <option key={s} value={s}>{s ? `${s} s` : "until I go on"}</option>)}
+              {HOLDS.map((s) => <option key={s} value={s}>{s ? `${s} s` : "until I continue"}</option>)}
             </select></label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={settings.needed} onChange={(e) => onSettings({ needed: e.target.checked })} />Only needed and watched</label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={settings.heard} onChange={(e) => onSettings({ heard: e.target.checked })} />Only heard here</label>
             {ears && <label className="flex items-center gap-1"><input type="checkbox" checked={settings.silent} onChange={(e) => onSettings({ silent: e.target.checked })} />Leave out where the other receiver hears nothing</label>}
           </div>
           {ears && <p role="status">{ears}.</p>}
-          <p className="text-muted">It turns the dial of the radio and only receives. It ends when anyone turns the dial or anything transmits.</p>
+          <p className="text-muted">It tunes your radio from station to station and only receives. It ends when someone tunes the radio or something transmits.</p>
         </details>
       )}
     </>

@@ -120,7 +120,7 @@ export function judge(s: RosterRow, all: Scene): Judged {
   const people = s.people ?? 0
   const busy = SAYS_BUSY.test(s.comment) || people >= MANY_SPOTTERS
   const crowd = callers !== null ? Math.min(20, callers * 4) : busy ? 12 : 0
-  const others = callers === null ? (busy ? ["may be busy"] : []) : [callers === 0 ? "nobody read calling it" : `${callers} calling it`]
+  const others = callers === null ? (busy ? ["may be busy"] : []) : [callers === 0 ? "nobody heard calling it" : `${callers} calling it`]
   // Something the log lacks weighs as much as the chance to work it.
   const rank = s.dupe || s.mine || isBeacon(s) ? 0 : Math.round(Math.max(0, value + odds * 0.4 * (value > 0 ? 1 : 0.5) - crowd))
   return { rank, chance, callers, busy, reasons: [...gains, ...why, ...others] }

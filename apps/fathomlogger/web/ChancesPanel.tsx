@@ -51,7 +51,7 @@ export function ChancesPanel({ backend, field, call }: {
         </label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={season} onChange={(e) => setSeason(e.target.checked)} />Only this time of the year, 45 days before and after</label>
       </div>
-      <p className="text-xs text-muted">This is what happened before, not a forecast. It counts the days in your log and the reports of the last 24 hours that this app keeps. It asks nobody.</p>
+      <p className="text-xs text-muted">This is what happened before, not a forecast. It counts the days in your log and the reports of the last 24 hours that this app keeps. Nothing is sent or asked for.</p>
       {problem && <p role="alert" className="text-amber">{problem}</p>}
       {view && (
         <>
@@ -64,7 +64,7 @@ export function ChancesPanel({ backend, field, call }: {
                 ))}
               </ol>
             ) : (
-              <p role="status">{view.there ? "Nothing speaks for a band at this hour. The table shows the hours that worked." : `Your log and the reports have nothing with ${view.place}${season ? " at this time of the year" : ""}.`}</p>
+              <p role="status">{view.there ? "No band stands out at this hour. The table shows the hours that worked." : `Your log and the reports have no contacts with ${view.place}${season ? " at this time of the year" : ""}.`}</p>
             )}
           </section>
           {bands.length > 0 && (

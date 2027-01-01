@@ -194,7 +194,7 @@ pub fn run(args: Vec<String>) -> Result<String, String> {
         ["save" | "resolve", _, _, _, _]
         | ["import" | "export" | "verify" | "sync", _, _, _]
         | ["conflicts", _, _] => {}
-        _ => return Err(super::help()),
+        _ => return Err(crate::help::USAGE.into()),
     }
     let (cmd, path) = (args[0], args[1]);
     let key: ActivationKey = read(args[2], 32)?

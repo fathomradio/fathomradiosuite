@@ -15,7 +15,7 @@ test("a template is filled from the entry line, cut when asked", () => {
 
 test("a message with a hole in it is refused", () => {
   assert.deepEqual(fillMessage("{CALL} {RST}", { ...values, call: " " }, false), { problem: "Type a call first" });
-  assert.deepEqual(fillMessage("TU {MYCALL}", { ...values, myCall: "" }, false), { problem: "Set the station call in Settings first" });
+  assert.deepEqual(fillMessage("TU {MYCALL}", { ...values, myCall: "" }, false), { problem: "Set your callsign in Settings first" });
   assert.deepEqual(fillMessage("{NAME}", values, false), { problem: "{NAME} is not a message field; use {MYCALL}, {CALL}, {RST} or {EXCH}" });
   assert.deepEqual(fillMessage("  ", values, false), { problem: "The message is empty" });
 });

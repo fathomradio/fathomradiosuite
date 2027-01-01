@@ -273,7 +273,7 @@ impl RadioHolder {
                 Err(e) => return Err(format!("the connection ended: {e}")),
             }
             if heard.elapsed() > QUIET {
-                return Err("it does not answer. Is this the port of its API?".into());
+                return Err("it is not responding. Is this the port of its API?".into());
             }
             while let Some(end) = text.find("</CMD>") {
                 let one: String = text.drain(..end + 6).collect();
@@ -305,7 +305,7 @@ impl RadioHolder {
                 }
             }
             if text.len() > MOST {
-                return Err("it does not answer as an N3FJP program does".into());
+                return Err("it is not responding as an N3FJP program does".into());
             }
         }
         // An empty line ends the connection politely.
@@ -533,7 +533,7 @@ fn commander_ask(address: &str, command: &str) -> Result<String, String> {
         let text = String::from_utf8_lossy(&got);
         if let Some((head, rest)) = text.split_once('>') {
             let length = head.rsplit(':').next().and_then(|n| n.trim().parse().ok());
-            let length: usize = length.ok_or("it does not answer as Commander does")?;
+            let length: usize = length.ok_or("it is not responding as Commander does")?;
             if let Some(value) = rest.get(..length) {
                 return Ok(value.trim().into());
             }
@@ -542,7 +542,7 @@ fn commander_ask(address: &str, command: &str) -> Result<String, String> {
             Ok(n) if n > 0 && got.len() < 4_096 => got.extend(&buf[..n]),
             // Not every radio says whether it transmits.
             _ if command == "CmdSendTX" => return Ok(String::new()),
-            _ => return Err("it does not answer. Is this the port of Commander?".into()),
+            _ => return Err("it is not responding. Is this the port of Commander?".into()),
         }
     }
 }

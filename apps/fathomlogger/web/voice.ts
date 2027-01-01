@@ -81,8 +81,8 @@ export const recordingFor = (name: string, operator: string, own: readonly Voice
 export function senderWords(s: VoiceSender): string | null {
   if (s.sending) return `Sending ${s.sending}`
   if (s.vox === "open") return "Your voice is on the air"
-  if (s.vox === "armed" && s.byHand) return "The talk key is armed. Hold it to talk"
-  if (s.vox === "armed") return "Voice keying is armed. Speaking keys the radio"
+  if (s.vox === "armed" && s.byHand) return "The talk key is on. Hold it to talk"
+  if (s.vox === "armed") return "Voice keying is on. Speaking puts the radio on the air"
   return null
 }
 

@@ -54,7 +54,7 @@ export function RecoveryStick({ backend, countryPath, onTaken }: { backend: Back
         {said && <p>{said}</p>}
         {found && told && (
           <>
-            <p className={told.good ? "font-medium" : "font-medium text-amber"}>{told.good ? `${found.title}. Every file reads back` : `${found.title}. Look at this before you rely on it`}</p>
+            <p className={told.good ? "font-medium" : "font-medium text-amber"}>{told.good ? `${found.title}. Every file reads back` : `${found.title}. Check this before you rely on it`}</p>
             <p className="text-xs text-muted [overflow-wrap:anywhere]">{found.what.folder}</p>
             <ul className="list-disc pl-5">{told.lines.map((line) => <li key={line} className="[overflow-wrap:anywhere]">{line}</li>)}</ul>
             {found.title === "Made" && <p className="text-xs text-muted">Eject the stick, put it into the spare computer and press Check one there.</p>}

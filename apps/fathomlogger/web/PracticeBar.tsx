@@ -17,14 +17,14 @@ export function PracticeBar({ practice }: { practice: PracticeDesk }) {
   return (
     <section aria-label="Practice" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-amber bg-panel px-4 py-1 text-xs">
       <strong className="text-amber">Practice</strong>
-      <span className="text-muted">Made-up stations. Nothing is sent, and the log goes with this window.</span>
+      <span className="text-muted">Simulated stations. Nothing is transmitted, and this log is deleted when the window closes.</span>
       <label className="flex items-center gap-1">Stations
         <select className={FIELD} value={settings.way} onChange={(e) => change({ way: e.target.value as PracticeWay })}>
           <option value="run">answer my CQ</option>
           <option value="search">call CQ</option>
         </select>
       </label>
-      <label className="flex items-center gap-1">Speed
+      <label className="flex items-center gap-1">Speed, WPM
         <input className={`${FIELD} w-14`} type="number" min={12} max={45} value={settings.wpm} onChange={(e) => {
           const wpm = Number(e.target.value)
           if (wpm >= 12 && wpm <= 45) change({ wpm })

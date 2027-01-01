@@ -37,7 +37,7 @@ export type Decoder = {
   dialHz: number
   mode: string
   myCall: string
-  /** The station it is set to work, or empty. */
+  /** The station it is set to call, or empty. */
   dxCall: string
   txEnabled: boolean
   transmitting: boolean
@@ -232,8 +232,8 @@ export function dotState(view: BusView, peer: string): DotState {
 
 /** Words for a dot, for its tooltip and screen readers. */
 export function dotLabel(label: string, state: DotState): string {
-  if (state === "owner") return `${label}: on the bus, owns the radio`
-  return state === "present" ? `${label}: on the bus` : `${label}: absent`
+  if (state === "owner") return `${label}: running, and controls the radio`
+  return state === "present" ? `${label}: running` : `${label}: not running`
 }
 
 /** The dial to fill the entry line from: a fresh reading of an open radio, else none. */

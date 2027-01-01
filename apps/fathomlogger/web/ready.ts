@@ -27,13 +27,13 @@ const CLOCK_MS = 500
 
 const listOf = (here: Here, kind: ListKind, now: number, lacking: Mark): Item => {
   const list = here.lists.find((l) => l.kind === kind)
-  if (!list?.rows) return { name: LISTS[kind].name, mark: lacking, says: "Not on this computer. Fetch it in Settings" }
+  if (!list?.rows) return { name: LISTS[kind].name, mark: lacking, says: "Not on this computer. Download it in Settings" }
   return { name: LISTS[kind].name, mark: now - list.fetchedMs > OLD_MS ? "look" : "ready", says: listNote(list, now) }
 }
 
 function station({ profile }: Here): Item {
   const name = "Station"
-  if (!profile?.call) return { name, mark: "missing", says: "No station call. Enter it in Settings" }
+  if (!profile?.call) return { name, mark: "missing", says: "No callsign. Enter it in Settings" }
   const lacks = [!profile.grid && "grid", !profile.operator && "operator"].filter(Boolean)
   const from = profile.activity ? `, at ${profile.activity}` : ", at home"
   return lacks.length ? { name, mark: "look", says: `${profile.call}${from}. No ${lacks.join(" or ")}` } : { name, mark: "ready", says: `${profile.call} in ${profile.grid}${from}` }
@@ -58,7 +58,7 @@ function clock({ bus }: Here): Item {
 function radio({ bus }: Here): Item {
   const name = "Radio"
   if (!bus.connected || !bus.owner) return { name, mark: "extra", says: "None. Frequency and mode are typed" }
-  if (!bus.rig || bus.rig.stale) return { name, mark: "look", says: "The station has a radio that does not answer" }
+  if (!bus.rig || bus.rig.stale) return { name, mark: "look", says: "The radio is not responding" }
   return { name, mark: "ready", says: `Answers, ${bus.rig.mode || "no mode"}` }
 }
 

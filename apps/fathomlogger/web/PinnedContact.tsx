@@ -24,7 +24,7 @@ export function PinnedContact({ line, local, field, problem, onLocal, onLine, on
   const modes = [...new Set([line.mode, ...PHONE_MODES])].filter(Boolean)
   const submodes = SUBMODES[line.mode] ?? []
   return (
-    <div role="group" aria-label="Pinned contact" className="mt-2 flex flex-wrap items-end gap-2 text-xs text-muted">
+    <div role="group" aria-label="Started phone contact" className="mt-2 flex flex-wrap items-end gap-2 text-xs text-muted">
       <label className="flex flex-col gap-1">Start, {zone}
         <input type="datetime-local" step={1} className={field} value={toBox(start, local)} aria-invalid={problem ? true : undefined} onKeyDown={onKeyDown}
           onChange={(e) => {
@@ -63,7 +63,7 @@ export function PinnedContact({ line, local, field, problem, onLocal, onLine, on
           </select>
         </label>
       )}
-      <Button size="sm" variant="ghost" onClick={onUnpin}>Unpin</Button>
+      <Button size="sm" variant="ghost" onClick={onUnpin}>Cancel phone contact</Button>
       <p className="w-full" role={problem ? "alert" : undefined}>
         {problem ?? `Logged as ${toBox(start, false).replace("T", " ")} UTC${end === null ? ", ending when you log it" : ` to ${toBox(end, false).slice(toBox(end, false).slice(0, 10) === toBox(start, false).slice(0, 10) ? 11 : 0).replace("T", " ")} UTC`}${line.freqHz === null && line.band ? `, on ${line.band} without a frequency` : ""}`}
       </p>

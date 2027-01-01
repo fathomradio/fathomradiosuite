@@ -6,7 +6,7 @@ import { setupLine, type Step, type StepPlace } from "./setup.ts"
 export function SetupPanel({ steps, onGo }: { steps: Step[]; onGo: (place: StepPlace) => void }) {
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <p className="text-muted">What makes the logger more useful. You can log a contact without any of it.</p>
+      <p className="text-muted">You can log a contact without any of these. Each one you set up adds something.</p>
       <p role="status" className="font-medium">{setupLine(steps)}</p>
       <ul>
         {steps.map((s) => (

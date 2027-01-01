@@ -544,7 +544,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     saveProfile: async (edit) => {
       const call = edit.call.trim().toUpperCase()
-      if (!call) throw new Error("the station call cannot be empty")
+      if (!call) throw new Error("your callsign cannot be empty")
       const operator = edit.operator.trim().toUpperCase()
       if (operator && !CALL.test(operator)) throw new Error(`${operator} is not a callsign`)
       const power = edit.power.trim() ? Number(edit.power) : null
@@ -574,7 +574,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     shifts: async () => [...shifts],
     sit: async (to) => {
-      if (!profile) throw new Error("set the station call in Settings first")
+      if (!profile) throw new Error("set your callsign in Settings first")
       const own = profile.operator ?? profile.call
       const helper = to.helper?.trim().toUpperCase() || null
       const position = to.position?.trim().toUpperCase() || null

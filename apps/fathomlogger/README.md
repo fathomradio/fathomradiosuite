@@ -68,8 +68,8 @@ satellite marking and changes nothing else.
 
 ## Activity
 
-Turn on **Keep spotted stations, messages, frequencies, equipment events and file
-transfers** in Settings → Spots to remember for 90 days:
+Turn on **Keep a history of spots, messages, frequencies, equipment events and file
+transfers** in **Settings**, **Spots** to remember for 90 days:
 
 - what your enabled spot feeds report;
 - messages that call you, and what a decoder program or a voice key sent;
@@ -112,7 +112,7 @@ lists you imported. **Parks and summits** above the list hides the other spots.
 A World Wide Flora and Fauna (WWFF) area, such as `KFF-9998`, is known by its form. It is
 marked as new or worked, can be logged under **Their ref** or **My ref**, and is written to
 ADIF as `SIG`, `SIG_INFO` and `WWFF_REF`. Several are separated by commas. **Rules…** has
-**WWFF areas** among what to hunt. For their spots, turn on the WWFF site under **Settings**: see
+**WWFF areas** among what to hunt. For their spots, turn on the WWFF site in **Settings**, **Spots**: see
 [Stations at parks](#stations-at-parks). There is no list of WWFF areas in the app, so a spot from
 elsewhere shows a name and a place only for an area that the WWFF site has named.
 
@@ -125,7 +125,7 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 ### Which station to try next
 
 The line **Next** above the list names one station and says why. **Select** marks it in the
-list, and **Pass over** leaves it out for 10 minutes. It only suggests: it does not tune, fill
+list, and **Skip** leaves it out for 10 minutes. It only suggests: it does not tune, fill
 the entry line, transmit or log. A station that is calling you comes first. Otherwise it is one
 that the log needs or that you watch, among the spots shown.
 
@@ -144,7 +144,7 @@ Three columns, off at first, show what it goes by:
 
 These are rules of thumb from the spots alone, not a propagation forecast.
 
-**Heard here first** puts what the suite's apps heard in the last 15 minutes before the rest.
+**Heard by me first** puts what the other Fathom apps heard in the last 15 minutes before the rest.
 
 ### Scan the stations worth trying
 
@@ -153,9 +153,9 @@ the station's radio to each. Open it, choose how long to listen, and press **Sta
 
 - It leaves out stations that are worked, doubtful, moved, very weak or not likely to hear
   you. It goes to needed and watched ones only, unless you change that. **Only heard here**
-  keeps to what the suite's apps heard in the last 15 minutes.
+  keeps to what the other Fathom apps heard in the last 15 minutes.
 - It waits when an app decodes the station there, and marks it in the list. It goes on after the time you chose, or
-  when you press **Go on**.
+  when you press **Continue scan**.
 - With a call in the entry line it waits, and goes on when you log or clear that.
 - Digital stations on one channel are one stop, for at least two periods.
 - It ends when anyone turns the dial, when the radio does not answer, and before anything
@@ -179,7 +179,7 @@ says how many have a signal, and you can turn this off there, for example when t
 worse antenna. It covers CW, SSB, AM, FM and RTTY. It knows that a signal is there and not whose it
 is. See [how to start it](https://github.com/fathomradio/fathomsdr#hear-where-the-loggers-stations-are-on).
 
-To stop at any signal on frequencies you keep, use the scan on the station panel.
+To stop at any signal on frequencies you keep, use the scan on the Station page.
 
 **Rules…** above the spot list sets what it marks and hides.
 
@@ -213,22 +213,22 @@ band, and again for all.
 PSK Reporter in the last 15 minutes. It is off until you tick it, asks every five minutes
 while the bars are shown, and tells PSK Reporter only your square. Nothing of it is kept.
 
-**Settings** has 30 themes, kilometres or miles, and the size of the window's contents, which Ctrl with
+**Settings** has 30 themes, kilometers or miles, and the size of the window's contents, which Ctrl with
 +, - and 0 changes too.
 
 ## In step with the other Fathom apps
 
 A station that you draft, tune to or look up here is told to the other Fathom apps on this
-computer. With **Settings**, **Fill in the station that I pick in another Fathom app**, this
+computer. In **Settings**, **Spots**, turn on **Fill in the station I select in another Fathom app**, this
 works the other way too: the call goes into the entry line, unless you have started one. It
 never tunes, sends or logs, and it stays out of an unassisted entry.
 
-The [station panel](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#station-panel)
-keeps a theme and units for all apps. **Use station settings** under **Distances** takes them.
+The [Station page](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#station-panel)
+keeps a theme and units for all apps. **Use station settings** in **Settings**, **Display** takes them.
 
 ## The entry line
 
-**Settings**, then **Entry line**, shows, hides, orders and sizes the boxes. Tab
+**Settings**, **Entry and messages** shows, hides, orders and sizes the boxes. Tab
 follows the same order. A hidden box shows itself when it holds something that
 would be logged, so nothing is saved unseen.
 
@@ -236,10 +236,10 @@ would be logged, so nothing is saved unseen.
 
 **QSL** has two ways to bring in confirmations from LoTW or eQSL:
 
-- **Fetch new** gets what came in since the last time, with your account at the
+- **Download new** gets what came in since the last time, with your account at the
   service. Type the user name and password once. They go to this computer's
-  password store. The first fetch gets everything, and so does **Fetch all again**.
-- **Read file…** reads a report you downloaded yourself.
+  password store. The first download gets everything, and so does **Download all again**.
+- **Open file…** reads a report you downloaded yourself.
 
 Nothing is fetched before you press the button, and the line below it says when it
 last worked and why the last try failed. A report that breaks off changes nothing.
@@ -260,7 +260,7 @@ checked when they change, and fields the form does not show stay as they were.
 
 ## First steps
 
-**Set up logbook…**, in an empty log and at the top of **Settings**, lists what makes
+**Set up logbook…**, in an empty log, under **Tools** and in **Settings**, **Station**, lists what makes
 the logger more useful: your call and grid, a radio, decoders, earlier contacts, a
 country file and a backup. Each says whether it is set and works, and has a button
 to where it is done. None is needed to log a contact.
@@ -304,8 +304,7 @@ beside the log.
 - **Buttons at the top** can be put in another order or hidden. Layout…, Help and
   Settings stay.
 
-Everything is kept for the next start. **Panels as they came** and **Buttons as they
-came** put it back. None of it needs an account or the internet.
+Everything is kept for the next start. **Reset panel layout** and **Reset toolbar** put it back. None of it needs an account or the internet.
 
 ## The log list
 
@@ -384,8 +383,8 @@ or changes the entry line.
 LoTW takes only signed contacts, so ARRL's TQSL program sends them. Install TQSL
 and set up its certificate and station location first.
 
-1. In **Settings**, **Sync**, switch **LoTW** on. New contacts wait in its queue,
-   and **Queue earlier** adds the ones already logged.
+1. In **Settings**, **Online services**, turn **LoTW** on. New contacts wait in its queue,
+   and **Queue earlier contacts** adds the ones already logged.
 2. Type the name of the station location as TQSL shows it, and the call it is for.
    If TQSL was not found, **Choose…** picks it.
 3. **Send now** has TQSL sign and upload up to 5,000 waiting contacts.
@@ -397,9 +396,9 @@ again. The Logger never sees your certificate or its password.
 
 ## Sending to QRZ, Club Log, eQSL and HRDLOG.net
 
-Switch the service on in **Settings**, **Sync**, type your station call and its
+Switch the service on in **Settings**, **Online services**, enter your callsign and its
 key, press **Save**, then **Send now**. Nothing is sent before you press it, unless you
-switch on **Send by itself**.
+switch on **Send automatically**.
 
 | Service | What to type | Where it is |
 | --- | --- | --- |
@@ -410,7 +409,7 @@ switch on **Send by itself**.
 
 - Keys and passwords go to this computer's own password store: Keychain on macOS,
   Credential Manager on Windows, or the Secret Service on Linux. They are never
-  in the logbook, a settings file or a backup. **Forget** removes one.
+  in the logbook, a settings file or a backup. **Remove** deletes one.
 - **Check** asks QRZ or Club Log whether the key works, and sends no contact.
 - Only contacts made as that call are sent, 500 at a time, or 5,000 for Club Log.
 - A contact the service already has counts as sent. A wrong key or a service that
@@ -424,18 +423,18 @@ POTA only queues contacts so far.
 
 ### By itself, and by file
 
-- **Send by itself** is off for every service. Switched on, contacts go out every
+- **Send automatically** is off for every service. Switched on, contacts go out every
   5 minutes, or every 30 for LoTW, while the Logger runs. Each waits at least two
   minutes first, so you can correct a slip.
 - Without a network it tries again later. A password that is not accepted, or
-  several refusals in a row, stops it. Put that right and press **Send now**.
-- **Show what waits** lists the contacts a service does not have yet.
+  several refusals in a row, stops it. Correct that and press **Send now**.
+- **Show waiting contacts** lists the contacts a service does not have yet.
 - **Export as ADIF…** writes them to a file to upload yourself. The queue stays as
-  it is until you press **I uploaded them**.
+  it is until you press **Mark … as uploaded**.
 
 ## Callsign lookup
 
-**Settings**, **Callsign lookup** shows who a station is under the entry line.
+**Settings**, **Online services**, **Callsign lookup** shows who a station is under the entry line.
 Every service starts off, and you choose the order.
 
 | Service | Covers | Needs |
@@ -443,7 +442,7 @@ Every service starts off, and you choose the order.
 | QRZ | Worldwide | Your QRZ user name and password. An XML subscription for full details |
 | HamQTH | Worldwide | A free API key from your HamQTH settings, under Apps and API keys |
 | Callook | US calls, from the FCC | Nothing |
-| US and Canadian call lists | Kept on this computer, for use offline | Fetch them in **Settings**, see below |
+| US and Canadian call lists | Kept on this computer, for use offline | Download them in **Settings**, **Online services**, see below |
 
 - A later service is asked only for what is still missing, and never mixes in a
   place that contradicts the first. Your own log is the last backup. **Last time**
@@ -469,7 +468,7 @@ Every service starts off, and you choose the order.
 
 ## Stations your decoders hear
 
-With **Spots from suite apps** on in **Settings**, what WSJT-X and similar programs
+With **Spots from the other Fathom apps on this computer** on in **Settings**, **Spots**, what WSJT-X and similar programs
 decode joins the spot list. The station service passes it on, so both must run.
 
 - A line above the list says what each program is sending or set to work. Untick a
@@ -485,7 +484,7 @@ decode joins the spot list. The station service passes it on, so both must run.
 
 ## Stations at parks
 
-**Settings** can add the stations on the air from parks now, from the Parks on the
+**Settings**, **Spots** can add the stations on the air from parks now, from the Parks on the
 Air site. It is off until you turn it on. The app then asks for the site's public
 lists every two minutes, and sends nothing about you.
 
@@ -496,7 +495,7 @@ lists every two minutes, and sends nothing about you.
 - There is no such feed for summits. The Summits on the Air site does not allow apps
   like this one to use its live service.
 
-**Stations in WWFF areas** in **Settings** does the same for the World Wide Flora and Fauna
+**Nature area activations** in **Settings**, **Spots** does the same for the World Wide Flora and Fauna
 program. It is off until you turn it on. The app then asks for the public list of its
 [Spotline](https://wwff.co/spotline/) every two minutes, which the program offers to other
 programs, and sends nothing about you. Only the newest report of a station counts. One that
@@ -525,7 +524,7 @@ band and mode is not counted, and a station that moved to another park counts ag
 line also gives the pace of the last hour. The day starts over at 00:00 UTC, and the line
 says so in the last hour.
 
-**Activations…**, there or under **Settings**, lists every activation in the log with its
+**Activations…**, there or under **Tools**, lists every activation in the log with its
 records.
 
 - Type how many contacts you want from a park and from a summit to see what is left and
@@ -545,11 +544,11 @@ records.
 Press Enter again to log such a contact as it is. The mode never tunes or sends.
 
 **Near me…** beside it lists the parks and summits around your GPS position, or your
-profile's grid, from the lists you fetched under **Settings**. It works without the
+profile's grid, from the lists you downloaded in **Settings**, **Online services**. It works without the
 internet. Tick the ones you are at to fill in **My ref**, with several parks for a visit
 that counts for more than one. While you are at a park and another one is within 10 km, a
 button says so. A list has one point for a park and not its border, so look at the park's
-own map. The offline map shows the listed places around you too: open **Display** there
+own map. The offline map shows the listed places around you too: open **Map options** there
 and choose a distance. A filled mark is a place in your log.
 
 **Battery** says how long the battery lasts. Type the percent its meter shows. A second
@@ -558,11 +557,11 @@ average current you type. No battery is read by the app, and it can give out soo
 
 ## Lists of users, calls, parks and summits
 
-**Settings** can fetch eight public lists and read one of your own: LoTW users, eQSL members (AG), Club Log
+**Settings**, **Online services** can download eight public lists and read one of your own: LoTW users, eQSL members (AG), Club Log
 users, parks, summits, US calls (FCC), Canadian calls, and the counties of each US
 ZIP code (Census Bureau). Each is fetched from its own site when you press
-**Fetch**, or read from a file you already have, and kept on this computer for when
-you are offline. Tick **Fetch again each week** to keep one fresh. Nothing about you
+**Download**, or read from a file you already have, and kept on this computer for when
+you are offline. Tick **Download again each week** to keep one fresh. Nothing about you
 is sent.
 
 - The entry line shows how a station confirms and when it last uploaded, and the
@@ -581,7 +580,7 @@ is sent.
 - A spot with no grid is placed by its park or summit, and says so.
 - **Parks you hunted** is your own list. Sign in to the Parks on the Air site, open
   **My Stats**, press **Export CSV** beside **Hunted Parks**, and pick that file here with
-  **From a file…**. A park in it is no longer marked as new, also when it was logged
+  **Open file…**. A park in it is no longer marked as new, also when it was logged
   elsewhere, and the entry line says how many contacts the site credits. The file names no
   band, so a hunt by band or mode still goes by your log. Your log and awards do not
   change. Read a newer file to replace the list.
@@ -598,7 +597,7 @@ was made as. Confirmations are fetched for the usual account.
 
 ## Other logging programs
 
-**Settings**, **Other logging programs…** tells programs such as a contest logger
+**Tools**, **Other logging programs…** tells programs such as a contest logger
 about each contact that is new in this log, as it is logged.
 
 - Add the program by name with the address and port it listens on. Many listen
@@ -669,27 +668,26 @@ last one that transmitted stays until another does. It is off until you turn it 
 
 ## Log files and backup
 
-**Settings**, **Log files and backup…** keeps a second copy of new contacts and
+**Tools**, **Log files and backup…** keeps a second copy of new contacts and
 reads the logs of other programs.
 
 - **Backup.** Each contact is added to `fathomlogger-backup.adi` as it is
   logged, beside the logbook or in a folder you choose. A memory card is safer.
   If it cannot be written, the contact is still logged and the window says so.
-  **Put back what is missing** restores contacts the log lost, never ones you
+  **Restore missing contacts…** restores contacts the log lost, never ones you
   deleted.
 - **Logs of other programs.** Logs of WSJT-X and JTDX are found by themselves,
   one for each named instance, and any ADIF file can be added. A loaded file
   marks what is worked in the spots. Its contacts join your log only when you
   add them. The logger never writes to these files.
-- **Your logbook at QRZ or Club Log.** **Fetch my QRZ Logbook** and **Fetch my Club
-  Log** keep a whole copy on this computer, which works like any other log file and
-  offline. A copy comes whole or not at all. **Fetch again** replaces it, and
+- **Your logbook at QRZ or Club Log.** **Download my QRZ Logbook** and **Download my Club Log** keep a whole copy on this computer, which works like any other log file and
+  offline. A copy comes whole or not at all. **Download again** replaces it, and
   **Delete this copy** removes it. Both use the account you saved for uploads, and
   QRZ asks for a subscription.
 
 ## Phone contacts
 
-**Phone contact**, or Alt+P, pins the radio's frequency and the time while you
+**Start phone contact**, or Alt+P, keeps the radio's frequency and the time while you
 talk, also when a CW or digital app is open. Correct the start, end, band, mode
 or submode before you log it. Times can show in UTC or local time and are always
 logged in UTC. Choosing another band clears the frequency, and the contact is
@@ -697,11 +695,11 @@ then logged with the band alone.
 
 ## Voice
 
-**Settings**, **Voice…** listens to the radio through its sound card. It is off until
+**Tools**, **Voice recording…** listens to the radio through its sound card. It is off until
 you switch it on, and it only receives.
 
 - Choose the radio's sound card and your own speaker. The last 1 to 10 minutes stay in
-  memory. Beside the entry line, **Hear 10 s again** and its neighbors play them back,
+  memory. Beside the entry line, **Hear 10 s again** and the buttons beside it play them back,
   and a meter says whether the level is good, too quiet or cut off.
 - Playback goes to your speaker only. The radio's card, and any card the station plays
   to its radio on, is refused, since a radio with VOX would send what you hear. Do not
@@ -741,18 +739,18 @@ transmission into a dummy load.
 
 - On phone, F1 to F8 ask for the operator's own recording. **Stop**, Esc or a change of
   operator ends it. So does a change of band or mode at the radio. Nothing resumes.
-- **Arm voice keying** lets your voice key the radio (VOX), with the level and hold time
+- **Start voice keying** lets your voice key the radio (VOX), with the level and hold time
   from the voice panel. It goes off when you switch it off, change the operator, band or
   mode, close the window, or lose the station or a sound card. It also goes off after an
   over of 90 seconds.
-- **Arm the talk key** puts your microphone on the air while you hold a key, a foot pedal
+- **Turn on the talk key** puts your microphone on the air while you hold a key, a foot pedal
   that types a key, or **Hold to talk** on the screen. Choose the key in the voice panel.
   Letting go unkeys, and so does another window in front, Esc, or a logger that hangs for
   a second. The radio stays audible while the key is up. The logger's window must be in
   front. This needs a station and a voice sender with API 1.27.
 - A foot pedal or a Stream Deck that types F1 to F8 sends those messages.
 - With `--monitor`, the voice sender plays a message on your headphones while it goes out.
-- While voice keying is armed, or the talk key is held, this computer is silent: no replay, no monitor and no alert sounds,
+- While voice keying is on, or the talk key is held, this computer is silent: no replay, no monitor and no alert sounds,
   since your microphone could send them. A receiver's own speaker could still key the
   radio, so use headphones.
 
@@ -770,11 +768,11 @@ each time the logger starts.
 | Exchange typed | Logs, then F3, your TU | Logs, then F2, your exchange |
 
 - The line beside the buttons says what Enter does next. `Alt+R` changes between Run and
-  Search. Each has its own F1 to F8, under Settings → Messages.
+  Search. Each has its own F1 to F8, in **Settings**, **Entry and messages**.
 - Nothing is sent when the contact is not saved, such as a dupe or an exchange that the
   contest cannot read. `Shift+Enter` logs and sends nothing.
 - When you corrected the call after sending the exchange, the TU begins with it.
-- With **Correct the call in a message while it is sent** under Settings → Messages, a CW
+- With **Keep correcting the call while its message is sent** in **Settings**, **Entry and messages**, a CW
   message follows the call while you finish or correct it, so you can start to send before
   you copied all of it. What went out stays: when the change comes too late, or needs more
   than about a second and a half longer, the message goes on as it was, and the line below
@@ -909,7 +907,7 @@ radio's dial marked. Selecting a spot there never tunes the radio.
 
 ## Best bands
 
-**Settings**, **Best bands…** answers which band to try for a place. Type a call, a country, a
+**Tools**, **Best bands…** answers which band to try for a place. Type a call, a country, a
 continent such as `EU`, or a grid, which stands for 1000 km around it. It starts with the
 call in the entry line.
 
@@ -928,7 +926,7 @@ through satellites, repeaters and the moon are left out, and so are those you ma
 
 ## Compare antennas
 
-**Settings**, **Compare antennas…** compares two antennas by how strongly others receive you.
+**Tools**, **Antennas…** compares two antennas by how strongly others receive you.
 Give each antenna a name and press it when you change to it. The app never switches an
 antenna. While one is named, its name stands beside the mode, and pressing it opens the
 window for the next change.
@@ -944,7 +942,7 @@ With fewer than five stations, or when the middle half has both signs, it says t
 cannot tell. Keep the same power, and change back and forth: the band changes too, and a
 station that hears only one of the antennas is in no pair. The app forgets which antenna is in
 use when it closes or the computer sleeps for more than five minutes. The names and reports stay
-in the log file for 400 days, or until **Forget the antennas…**. Exports and uploads do
+in the log file for 400 days, or until **Delete the antennas…**. Exports and uploads do
 not hold them.
 
 ## Offline map
@@ -982,7 +980,7 @@ paths, grid cells, the list, the counts, who heard you and the award colors. An 
 **Who heard you** can still have a band of its own. An award is counted for one mode or for
 all of them.
 
-**Display** sets what the map draws. **Put over the map** lays these controls over the map
+**Map options** sets what the map draws. **Overlay on map** lays these controls over the map
 and lets it show through, so that you see a color as you change it. **Close** or Escape puts
 them back beside it.
 
@@ -1053,7 +1051,7 @@ them back beside it.
   reaches each country at the midnight of the sun there, from the date line westward. A line
   below the map counts down to its start by your clock, then says the stops made and the next
   one. It is worked out on this computer.
-- **Kept views**: six places on the map to return to, also with Alt+1 to Alt+6 while the map has the focus.
+- **Saved views**: six places on the map to return to, also with Alt+1 to Alt+6 while the map has the focus.
 
 It is kept on this computer. **Reset map display** undoes it, except the kept views.
 
@@ -1069,7 +1067,7 @@ and NOAA has no part in this app.
 
 ## TV or second screen
 
-**Settings**, **TV or second screen…** shows the map, the spot list or the log on a TV, a
+**Settings**, **Display**, **Other screens…** shows the map, the spot list or the log on a TV, a
 phone, a tablet or a second monitor, in its web browser. It is off until you turn it on.
 
 1. Choose where the screens are: on this computer, for a second monitor, or on your network.
@@ -1096,7 +1094,7 @@ until you choose it.
 **Log, and new contacts** also lets that screen add contacts, for example from a chair in the
 garden or for a second person who writes. Choose it only for someone who may write in your
 log. The frequency and the mode follow the radio until you type there. The contact gets the
-time at which you press **Log it**, your station and your operator, and goes the same way as
+time at which you press **Log contact**, your station and your operator, and goes the same way as
 one from the window, with its backups and uploads. A station that is already in the log is
 asked about first. When no answer comes, press again: the same contact is not added twice.
 Nothing waits on the screen while FathomLogger cannot be reached. Correct and delete contacts
@@ -1120,9 +1118,9 @@ Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built
 
 **Help**, or the `?` key, has this manual, without a network and with a search. It opens where you stopped reading. **Keys** lists every key and prints the list. Alt+F opens the log files, and Alt+O keeps the app off the internet at once. Going online again is a switch in Settings, because contacts that wait are sent then. **This app** shows the version and where the log is.
 
-**Create report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Redact personal details** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
+**Create report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Remove personal details** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
 
-**Log for diagnosis**, below it, shows what the app met since it started: when the station, the radio or the cluster came and went, how many contacts a service refused, and what the window said. **Copy** leaves out calls, grids, addresses and files, and **Open the data folder** opens the folder with the logbook. The file is `log/fathomlogger.log` there, 1 MB at most, with three older ones. It is not the log of your contacts and stays on this computer. Start the app with `FATHOM_LOG=debug` to write more, and to the console as well.
+**App log**, below it, shows what the app met since it started: when the station, the radio or the cluster came and went, how many contacts a service refused, and what the window said. **Copy** leaves out calls, grids, addresses and files, and **Open data folder** opens the folder with the logbook. The file is `log/fathomlogger.log` there, 1 MB at most, with three older ones. It is not the log of your contacts and stays on this computer. Start the app with `FATHOM_LOG=debug` to write more, and to the console as well.
 
 ## Several logbooks at once
 
@@ -1142,7 +1140,7 @@ Windows and macOS follow.
 
 ## New versions
 
-**Look for a new version once a day**, in Settings, is off at first. With it on, the app
+**Check for updates once a day**, in **Settings**, **System**, is off at first. With it on, the app
 asks fathomradio.com for the list of versions and says when a newer one is out. **Download**
 gets it and checks its signature, and **Install and restart** closes the app and opens the
 new version. It is refused while voice keying is on. This works for the Debian
@@ -1155,7 +1153,7 @@ says what is missing.
 
 ## Before you go offline
 
-**Settings** → **Keep off the internet** pauses everything that asks another computer on
+**Settings**, **System**, **Stay offline** pauses everything that asks another computer on
 the internet: sending to and fetching from the logging services, callsign lookup, the DX
 cluster, park and WWFF spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and space
 weather. The header says **Offline** as long as it is on, and the choice is kept for the next start.
@@ -1173,30 +1171,29 @@ park list counts as missing, at a summit the summit list does.
 It only looks. It fetches nothing, changes nothing and sends nothing. The clock can
 only be compared when the station has a GPS receiver or an offset you entered.
 
-**Recovery stick**, on the same page, is for the day this computer breaks. **Make one…**
+**Recovery stick**, on the same page, is for the day this computer breaks. **Create recovery copy…**
 writes a new folder to the USB stick you choose, with the whole log as ADIF, your station,
 the country file, the lists kept offline and, from the folder you name under
 **Installers…**, the Fathom programs. Every file gets a checksum and is read back before
 the folder counts as made. Do it again before each trip: an earlier folder stays as it is.
 
-- **Check one…** reads every file again. It names what is missing or damaged, and says how
+- **Verify recovery copy…** reads every file again. It names what is missing or damaged, and says how
   many contacts of this log are not on the stick.
-- **Read one in…** is for the spare computer. It adds the contacts that are not there yet,
+- **Restore from USB…** is for the spare computer. It adds the contacts that are not there yet,
   the station when there is none, and lists that are missing or newer. Damaged files are
   left out and named.
 
 The stick is not encrypted, so keep it as safe as the log. Passwords and keys are not on
 it. Contacts read in are not sent to the logging services by themselves. If the first
-computer never sent them, press **Queue earlier** beside each service.
+computer never sent them, press **Queue earlier contacts** beside each service.
 
-Under **Settings**, **Record of grids** lists the last 50 grids your profile had, since when
+In **Settings**, **Station**, **Earlier grid squares** lists the last 50 grids your profile had, since when
 in UTC, and which came from GPS. It stays on this computer.
 
 A station started with `--gps DEVICE --gps-grid` also says which grid square it is in.
 When that is not the one in your profile, FathomLogger asks: **Use FN32ab** puts it in
 the profile, so that new contacts are logged from there, and **Keep** leaves it. When
-your callsign and grid are kept on the [station](https://github.com/fathomradio/fathom)
-panel, the profile offers them with one button, too. Your
+your callsign and grid are kept on the [Station page](https://github.com/fathomradio/fathom), the profile offers them with one button, too. Your
 profile never changes by itself, and the square is sent to nobody until you use it.
 Then it goes with your contacts like any grid in the profile.
 
@@ -1215,7 +1212,7 @@ What is left out is listed with the reason. The log itself does not change.
 
 ## DX clusters and the Reverse Beacon Network
 
-In the desktop window, open Settings → Spots, enter a trusted cluster's
+In the desktop window, open **Settings**, **Spots**, enter a trusted cluster's
 `host:port` and your callsign, and choose **Connect**. The connection sends
 your callsign in plain text. Use a callsign-only server that accepts a queued
 login and line-oriented `DX de` reports. Passwords and Telnet option negotiation

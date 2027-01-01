@@ -18,7 +18,7 @@ export function OtherLine({ name, waiting, bus, sends, onChange, onClose }: { na
       <span className="font-medium">{radioName(name)}</span>
       <span className="font-mono text-muted">{facts.join(" · ")}</span>
       {sends && <span className="text-amber">sends</span>}
-      {!rigDial(bus) && <span className="text-amber">no dial</span>}
+      {!rigDial(bus) && <span className="text-amber">no frequency</span>}
       <Button size="sm" variant="outline" className="ml-auto h-6" title="Alt+X" onClick={onChange}>Type here</Button>
       {onClose && <Button size="sm" variant="ghost" className="h-6" onClick={onClose}>Remove</Button>}
     </div>

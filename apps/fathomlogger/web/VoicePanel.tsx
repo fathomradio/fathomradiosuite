@@ -76,8 +76,8 @@ export function SenderBar({ sender, onArm, onStop, talkKey, talk }: {
       {sender.sending !== "" && <Button size="sm" variant="outline" onClick={onStop}>Stop</Button>}
       {sender.vox !== "off"
         ? <Button size="sm" variant="outline" onClick={() => onArm(false)}>{sender.byHand ? "Switch off the talk key" : "Switch off voice keying"}</Button>
-        : sender.microphone && <Button size="sm" variant="ghost" onClick={() => onArm(true)}>Arm voice keying</Button>}
-      {sender.vox === "off" && sender.microphone && sender.takesHand && <Button size="sm" variant="ghost" onClick={() => onArm(true, true)}>Arm the talk key</Button>}
+        : sender.microphone && <Button size="sm" variant="ghost" onClick={() => onArm(true)}>Start voice keying</Button>}
+      {sender.vox === "off" && sender.microphone && sender.takesHand && <Button size="sm" variant="ghost" onClick={() => onArm(true, true)}>Turn on the talk key</Button>}
       {sender.vox !== "off" && sender.byHand && (
         <Button
           size="sm" className="touch-none select-none" aria-pressed={sender.vox === "open"}
@@ -266,7 +266,7 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
           <span className="break-all">Written down by: {view.reader ? <span className="font-mono">{view.reader}</span> : "no program"}{view.model && <> with <span className="font-mono">{view.model}</span></>}</span>
           <Button size="sm" variant="ghost" onClick={() => backend.chooseVoiceReader(false).then(onView, fail)}>Program…</Button>
           {view.reader && <Button size="sm" variant="ghost" onClick={() => backend.chooseVoiceReader(true).then(onView, fail)}>Speech model…</Button>}
-          {view.reader && <Button size="sm" variant="ghost" onClick={() => backend.forgetVoiceReader().then(onView, fail)}>Forget</Button>}
+          {view.reader && <Button size="sm" variant="ghost" onClick={() => backend.forgetVoiceReader().then(onView, fail)}>Remove</Button>}
         </div>
         <p className="text-xs text-muted">Choose whisper.cpp's program and a model for it, or a program of your own that gets the file's name and prints the words. It runs only when you press Write down.</p>
       </section>
@@ -312,7 +312,7 @@ function TalkKey({ code, onCode }: { code: string; onCode: (code: string) => voi
         {code && <Button size="sm" variant="ghost" onClick={() => onCode("")}>None</Button>}
       </div>
       {why && <p role="alert" className="text-amber">{why}.</p>}
-      <p className="text-muted">Hold it to talk while the talk key is armed. A foot pedal or a Stream Deck that types a key works the same way, for this and for F1 to F8. This window must be in front.</p>
+      <p className="text-muted">Hold it to talk while the talk key is on. A foot pedal or a Stream Deck that types a key works the same way, for this and for F1 to F8. This window must be in front.</p>
     </section>
   )
 }
@@ -370,7 +370,7 @@ function OwnVoice({ backend, view, field, operator, names, mics, onView }: { bac
       </div>
       <p className="text-xs text-muted">Recording also checks the microphone. The quiet around a message is cut off, and the settings above go into it as it is saved. The names are those of the phone function keys in Settings.</p>
       <p className="text-xs text-muted">To send them, start the station's voice sender on this computer, with the names of your sound cards. The logger only asks it.<br /><code className="select-all break-all font-mono">{senderCommand(view.messages)}</code></p>
-      <p className="text-xs text-muted">Voice keying uses the microphone named there, with the gain, level and hold time above as they are when you arm it.</p>
+      <p className="text-xs text-muted">Voice keying uses the microphone named there, with the gain, level and hold time above as they are when you start it.</p>
       {messages.length > 0 && (
         <ul aria-label="Messages" className="flex flex-wrap gap-2 text-xs">
           {messages.map((m) => (

@@ -11,7 +11,7 @@ test("a list says how old it is", () => {
   assert.equal(listNote({ ...l, kind: "hunted" }, now), "Not read yet")
   assert.equal(listNote({ ...l, rows: 239355, fetchedMs: now }, now), "239,355 entries, from today")
   assert.equal(listNote({ ...l, rows: 5, fetchedMs: now - 3 * 86_400_000 }, now), "5 entries, 3 days old")
-  assert.equal(listNote({ ...l, busy: true }, now), "Fetching…")
+  assert.equal(listNote({ ...l, busy: true }, now), "Downloading…")
   assert.equal(daysSince("2026-12-01", now), 16)
 })
 

@@ -21,7 +21,7 @@ const EXAMPLE: Alert = {
   entity: "United States", reference: "US-9999", comment: "CQ POTA", sources: ["cluster"],
 }
 
-const MUTED = "Every sound is muted"
+const MUTED = "All sound is muted"
 
 const toggled = (kinds: AlertKind[], kind: AlertKind, on: boolean) =>
   ALERT_KINDS.map(([k]) => k).filter((k) => (k === kind ? on : kinds.includes(k)))
@@ -68,7 +68,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
   }, [])
 
   return (
-    <div className="flex max-h-[70vh] flex-col gap-4 overflow-auto text-sm">
+    <div className="flex flex-col gap-4 text-sm">
       <label className="flex items-center gap-2 font-medium">
         <input type="checkbox" checked={settings.on} onChange={(e) => onChange({ ...settings, on: e.target.checked })} />
         Alert on spots
@@ -102,11 +102,11 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
               {settings.tones[kind] ? "Chosen sound…" : "Library…"}
             </Button>}
             {sounds[kind] ? (
-              <Button size="sm" variant="ghost" title={sounds[kind]} aria-label={`Use the usual sound for ${label} instead of ${sounds[kind]}`} onClick={() => {
+              <Button size="sm" variant="ghost" title={sounds[kind]} aria-label={`Use the default sound for ${label} instead of ${sounds[kind]}`} onClick={() => {
                 keepSound(localStorage, kind, null)
                 setSounds((now) => ({ ...now, [kind]: "" }))
-                setSaid("The usual sound is back")
-              }}>Usual sound</Button>
+                setSaid("The default sound is back")
+              }}>Default sound</Button>
             ) : (
               <label className="cursor-pointer whitespace-nowrap rounded px-3 py-1 focus-within:outline">
                 Own sound…
@@ -165,12 +165,12 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
         <label>
           Play sounds on{" "}
           <select className={field} value={settings.output} onChange={(e) => onChange({ ...settings, output: e.target.value })}>
-            <option value="">this computer's usual output</option>
+            <option value="">Computer default</option>
             {[...new Set([...outputs, settings.output])].filter((n) => n && (n !== radio || n === settings.output)).map((n) => <option key={n} value={n}>{outputs.includes(n) ? n : `${n} (not found)`}</option>)}
           </select>
         </label>
         <Button size="sm" variant="ghost" onClick={look}>Refresh audio devices</Button>
-        <p className="w-full text-xs text-muted">Speech always uses the usual output. The radio's sound card, as chosen for recordings, is not offered.</p>
+        <p className="w-full text-xs text-muted">Speech always uses the computer's default output. The radio's sound card, as chosen for recordings, is not offered.</p>
       </div>
       {voice && <SpeechChoice speech={settings.speech} voices={voices} field={field} onChange={(speech) => onChange({ ...settings, speech })} />}
       <label className="flex items-center gap-2">
@@ -183,7 +183,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
           <input className={`${field} flex-1`} maxLength={200} placeholder="{call} on {band}, {why}" value={settings.words} onChange={(e) => onChange({ ...settings, words: e.target.value })} />
           <Button size="sm" variant="ghost" disabled={!voice} onClick={() => speakAlert(spokenText([EXAMPLE], settings.words, settings.speech.spelling), settings.speech)}>Speak</Button>
         </label>
-        <p className="text-xs text-muted">For one station. Leave it empty for the usual words. It can take in {WORDS.map((w) => `{${w}}`).join(" ")}.</p>
+        <p className="text-xs text-muted">For one station. Leave it empty for the default words. It can take in {WORDS.map((w) => `{${w}}`).join(" ")}.</p>
         <p className="text-xs">Example: <output aria-label="Example alert">{alertText([EXAMPLE], settings.words)}</output></p>
       </section>
       {!voice && <p className="text-xs text-muted">This computer has no voice of its own for speech.</p>}
@@ -271,7 +271,7 @@ function SpeechChoice({ speech, voices, field, onChange }: { speech: Speech; voi
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <label className="flex min-w-0 items-center gap-2">Voice
           <select className={`${field} min-w-0 max-w-56`} value={voices.includes(speech.voice) ? speech.voice : ""} onChange={(e) => onChange({ ...speech, voice: e.target.value })}>
-            <option value="">The computer's usual one</option>
+            <option value="">Computer default</option>
             {voices.map((name) => <option key={name}>{name}</option>)}
           </select>
         </label>
@@ -311,8 +311,8 @@ function Library({ kind, chosen, volume, field, onSaid, onChange }: {
         <Button size="sm" variant="outline" onClick={() => choose({})}>{chosen ? "Play" : "Use this"}</Button>
         {chosen && <Button size="sm" variant="ghost" onClick={() => {
           onChange(null)
-          onSaid("The usual sound is back")
-        }}>Usual sound</Button>}
+          onSaid("The default sound is back")
+        }}>Default sound</Button>}
       </div>
     </fieldset>
   )
@@ -356,7 +356,7 @@ function Profiles({ settings, voice, field, onChange }: { settings: AlertSetting
               </label>
             ))}
           </div>
-          {!p.kinds.length && <p className="text-xs text-muted">Quiet: nothing alerts here.</p>}
+          {!p.kinds.length && <p className="text-xs text-muted">No alerts here.</p>}
         </fieldset>
       ))}
       <div className="flex items-center gap-2">

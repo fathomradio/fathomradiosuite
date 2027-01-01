@@ -14,16 +14,16 @@
       <p id="compare" hidden>Before you go on, compare the certificate that this browser shows for this page with the fingerprint in FathomLogger. If they differ, stop.</p>
       <label>Name of this screen <input id="name" maxlength="40" autocomplete="off" /></label>
       <label>Code from FathomLogger <input id="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
-      <button>Show it here</button>
+      <button>Connect this screen</button>
       <p id="said" role="alert"></p>
     </form>
     <p id="waiting" class="middle" hidden>Accept this screen in FathomLogger.</p>
-    <p id="nothing" class="middle" hidden>Nothing to show now.</p>
+    <p id="nothing" class="middle" hidden>FathomLogger is not sending anything to this screen now.</p>
     <main id="in" hidden>
       <div id="map"><img id="picture" alt="Map of the stations" /></div>
       <section id="list" aria-label="Spots">
         <table>
-          <thead><tr><th scope="col">Call</th><th scope="col">MHz</th><th scope="col">Mode</th><th scope="col">Where</th><th scope="col">Heard</th></tr></thead>
+          <thead><tr><th scope="col">Call</th><th scope="col">MHz</th><th scope="col">Mode</th><th scope="col">Location</th><th scope="col">Heard</th></tr></thead>
           <tbody id="spots"></tbody>
         </table>
         <p id="none">No spot matches the filters.</p>
@@ -31,14 +31,14 @@
       <section id="log" aria-label="Log">
         <form id="add" autocomplete="off">
           <label class="wide">Call <input id="call" maxlength="20" autocapitalize="characters" autocorrect="off" spellcheck="false" /></label>
-          <label>MHz <input id="mhz" maxlength="12" inputmode="decimal" /></label>
+          <label>Frequency, MHz <input id="mhz" maxlength="12" inputmode="decimal" /></label>
           <label>Mode <select id="mode"><option>CW</option><option>SSB</option><option>FM</option><option>AM</option><option>RTTY</option><option>FT8</option><option>FT4</option></select></label>
-          <label>Sent <input id="sent" maxlength="10" /></label>
-          <label>Received <input id="received" maxlength="10" /></label>
+          <label>RST sent <input id="sent" maxlength="10" /></label>
+          <label>RST received <input id="received" maxlength="10" /></label>
           <label>Park or summit <input id="place" maxlength="60" autocapitalize="characters" spellcheck="false" /></label>
-          <label>Note <input id="note" maxlength="80" /></label>
-          <button id="save" class="wide">Log it</button>
-          <button id="again" class="wide" type="button" hidden>Log it again</button>
+          <label>Comment <input id="note" maxlength="80" /></label>
+          <button id="save" class="wide">Log contact</button>
+          <button id="again" class="wide" type="button" hidden>Log it again anyway</button>
           <p id="wrote" class="wide" role="status"></p>
         </form>
         <input id="find" type="search" maxlength="80" placeholder="Find a call" aria-label="Find in the log" autocomplete="off" autocapitalize="characters" spellcheck="false" />

@@ -290,7 +290,7 @@ impl State {
 
     fn hushed(&self) -> Result<(), String> {
         if self.hushed.is_some_and(|until| Instant::now() < until) {
-            return Err("voice keying is armed, and your microphone could send this".into());
+            return Err("voice keying is on, and your microphone could send this".into());
         }
         Ok(())
     }
@@ -691,7 +691,7 @@ impl Voice {
         let operator = folder_of(operator)?;
         let mut state = self.state();
         if !state.settings.on {
-            return Err("switch the voice panel on first".into());
+            return Err("turn on Voice recording first".into());
         }
         state.hushed()?;
         let mic = state
@@ -762,7 +762,7 @@ impl Voice {
             let state = self.state();
             state.speaker()?;
             if !state.settings.on {
-                return Err("switch the voice panel on first".into());
+                return Err("turn on Voice recording first".into());
             }
             if state.mic.is_some() {
                 return Err("stop the recording first".into());
@@ -1601,7 +1601,7 @@ mod tests {
         b.engine.step(0);
         assert!(b.fake.ring("desk").is_none(), "closed at once");
         let why = b.voice.play(&Play::Last { seconds: 9 }).unwrap_err();
-        assert!(why.contains("voice keying is armed"), "{why}");
+        assert!(why.contains("voice keying is on"), "{why}");
         std::thread::sleep(Duration::from_millis(100));
         b.voice.play(&Play::Last { seconds: 9 }).unwrap();
 

@@ -85,7 +85,7 @@ impl ProfileEdit {
         };
         let call = match self.call.as_deref().map(text).transpose()?.flatten() {
             Some(call) => Some(Callsign::parse(&call).map_err(|e| e.to_string())?),
-            None if self.call.is_some() => return Err("the station call cannot be empty".into()),
+            None if self.call.is_some() => return Err("your callsign cannot be empty".into()),
             None => None,
         };
         let mut profile = match (current, call) {

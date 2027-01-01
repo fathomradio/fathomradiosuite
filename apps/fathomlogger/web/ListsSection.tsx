@@ -1,4 +1,4 @@
-import { Button } from "@fathom/ui"
+import { Button, SettingsGroup } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
 import type { Backend, ListKind, ListView, Member, Place } from "./api.ts"
@@ -21,26 +21,25 @@ export function ListsSection({ backend }: { backend: Backend }) {
     work.then(setLists, (e) => setSaid(`${LISTS[kind].name}: ${String(e)}`)).finally(() => setBusy(null))
   }
   return (
-    <section aria-label="Lists" className="mb-6">
-      <h3 className="mb-2 text-sm font-medium">Lists of users, calls, parks and summits</h3>
-      <p className="mb-2 text-xs text-muted">Each is a public list, fetched from its own site when you press Fetch and kept on this computer for when you are offline. The parks you hunted come from a file you pick. Nothing about you is sent.</p>
+    <SettingsGroup title="Lists for offline use">
+      <p className="mb-2 text-xs text-muted">Public lists of callsigns, parks, summits and users of online logs. Each is downloaded from its own site when you press Download and works offline. The parks you hunted come from a file you choose. Nothing about you is sent.</p>
       <ul className="flex flex-col gap-2">
         {lists.map((l) => (
           <li key={l.kind} aria-label={LISTS[l.kind].name} className="text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="mr-auto">{LISTS[l.kind].name}</span>
-              {!onlyFromFile(l.kind) && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => run(l.kind, backend.fetchList(l.kind))}>{busy === l.kind ? "Fetching…" : l.rows ? "Fetch again" : "Fetch"}</Button>}
-              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => run(l.kind, backend.readList(l.kind))}>From a file…</Button>
+              {!onlyFromFile(l.kind) && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => run(l.kind, backend.fetchList(l.kind))}>{busy === l.kind ? "Downloading…" : l.rows ? "Download again" : "Download"}</Button>}
+              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => run(l.kind, backend.readList(l.kind))}>Open file…</Button>
               {l.rows > 0 && <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => run(l.kind, backend.forgetList(l.kind))}>Delete</Button>}
             </div>
             <p className="text-xs text-muted">{LISTS[l.kind].about} {listNote(l, Date.now())}.</p>
-            {l.rows > 0 && !onlyFromFile(l.kind) && <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={l.fresh} onChange={(e) => run(l.kind, backend.keepListFresh(l.kind, e.target.checked))} />Fetch again each week</label>}
+            {l.rows > 0 && !onlyFromFile(l.kind) && <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={l.fresh} onChange={(e) => run(l.kind, backend.keepListFresh(l.kind, e.target.checked))} />Download again each week</label>}
             {l.problem && <p role="alert" className="text-xs text-amber">{l.problem}</p>}
           </li>
         ))}
       </ul>
       {said && <p role="alert" className="mt-1 text-xs text-amber">{said}</p>}
-    </section>
+    </SettingsGroup>
   )
 }
 
