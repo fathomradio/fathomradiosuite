@@ -4,7 +4,7 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Since 2027-01-01 every app uses a foundation commit under GPL-2.0-or-later. FathomLogger has moved on for the street map. What changed since the others' commit is in the map package only, so the station API is the same. FathomDigital and FathomSatellite use the map too: with their next pin they also get time zone outlines under the Open Database License, and ship `licenses/ODbL-1.0.txt` then.
+Since 2027-01-01 every app uses a foundation commit under GPL-2.0-or-later. FathomLogger has moved on for the street map. What changed since the others' commit is in the map package and the suite check's own code, so the station API is the same. FathomDigital and FathomSatellite use the map too: with their next pin they also get time zone outlines under the Open Database License, and ship `licenses/ODbL-1.0.txt` then.
 
 | Commit | Apps |
 | --- | --- |
