@@ -9,7 +9,8 @@ On 2027-01-01.
 - **Built on 2026-12-30:** Olivia and Contestia (D024), MFSK4 to MFSK64 (D023), mode IDs (RSID, D008), MT63, JT65, JT9, JT4 and WSPR (D020) are read and sent. WSPR goes out once for each press, and keeps the latest from each station and band. Recordings of other programs were read for all of these. Nothing was tried with a radio. SSDV pictures in packets (D032) are shown and saved. AX.100 satellite frames (part of D031) are read, also in recorded passes.
 - **Winlink, built on 2026-12-30:** messages with files, and position reports, over the internet, a packet TNC or FathomModem. The internet is off until the operator turns it on. No Winlink server and no radio was tried.
 - **Built on 2026-12-31:** the telemetry, messages and pictures of AMSAT-EA's HADES satellites (the rest of D031), read in recorded passes. AMSAT-EA made them after the GENESIS satellites, which are no longer in orbit.
-- **Waits for a published description:** the amateur parameters of HamDRM.
+- **To build:** HamDRM pictures, a large piece of work. QSSTV has parts of its code under GPL-2.0-or-later.
+- **Waits for a published description:** FST4, FST4W, MSK144, Q65, IFKP and 8PSK ([#16](https://github.com/fathomradio/fathomdigital/issues/16)).
 - **Decided against on 2027-01-01:** FSQ, because its authors ask developers to contact them first.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
