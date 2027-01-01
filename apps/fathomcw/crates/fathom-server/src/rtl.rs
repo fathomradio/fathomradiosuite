@@ -121,10 +121,57 @@ pub fn decimate_iq(i: &[f32], q: &[f32], factor: usize) -> (Vec<f32>, Vec<f32>) 
 /// Anything past that edge folds back onto the wrong side of the center, so
 /// the low-pass has to be closed before the output Nyquist, not after it. The
 /// cutoff sits at 86% of that edge and the stopband starts just under it.
+///
+/// A filter that steep is long, and its length counts in input samples. So a
+/// wide input first goes through a short filter to a rate in between, where
+/// the steep one has less to do. The short one only keeps out what would fold
+/// onto the band that is kept.
+pub struct IqDecimator {
+    coarse: Option<Stage>,
+    fine: Stage,
+}
+
+impl IqDecimator {
+    #[must_use]
+    pub fn new(factor: usize) -> Self {
+        let factor = factor.max(1);
+        // Products for each input sample, by how much the first stage takes.
+        let cost = |first: usize| {
+            let coarse = if first > 1 {
+                coarse_taps(first, factor).len() as f32 / first as f32
+            } else {
+                0.0
+            };
+            coarse + FINE_TAPS as f32 / first as f32
+        };
+        let first = (1..=factor / 2)
+            .filter(|first| factor.is_multiple_of(*first))
+            .min_by(|a, b| cost(*a).total_cmp(&cost(*b)))
+            .unwrap_or(1);
+        Self {
+            coarse: (first > 1).then(|| Stage::new(first, coarse_taps(first, factor))),
+            fine: Stage::new(factor / first, fine_taps(factor / first)),
+        }
+    }
+
+    pub fn push(&mut self, i: &[f32], q: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        match &mut self.coarse {
+            Some(coarse) => {
+                let (i, q) = coarse.push(i, q);
+                self.fine.push(&i, &q)
+            }
+            None => self.fine.push(i, q),
+        }
+    }
+}
+
+/// One filter that keeps every `factor`-th sample.
+///
 /// Only the kept samples are computed, and the last `taps` input samples are
 /// carried into the next read so a block boundary leaves no gap or click.
-pub struct IqDecimator {
+struct Stage {
     factor: usize,
+    /// The same from both ends, so they need no reversing.
     taps: Vec<f32>,
     hist_i: Vec<f32>,
     hist_q: Vec<f32>,
@@ -132,15 +179,8 @@ pub struct IqDecimator {
     phase: usize,
 }
 
-impl IqDecimator {
-    #[must_use]
-    pub fn new(factor: usize) -> Self {
-        let factor = factor.max(1);
-        let taps = if factor == 1 {
-            vec![1.0]
-        } else {
-            lowpass_taps(factor)
-        };
+impl Stage {
+    fn new(factor: usize, taps: Vec<f32>) -> Self {
         let keep = taps.len() - 1;
         Self {
             factor,
@@ -151,7 +191,7 @@ impl IqDecimator {
         }
     }
 
-    pub fn push(&mut self, i: &[f32], q: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    fn push(&mut self, i: &[f32], q: &[f32]) -> (Vec<f32>, Vec<f32>) {
         let n = i.len().min(q.len());
         let keep = self.taps.len() - 1;
         let mut buf_i = std::mem::take(&mut self.hist_i);
@@ -163,21 +203,8 @@ impl IqDecimator {
         // `at` is the newest input sample of the window, in `buf` coordinates.
         let mut at = keep + self.phase;
         while at < buf_i.len() {
-            let window_i = &buf_i[at - keep..=at];
-            let window_q = &buf_q[at - keep..=at];
-            let mut acc_i = 0.0f32;
-            let mut acc_q = 0.0f32;
-            for ((tap, a), b) in self
-                .taps
-                .iter()
-                .zip(window_i.iter().rev())
-                .zip(window_q.iter().rev())
-            {
-                acc_i += tap * a;
-                acc_q += tap * b;
-            }
-            out_i.push(acc_i);
-            out_q.push(acc_q);
+            out_i.push(product(&self.taps, &buf_i[at - keep..=at]));
+            out_q.push(product(&self.taps, &buf_q[at - keep..=at]));
             at += self.factor;
         }
         self.phase = at - buf_i.len();
@@ -188,15 +215,53 @@ impl IqDecimator {
     }
 }
 
+/// The sum of the products, in lanes that the compiler can work out at once.
+fn product(a: &[f32], b: &[f32]) -> f32 {
+    let ((a, a_rest), (b, b_rest)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    let mut lanes = [0.0f32; 8];
+    for (a, b) in a.iter().zip(b) {
+        for (lane, (a, b)) in lanes.iter_mut().zip(a.iter().zip(b)) {
+            *lane += a * b;
+        }
+    }
+    let rest: f32 = a_rest.iter().zip(b_rest).map(|(a, b)| a * b).sum();
+    lanes.iter().sum::<f32>() + rest
+}
+
 /// Cutoff as a fraction of the output Nyquist.
 const PASSBAND: f32 = 0.86;
+
+/// Taps of the steep filter for each of its factor.
+const FINE_TAPS: usize = 48;
 
 /// Hamming-windowed sinc, 48 taps per factor. The cutoff is `0.43 / factor`
 /// cycles per input sample, so the transition band ends just inside the
 /// output Nyquist at `0.5 / factor`.
-fn lowpass_taps(factor: usize) -> Vec<f32> {
-    let taps = (factor.saturating_mul(48).max(95)) | 1;
-    let cutoff = PASSBAND * 0.5 / factor as f32;
+fn fine_taps(factor: usize) -> Vec<f32> {
+    if factor == 1 {
+        return vec![1.0];
+    }
+    let taps = (factor.saturating_mul(FINE_TAPS).max(95)) | 1;
+    lowpass_taps(taps, PASSBAND * 0.5 / factor as f32, |turn| {
+        0.54 - 0.46 * turn.cos()
+    })
+}
+
+/// Blackman-windowed sinc for a first stage of `first` out of `factor`. It is
+/// even over what the whole keeps, and closed, by more than 70 dB, where
+/// something would fold onto that.
+fn coarse_taps(first: usize, factor: usize) -> Vec<f32> {
+    let (first, factor) = (first as f32, factor as f32);
+    let transition = 1.0 / first - 1.0 / factor;
+    let taps = (5.6 / transition).ceil() as usize | 1;
+    lowpass_taps(taps, 0.5 / first, |turn| {
+        0.42 - 0.5 * turn.cos() + 0.08 * (2.0 * turn).cos()
+    })
+}
+
+/// A sinc that is closed from `cutoff` cycles per sample on, under a window
+/// over one turn, with a gain of 1.
+fn lowpass_taps(taps: usize, cutoff: f32, window: impl Fn(f32) -> f32) -> Vec<f32> {
     let mid = (taps / 2) as f32;
     let mut coeffs = Vec::with_capacity(taps);
     let mut sum = 0.0f32;
@@ -207,9 +272,7 @@ fn lowpass_taps(factor: usize) -> Vec<f32> {
         } else {
             (2.0 * std::f32::consts::PI * cutoff * x).sin() / (std::f32::consts::PI * x)
         };
-        let window =
-            0.54 - 0.46 * (2.0 * std::f32::consts::PI * n as f32 / (taps - 1) as f32).cos();
-        let coeff = sinc * window;
+        let coeff = sinc * window(2.0 * std::f32::consts::PI * n as f32 / (taps - 1) as f32);
         sum += coeff;
         coeffs.push(coeff);
     }
@@ -391,6 +454,32 @@ mod tests {
                 level > 0.9,
                 "{hz} Hz is inside the slice but came out at {level:.3}"
             );
+        }
+    }
+
+    #[test]
+    fn a_wide_input_is_kept_even_and_nothing_folds_in() {
+        for (rate, factor) in [(2_500_000u32, 100), (10_000_000, 400), (2_500_000, 10)] {
+            let out = rate as f32 / factor as f32;
+            let level = |hz: f32| {
+                let (i, q) = complex_tone(rate, hz, 60 * factor * 4);
+                let (oi, oq) = decimate_iq(&i, &q, factor);
+                let mag: Vec<f32> = oi.iter().zip(&oq).map(|(a, b)| a.hypot(*b)).collect();
+                // After the filters have filled.
+                rms(&mag[mag.len() / 2..])
+            };
+            for part in [-0.38, 0.0, 0.2, 0.38] {
+                let kept = level(part * out);
+                assert!((kept - 1.0).abs() < 0.02, "{factor}: {part} is {kept}");
+            }
+            // Around every rate that a stage in between could have.
+            for times in 1..=6 {
+                for part in [-0.3, 0.1] {
+                    let hz = (times as f32 * factor as f32 / 20.0).ceil() * out + part * out;
+                    let folded = level(hz);
+                    assert!(folded < 0.003, "{factor}: {hz} Hz at {folded}");
+                }
+            }
         }
     }
 

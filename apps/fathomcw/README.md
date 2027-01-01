@@ -342,7 +342,7 @@ fathom serve --iq-stream soapy://driver=airspy,serial=SERIAL@7030/96 --browser -
 
 - `fathom receivers` lists what is plugged in, under the name that `--iq-stream` takes. The serial number finds the same receiver on another USB port. With only one, `soapy://@7030` is enough.
 - Each receiver copies one band, and can stand beside the other kinds of `--iq-stream`. It is tuned a quarter of its rate above the band when there is room, because many receivers make a signal of their own at their centre.
-- After the name, separated by commas, can come `gain=DB`, `ppm=N` where the driver can correct the oscillator, `antenna=NAME`, and `rate=HZ`. Without `gain` the receiver sets its own, if it can. Without `rate` it runs at the lowest rate that suits the band, since a faster one takes more of the processor: about a quarter of one core at 2,500,000 samples a second on a cloud computer, before decoding. At 10,000,000 one core did not keep up.
+- After the name, separated by commas, can come `gain=DB`, `ppm=N` where the driver can correct the oscillator, `antenna=NAME`, and `rate=HZ`. Without `gain` the receiver sets its own, if it can. Without `rate` it runs at the lowest rate that suits the band, since a faster one takes more of the processor. Cutting the band out takes about 2% of one core at 2,500,000 samples a second and 5% at 10,000,000, on a cloud computer. The driver and the decoding come on top.
 - An overload is shown on the page. Samples that the driver loses are marked, and a receiver that was unplugged is opened again when it is back.
 - Only receiving is ever asked of a device, also when it can transmit.
 

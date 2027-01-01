@@ -415,6 +415,31 @@ impl Band {
         self.input_rate / self.factor
     }
 
+    /// Multiply by exp(-j·phase), so that the slice's centre goes to 0 Hz.
+    /// `step` is how far the phase goes for each sample, in cycles.
+    fn shift(&mut self, samples: &[[f32; 2]], step: f64) -> (Vec<f32>, Vec<f32>) {
+        // The turns within a piece are the same in each, and only where a
+        // piece starts is worked out exactly.
+        const PIECE: usize = 64;
+        let turn = |cycles: f64| {
+            let (sin, cos) = (std::f64::consts::TAU * cycles).sin_cos();
+            [cos as f32, sin as f32]
+        };
+        let turns: [[f32; 2]; PIECE] = std::array::from_fn(|n| turn(step * n as f64));
+        let (mut i, mut q) = (vec![0.0; samples.len()], vec![0.0; samples.len()]);
+        let out = i.chunks_mut(PIECE).zip(q.chunks_mut(PIECE));
+        for (piece, (i, q)) in samples.chunks(PIECE).zip(out) {
+            let [cos, sin] = turn(self.phase);
+            for (((s, [c, d]), i), q) in piece.iter().zip(&turns).zip(i).zip(q) {
+                let (re, im) = (cos * c - sin * d, cos * d + sin * c);
+                *i = s[0] * re + s[1] * im;
+                *q = s[1] * re - s[0] * im;
+            }
+            self.phase = (self.phase + step * piece.len() as f64).fract();
+        }
+        (i, q)
+    }
+
     pub fn push(&mut self, block: &Block) -> Heard {
         let (mut gap, mut lost) = (false, 0);
         match self.follow.observe(block) {
@@ -450,22 +475,12 @@ impl Band {
             self.decimator = IqDecimator::new(self.factor as usize);
         }
         self.offset_hz = Some(offset_hz);
-        let n = block.samples();
-        let (mut i, mut q) = (Vec::with_capacity(n), Vec::with_capacity(n));
-        let step = offset_hz / f64::from(self.input_rate);
-        for s in block.values.as_chunks::<2>().0 {
-            if offset_hz == 0.0 {
-                i.push(s[0]);
-                q.push(s[1]);
-                continue;
-            }
-            let (sin, cos) = (std::f64::consts::TAU * self.phase).sin_cos();
-            let (sin, cos) = (sin as f32, cos as f32);
-            // Multiply by exp(-j·phase): the slice's centre goes to 0 Hz.
-            i.push(s[0] * cos + s[1] * sin);
-            q.push(s[1] * cos - s[0] * sin);
-            self.phase = (self.phase + step).fract();
-        }
+        let samples = block.values.as_chunks::<2>().0;
+        let (mut i, mut q): (Vec<f32>, Vec<f32>) = if offset_hz == 0.0 {
+            samples.iter().map(|s| (s[0], s[1])).unzip()
+        } else {
+            self.shift(samples, offset_hz / f64::from(self.input_rate))
+        };
         if self.factor > 1 {
             (i, q) = self.decimator.push(&i, &q);
         }
@@ -706,6 +721,42 @@ mod tests {
             im += b * c - a * d;
         }
         im.atan2(re) * rate / std::f64::consts::TAU
+    }
+
+    #[test]
+    #[ignore = "release benchmark: what a wide receiver costs"]
+    fn a_wide_receiver_costs() {
+        for (rate, width) in [
+            (240_000, 24),
+            (2_500_000, 24),
+            (2_500_000, 192),
+            (10_000_000, 24),
+        ] {
+            let spec = BandSpec::parse(&format!("127.0.0.1:1@7030/{width}")).unwrap();
+            let mut band = Band::new(&spec, rate).unwrap();
+            let count = rate as usize / 20;
+            let mut block = Block {
+                epoch: 0,
+                start_sample: 0,
+                center_hz: Some(7_030e3 + f64::from(rate) / 4.0),
+                utc_ns: None,
+                gain_db: None,
+                clipped: 0,
+                discontinuity: false,
+                payload: Payload::Iq,
+                values: (0..2 * count).map(|n| (n % 7) as f32 * 0.1).collect(),
+            };
+            let began = std::time::Instant::now();
+            for _ in 0..40 {
+                std::hint::black_box(band.push(&block));
+                block.start_sample += count as u64;
+            }
+            let share = began.elapsed().as_secs_f64() / 2.0 * 100.0;
+            println!(
+                "{rate} to {} samples a second: {share:.1}% of a core",
+                band.rate()
+            );
+        }
     }
 
     #[test]
