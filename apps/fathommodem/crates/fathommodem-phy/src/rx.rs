@@ -275,11 +275,35 @@ impl Receiver {
     }
 
     /// Whether the receiver is only looking for a preamble, rather than
-    /// checking one it found or reading a frame. A station uses this to
-    /// tell that an over has ended, and that the channel is clear.
+    /// checking one it found or reading a frame. Band noise and other
+    /// signals keep it checking much of the time.
     #[must_use]
     pub fn is_searching(&self) -> bool {
         self.demodulators.iter().all(Demodulator::is_searching)
+    }
+
+    /// Whether a frame is being read, its header being good.
+    #[must_use]
+    pub fn is_reading(&self) -> bool {
+        self.demodulators
+            .iter()
+            .any(|d| matches!(d.pending, Pending::Frame(_)))
+    }
+
+    /// The first audio sample, counted from the first one pushed, where
+    /// something may be a preamble and is still being checked. Everything
+    /// before it holds no frame that has not been read.
+    #[must_use]
+    pub fn checking_from(&self) -> Option<u64> {
+        self.demodulators
+            .iter()
+            .filter_map(|d| match d.pending {
+                Pending::Acquire(c) => Some(
+                    (c.trigger * d.profile.decimation as u64).saturating_sub(d.front_delay as u64),
+                ),
+                _ => None,
+            })
+            .min()
     }
 
     /// Take the next block of audio and append any frames completed by

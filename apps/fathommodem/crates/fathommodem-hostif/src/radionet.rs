@@ -10,8 +10,10 @@
 //! it has ended.
 //!
 //! The channel is shared with other stations, so the engine only sends
-//! while nothing is being received, and never while no audio arrives at all. While the radio is sending, the
-//! engine waits for it to finish.
+//! while nothing is being received, and never while no audio arrives at
+//! all. It starts nothing new while another kind of signal is on the
+//! frequency, but a session that is under way goes on. While the radio is
+//! sending, the engine waits for it to finish.
 
 use fathommodem_link::CodewordDecoder;
 use fathommodem_phy::AUDIO_RATE;
@@ -20,7 +22,7 @@ use fathommodem_rt::radio::{AudioLevel, RadioEvent, RadioIo, RadioReport};
 use fathommodem_rt::OverrunEvent;
 
 use crate::air::{Air, Waker};
-use crate::engine::{Engine, OverContent};
+use crate::engine::{Engine, LinkState, OverContent};
 use crate::modulator::Modulator;
 
 /// How soon to look again when the engine wants to send but the channel
@@ -45,6 +47,13 @@ pub struct RadioNet {
     /// Since when something waits because no audio arrives, and whether the
     /// log says so.
     deaf: Option<(u64, bool)>,
+    /// Audio sample up to which the receiver has to have looked before the
+    /// engine sends.
+    clear_from: Option<u64>,
+    /// Start something new even while others are on the frequency.
+    over_others: bool,
+    /// The log says that something waits for others.
+    waiting: bool,
     log: Vec<(bool, String)>,
 }
 
@@ -61,8 +70,26 @@ impl RadioNet {
             now: 0,
             retry_at: None,
             deaf: None,
+            clear_from: None,
+            over_others: false,
+            waiting: false,
             log: Vec::new(),
         }
+    }
+
+    /// Start sending even while another kind of signal is on the
+    /// frequency.
+    pub fn send_over_others(&mut self, yes: bool) {
+        self.over_others = yes;
+    }
+
+    /// Whether others on the frequency keep the engine from sending now.
+    fn must_wait(&self) -> bool {
+        let under_way = matches!(
+            self.engine.state(),
+            LinkState::Connected | LinkState::Disconnecting
+        );
+        !self.over_others && !under_way && self.io().is_active()
     }
 
     fn io(&self) -> &RadioIo {
@@ -138,10 +165,31 @@ impl RadioNet {
         } else if let Some((_, true)) = self.deaf.take() {
             self.note(true, "audio arrives again".into());
         }
-        if deaf || self.io().is_receiving() {
+        // Something that may be a preamble is waited for, but only what came
+        // before the wish to send: noise brings the next one at once.
+        let clear = !deaf && !self.io().is_receiving() && {
+            let received = self.io().received();
+            self.io().looked_at() >= *self.clear_from.get_or_insert(received)
+        };
+        if !clear {
+            if deaf || self.io().is_receiving() {
+                self.clear_from = None;
+            }
             self.retry_at = Some(self.now + BUSY_RETRY_MS);
             return;
         }
+        if self.must_wait() {
+            if !std::mem::replace(&mut self.waiting, true) {
+                let line = "not sending yet: another signal is on the frequency";
+                self.note(true, line.into());
+            }
+            self.retry_at = Some(self.now + BUSY_RETRY_MS);
+            return;
+        }
+        if std::mem::take(&mut self.waiting) {
+            self.note(true, "the frequency is free".into());
+        }
+        self.clear_from = None;
         let Some(over) = self.engine.poll(self.now) else {
             self.retry_at = Some(self.now + IDLE_RETRY_MS);
             return;
@@ -203,7 +251,7 @@ impl Air for RadioNet {
     }
 
     fn is_busy(&self, _i: usize) -> bool {
-        self.io().is_receiving()
+        self.io().is_receiving() || self.io().is_active()
     }
 
     fn take_level(&mut self, _i: usize) -> Option<AudioLevel> {
@@ -240,6 +288,40 @@ mod tests {
     /// Two stations joined by audio cables both ways, as two radios on
     /// one frequency.
     fn pair() -> ([RadioNet; 2], [FakePtt; 2]) {
+        pair_in(0.0)
+    }
+
+    /// An input with the noise of a shortwave band, weaker towards the
+    /// treble.
+    struct Band<C> {
+        input: C,
+        height: f32,
+        state: u64,
+        low: [f32; 2],
+    }
+
+    impl<C: fathommodem_audio::Capture> fathommodem_audio::Capture for Band<C> {
+        fn rate(&self) -> u32 {
+            self.input.rate()
+        }
+
+        fn read(&mut self, out: &mut [f32]) -> std::io::Result<usize> {
+            let n = self.input.read(out)?;
+            for x in &mut out[..n] {
+                self.state ^= self.state << 13;
+                self.state ^= self.state >> 7;
+                self.state ^= self.state << 17;
+                let draw = (self.state >> 40) as f32 / (1u64 << 24) as f32 - 0.5;
+                self.low[0] += 0.08 * (draw - self.low[0]);
+                self.low[1] += 0.08 * (self.low[0] - self.low[1]);
+                *x += self.height * self.low[1];
+            }
+            Ok(n)
+        }
+    }
+
+    /// [`pair`], each hearing band noise of this height.
+    fn pair_in(height: f32) -> ([RadioNet; 2], [FakePtt; 2]) {
         let rate = 48_000;
         let latency = Duration::from_millis(60);
         let (a_out, b_in) = cable(rate, latency, 11);
@@ -252,7 +334,16 @@ mod tests {
         {
             let ptt = FakePtt::new();
             let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(30)).unwrap();
-            let mut radio = RadioConfig::new(Box::new(input), Box::new(output), switch);
+            let mut radio = RadioConfig::new(
+                Box::new(Band {
+                    input,
+                    height,
+                    state: 77 + nets.len() as u64,
+                    low: [0.0; 2],
+                }),
+                Box::new(output),
+                switch,
+            );
             radio.ptt_lead = Duration::from_millis(40);
             let io = RadioIo::start(radio).unwrap();
             let mut config = EngineConfig::new(call(c));
@@ -379,6 +470,65 @@ mod tests {
         assert!(!ptt.is_keyed());
     }
 
+    /// Noise with somebody else's carrier in it while the flag is up.
+    struct Shared(Arc<AtomicBool>, Silence, usize);
+
+    impl fathommodem_audio::Capture for Shared {
+        fn rate(&self) -> u32 {
+            self.1.rate()
+        }
+
+        fn read(&mut self, out: &mut [f32]) -> std::io::Result<usize> {
+            let n = self.1.read(out)?;
+            for x in &mut out[..n] {
+                // Something like noise, and a tone of 1000 Hz at 8000 a second.
+                self.2 += 1;
+                let spread = (self.2 * self.2 % 8_191 * 7_919 % 8_191) as f32 / 8_191.0;
+                *x += 0.02 * (spread - 0.5);
+                if self.0.load(Ordering::SeqCst) {
+                    *x += 0.1 * (self.2 as f32 * core::f32::consts::FRAC_PI_4).sin();
+                }
+            }
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn nothing_new_is_sent_over_another_signal() {
+        for over_others in [false, true] {
+            let others = Arc::new(AtomicBool::new(true));
+            let ptt = FakePtt::new();
+            let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(30)).unwrap();
+            let input = Shared(Arc::clone(&others), Silence::new(8_000, 9), 0);
+            let radio = RadioConfig::new(Box::new(input), Box::new(Recorder::new(8_000)), switch);
+            let io = RadioIo::start(radio).unwrap();
+            let engine = Engine::new(EngineConfig::new(call("N0CALL"))).unwrap();
+            let mut net = RadioNet::new(engine, io, 0);
+            net.send_over_others(over_others);
+            let start = Instant::now();
+            let until = |net: &mut RadioNet, ms: u64, done: &dyn Fn(&RadioNet) -> bool| {
+                let limit = start.elapsed() + Duration::from_millis(ms);
+                while start.elapsed() < limit && !done(net) {
+                    net.advance(start.elapsed().as_millis() as u64);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            until(&mut net, 10_000, &|net| net.is_busy(0));
+            assert!(net.is_busy(0), "the signal is noticed");
+            net.engine_mut(0)
+                .datagram(Addressee::All, 0, b"cq", None, None)
+                .unwrap();
+            let keyed = |_: &RadioNet| ptt.log().iter().any(|e| e.0);
+            until(&mut net, 6_000, &keyed);
+            assert_eq!(keyed(&net), over_others);
+            others.store(false, Ordering::SeqCst);
+            until(&mut net, 15_000, &keyed);
+            assert!(keyed(&net), "sent once the frequency is free");
+            let _ = net.stop();
+            assert!(!ptt.is_keyed());
+        }
+    }
+
     #[test]
     fn datagrams_cross_between_radios_on_the_other_profiles() {
         use fathommodem_phy::ProfileId;
@@ -408,7 +558,15 @@ mod tests {
 
     #[test]
     fn a_session_runs_between_two_radios() {
-        let ([mut a, b], [pa, pb]) = pair();
+        session(pair());
+    }
+
+    #[test]
+    fn a_session_runs_in_band_noise() {
+        session(pair_in(1.2));
+    }
+
+    fn session(([mut a, b], [pa, pb]): ([RadioNet; 2], [FakePtt; 2])) {
         let data: Vec<u8> = (0..600u32).map(|i| (i * 7 % 256) as u8).collect();
         a.engine_mut(0)
             .send(call("K1AMXT"), data.clone(), Some(1))

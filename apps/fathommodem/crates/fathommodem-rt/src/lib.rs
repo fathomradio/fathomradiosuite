@@ -38,6 +38,7 @@
 //! per-stage busy time, so benchmarks show how the load spreads across
 //! cores.
 
+pub mod activity;
 pub mod broadcast;
 pub mod cpu;
 pub mod detect;

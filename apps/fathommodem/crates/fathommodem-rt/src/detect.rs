@@ -27,10 +27,26 @@ use fathommodem_phy::{Profile, ProfileId, Receiver, RxFrame};
 use crate::cpu::thread_cpu_time;
 use crate::pipeline::{StageReport, ThreadReport};
 
+/// What a receiver is at after a block.
+#[derive(Clone, Copy, Debug, Default)]
+struct State {
+    reading: bool,
+    checking_from: Option<u64>,
+}
+
+impl State {
+    fn of(receiver: &Receiver) -> Self {
+        Self {
+            reading: receiver.is_reading(),
+            checking_from: receiver.checking_from(),
+        }
+    }
+}
+
 /// What a receiver made of one block.
 struct Heard {
     frames: Vec<RxFrame>,
-    searching: bool,
+    state: State,
     clock_ppm: Option<f32>,
 }
 
@@ -41,7 +57,7 @@ struct Lane {
     local: Option<Receiver>,
     /// Its thread, in threaded mode.
     worker: Option<Worker>,
-    searching: bool,
+    state: State,
     clock_ppm: Option<f32>,
     busy: Duration,
     blocks: u64,
@@ -92,7 +108,7 @@ impl ModeDetector {
                     name,
                     local,
                     worker,
-                    searching: true,
+                    state: State::default(),
                     clock_ppm: None,
                     busy: Duration::ZERO,
                     blocks: 0,
@@ -144,11 +160,11 @@ impl ModeDetector {
                 receiver.push(audio, frames);
                 lane.busy += t.elapsed();
                 lane.blocks += 1;
-                lane.searching = receiver.is_searching();
+                lane.state = State::of(receiver);
                 lane.clock_ppm = receiver.clock_ppm();
             } else if let Some(worker) = lane.worker.as_ref() {
                 let heard = worker.heard.recv().expect("receiver thread running");
-                lane.searching = heard.searching;
+                lane.state = heard.state;
                 lane.clock_ppm = heard.clock_ppm;
                 frames.extend(heard.frames);
             }
@@ -177,7 +193,24 @@ impl ModeDetector {
     /// than checking one it found or reading a frame.
     #[must_use]
     pub fn is_searching(&self) -> bool {
-        self.lanes.iter().all(|l| l.searching)
+        !self.is_reading() && self.checking_from().is_none()
+    }
+
+    /// Whether a receiver is reading a frame. See
+    /// [`Receiver::is_reading`].
+    #[must_use]
+    pub fn is_reading(&self) -> bool {
+        self.lanes.iter().any(|l| l.state.reading)
+    }
+
+    /// Where the first possible preamble still being checked starts. See
+    /// [`Receiver::checking_from`].
+    #[must_use]
+    pub fn checking_from(&self) -> Option<u64> {
+        self.lanes
+            .iter()
+            .filter_map(|l| l.state.checking_from)
+            .min()
     }
 
     /// The sample clock offset learned by the receiver that read the
@@ -255,7 +288,7 @@ fn spawn(name: &'static str, mut receiver: Receiver) -> Worker {
                 report.busy += t.elapsed();
                 let heard = Heard {
                     frames,
-                    searching: receiver.is_searching(),
+                    state: State::of(&receiver),
                     clock_ppm: receiver.clock_ppm(),
                 };
                 if heard_tx.send(heard).is_err() {

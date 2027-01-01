@@ -180,6 +180,11 @@ pub struct RadioArgs {
         default_value = "127.0.0.1:7311"
     )]
     pub station: SocketAddr,
+    /// Send even while another signal is on the frequency. Otherwise a
+    /// call, a broadcast or a message waits until it is gone. Use this when
+    /// a steady tone made by your own radio holds everything back.
+    #[arg(help_heading = "Transmitting", long)]
+    pub send_over_others: bool,
     /// Time from keying to the start of the audio, in milliseconds.
     #[arg(
         help_heading = "Transmitting",

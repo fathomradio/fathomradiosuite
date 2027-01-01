@@ -342,7 +342,8 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     station.set_signing_key(key.clone());
     let radio = args.radio.open(single_thread)?;
     let io = RadioIo::start(radio.config).map_err(|e| format!("cannot start the radio: {e}"))?;
-    let net = RadioNet::new(station, io, decode_workers(args, single_thread));
+    let mut net = RadioNet::new(station, io, decode_workers(args, single_thread));
+    net.send_over_others(args.radio.send_over_others);
     let config = ServerConfig {
         bind: args.bind,
         stations: vec![StationSetup {

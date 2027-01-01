@@ -33,6 +33,7 @@ use fathommodem_phy::tx::frame_len;
 use fathommodem_phy::{RxFrame, AUDIO_RATE};
 use fathommodem_rig::ptt::PttSwitch;
 
+use crate::activity::Activity;
 use crate::cpu::thread_cpu_time;
 use crate::detect::ModeDetector;
 use crate::pipeline::{run, OverrunEvent, PipelineReport, RuntimeConfig, ThreadReport, Threading};
@@ -42,6 +43,10 @@ use crate::stage::{Source, Stage};
 /// before the over counts as ended, in milliseconds. Longer than the
 /// receiver takes to notice the next frame's preamble.
 const OVER_GAP_MS: u64 = 250;
+/// How long after the last frame another one of the same over may start,
+/// in milliseconds. They follow each other at once. What the receiver
+/// checks later than that is something else, mostly noise.
+const FOLLOWS_MS: u64 = 100;
 /// Without audio for this long the station counts as deaf. Longer than any
 /// sound card or receive stream takes between two blocks.
 const DEAF_AFTER: Duration = Duration::from_secs(1);
@@ -197,6 +202,7 @@ impl LevelMeter {
 }
 
 /// State shared by the threads.
+#[derive(Default)]
 struct Shared {
     /// Audio from the radio since the last [`RadioIo::take_level`].
     level: Mutex<LevelMeter>,
@@ -205,6 +211,12 @@ struct Shared {
     muted: AtomicBool,
     /// The receiver is reading a frame or holds frames of an over.
     receiving: AtomicBool,
+    /// Audio samples received, and how many of them are known to hold no
+    /// frame that has not been heard.
+    pushed: AtomicU64,
+    looked: AtomicU64,
+    /// A signal of any kind stands out of the noise.
+    active: AtomicBool,
     /// When audio last arrived.
     heard_at: Mutex<Option<Instant>>,
     /// Overs queued or on the air.
@@ -270,17 +282,7 @@ impl RadioIo {
         let bad_rate = |e| io::Error::new(io::ErrorKind::InvalidInput, format!("{e:?}"));
         let to_modem = Resampler::<f32>::new(capture.rate(), AUDIO_RATE).map_err(bad_rate)?;
         let to_card = Resampler::<f32>::new(AUDIO_RATE, playback.rate()).map_err(bad_rate)?;
-        let shared = Arc::new(Shared {
-            level: Mutex::new(LevelMeter::default()),
-            stop: AtomicBool::new(false),
-            muted: AtomicBool::new(false),
-            receiving: AtomicBool::new(false),
-            heard_at: Mutex::new(None),
-            queued: AtomicUsize::new(0),
-            overs_sent: AtomicU64::new(0),
-            events: Mutex::new(Vec::new()),
-            waker: Mutex::new(None),
-        });
+        let shared = Arc::new(Shared::default());
         let (heard_tx, heard) = mpsc::channel();
         let block_len = ((f64::from(capture.rate()) * block.as_secs_f64()) as usize).max(16);
         let source = CaptureSource {
@@ -293,14 +295,7 @@ impl RadioIo {
             out: Vec::new(),
             shared: Arc::clone(&shared),
         };
-        let demod = Demod {
-            receiver: ModeDetector::all(true, runtime.threading == Threading::Threaded),
-            pushed: 0,
-            held: Vec::new(),
-            last_end: 0,
-            gap: OVER_GAP_MS * u64::from(AUDIO_RATE) / 1000,
-            shared: Arc::clone(&shared),
-        };
+        let demod = Demod::new(runtime.threading == Threading::Threaded, &shared);
         let deliver = Deliver {
             out: heard_tx,
             shared: Arc::clone(&shared),
@@ -347,10 +342,31 @@ impl RadioIo {
         self.heard.try_recv().ok()
     }
 
-    /// Whether a signal is being received, so the channel is busy.
+    /// Whether a signal of any kind is on the frequency, as [`Activity`]
+    /// sees it.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.shared.active.load(Ordering::SeqCst)
+    }
+
+    /// Whether a frame of this modem is being received.
     #[must_use]
     pub fn is_receiving(&self) -> bool {
         self.shared.receiving.load(Ordering::SeqCst)
+    }
+
+    /// Audio samples received so far.
+    #[must_use]
+    pub fn received(&self) -> u64 {
+        self.shared.pushed.load(Ordering::SeqCst)
+    }
+
+    /// How many of the audio samples received are known to hold no frame
+    /// that has not been heard. What comes after may be the preamble of
+    /// one, or noise.
+    #[must_use]
+    pub fn looked_at(&self) -> u64 {
+        self.shared.looked.load(Ordering::SeqCst)
     }
 
     /// Whether no audio arrives, so nobody knows if the channel is in use.
@@ -542,6 +558,7 @@ impl Stage for ToModemRate {
 
 struct Demod {
     receiver: ModeDetector,
+    activity: Activity,
     /// Samples pushed so far.
     pushed: u64,
     /// Frames of the over being heard.
@@ -550,6 +567,20 @@ struct Demod {
     last_end: u64,
     gap: u64,
     shared: Arc<Shared>,
+}
+
+impl Demod {
+    fn new(threaded: bool, shared: &Arc<Shared>) -> Self {
+        Self {
+            receiver: ModeDetector::all(true, threaded),
+            activity: Activity::new(),
+            pushed: 0,
+            held: Vec::new(),
+            last_end: 0,
+            gap: OVER_GAP_MS * u64::from(AUDIO_RATE) / 1000,
+            shared: Arc::clone(shared),
+        }
+    }
 }
 
 impl Stage for Demod {
@@ -563,19 +594,30 @@ impl Stage for Demod {
     fn process(&mut self, audio: Vec<f32>, out: &mut Vec<HeardOver>) {
         let before = self.held.len();
         self.receiver.push(&audio, &mut self.held);
+        self.activity.push(&audio);
+        self.shared
+            .active
+            .store(self.activity.is_active(), Ordering::SeqCst);
         self.pushed += audio.len() as u64;
         for f in &self.held[before..] {
             self.last_end = self.last_end.max(f.position + frame_len(&f.header) as u64);
         }
-        let searching = self.receiver.is_searching();
-        if !self.held.is_empty() && searching && self.pushed >= self.last_end + self.gap {
+        let reading = self.receiver.is_reading();
+        let checking = self.receiver.checking_from();
+        let follows = FOLLOWS_MS * u64::from(AUDIO_RATE) / 1000;
+        let over = !reading && checking.is_none_or(|from| from > self.last_end + follows);
+        if !self.held.is_empty() && over && self.pushed >= self.last_end + self.gap {
             out.push(HeardOver {
                 frames: std::mem::take(&mut self.held),
             });
         }
         self.shared
             .receiving
-            .store(!searching || !self.held.is_empty(), Ordering::SeqCst);
+            .store(reading || !self.held.is_empty(), Ordering::SeqCst);
+        self.shared
+            .looked
+            .store(checking.unwrap_or(self.pushed), Ordering::SeqCst);
+        self.shared.pushed.store(self.pushed, Ordering::SeqCst);
     }
 
     fn finish(&mut self, out: &mut Vec<HeardOver>) {
@@ -738,6 +780,61 @@ mod tests {
             tx.modulate(&header, &bits, &mut audio).unwrap();
         }
         audio
+    }
+
+    /// Noise as a receiver gives it, weaker towards the treble. The
+    /// receiver takes it for a preamble over and over.
+    fn band_noise(samples: usize, seed: u64) -> Vec<f32> {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut low = [0.0f32; 2];
+        (0..samples)
+            .map(|_| {
+                let mut x = -6.0;
+                for _ in 0..12 {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    x += (state >> 40) as f32 / (1u64 << 24) as f32;
+                }
+                low[0] += 0.4 * (x - low[0]);
+                low[1] += 0.4 * (low[0] - low[1]);
+                0.02 * low[1]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn band_noise_neither_holds_an_over_back_nor_makes_the_channel_busy() {
+        for seed in 1..=4 {
+            let shared = Arc::new(Shared::default());
+            let mut demod = Demod::new(false, &shared);
+            let sent = frames_audio(3);
+            let mut audio = band_noise(sent.len() + 6 * AUDIO_RATE as usize, seed);
+            for (x, s) in audio.iter_mut().zip(&sent) {
+                *x += s;
+            }
+            let (mut heard, mut at) = (Vec::new(), None);
+            let (mut busy, mut looks, mut behind) = (0, 0, 0);
+            for (n, block) in audio.chunks(160).enumerate() {
+                demod.process(block.to_vec(), &mut heard);
+                let now = (n + 1) * 160;
+                if at.is_none() && !heard.is_empty() {
+                    at = Some(now);
+                }
+                if now > sent.len() + 2 * AUDIO_RATE as usize {
+                    looks += 1;
+                    busy += usize::from(shared.receiving.load(Ordering::SeqCst));
+                    let looked = shared.looked.load(Ordering::SeqCst) as usize;
+                    behind = behind.max(now - looked);
+                }
+            }
+            assert_eq!(heard.len(), 1, "seed {seed}");
+            assert_eq!(heard[0].frames.len(), 3, "seed {seed}");
+            let late = at.expect("heard") - sent.len();
+            assert!(late < AUDIO_RATE as usize, "seed {seed}: {late}");
+            assert!(looks > 0 && busy == 0, "seed {seed}: {busy} of {looks}");
+            assert!(behind < AUDIO_RATE as usize, "seed {seed}: {behind}");
+        }
     }
 
     #[test]
