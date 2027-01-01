@@ -1040,25 +1040,6 @@ export type StreetEnd = { id: number; cut: number; stopped: boolean; problem: st
 export type StreetBounds = { south: number; north: number; west: number; east: number }
 export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
 
-export type VideoPlayer = { id: string; name: string; model: string; address: string }
-export type VideoTv = {
-  id: string
-  name: string
-  /** Null when it does not answer. */
-  doing: "starting" | "playing" | "paused" | "stopped" | null
-}
-
-/** Lines of the picture and pictures in a second. */
-export type VideoShape = { lines: number; rate: number }
-export type VideoView = {
-  /** One endless MPEG transport stream. */
-  stream: string
-  /** HTTP Live Streaming. */
-  list: string
-  watching: number
-  problem: string | null
-}
-
 export interface Backend {
   /** What the window shows, as a PNG. */
   windowPicture(): Promise<Blob>
@@ -1162,22 +1143,6 @@ export interface Backend {
   /** Null is the usual station. */
   radiosChoose(name: string | null): Promise<void>
   screensStop(): Promise<void>
-  /** Stream the map as video at this address and port of this computer. `fresh` gives the stream a new address. */
-  videoStart(setup: VideoShape, address: string, fresh: boolean): Promise<void>
-  /** Private addresses of this computer that a TV can reach. */
-  videoAddresses(): Promise<string[]>
-  /** TVs on the network of this address. It takes some seconds. */
-  videoLook(address: string): Promise<VideoPlayer[]>
-  videoPlay(id: string): Promise<void>
-  /** The TVs that were told to play. */
-  videoTvs(): Promise<VideoTv[]>
-  /** Null stops all of them. */
-  videoTvStop(id: string | null): Promise<void>
-  videoStop(): Promise<void>
-  /** Null while it is off. */
-  videoView(): Promise<VideoView | null>
-  /** A PNG picture of the chosen size, as a data address. */
-  videoShow(picture: string): Promise<void>
   /** Null while it is off. */
   screensView(): Promise<ScreensView | null>
   /** This computer alone first, then its private addresses. */
@@ -1590,15 +1555,6 @@ async function tauriBackend(): Promise<Backend> {
     radiosChoose: (name) => invoke("radios_choose", { name }),
     screensStop: () => invoke("screens_stop"),
     screensView: () => invoke("screens_view"),
-    videoStart: (setup, address, fresh) => invoke("video_start", { setup, address, fresh }),
-    videoAddresses: () => invoke("video_addresses"),
-    videoLook: (address) => invoke("video_look", { address }),
-    videoPlay: (id) => invoke("video_play", { id }),
-    videoTvs: () => invoke("video_tvs"),
-    videoTvStop: (id) => invoke("video_tv_stop", { id }),
-    videoStop: () => invoke("video_stop"),
-    videoView: () => invoke("video_view"),
-    videoShow: (picture) => invoke("video_show", { picture }),
     screensAddresses: () => invoke("screens_addresses"),
     screensShow: (map, spots) => invoke("screens_show", { map, spots }),
     screensInvite: (open) => invoke("screens_invite", { open }),

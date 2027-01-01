@@ -40,7 +40,6 @@ mod streets;
 mod trail;
 mod updates;
 mod uploads;
-mod video;
 mod voice;
 mod window;
 
@@ -496,64 +495,6 @@ fn screens_stop(wall: State<'_, screens::Wall>) {
 #[tauri::command(async)]
 fn screens_view(wall: State<'_, screens::Wall>) -> Option<fathomlogger_screens::View> {
     wall.view()
-}
-
-/// Streams the map at `address` of this computer. `fresh` gives the stream a new address.
-#[tauri::command(async)]
-fn video_start(
-    video: State<'_, video::Stream>,
-    setup: fathomlogger_video::Setup,
-    address: std::net::SocketAddr,
-    fresh: bool,
-) -> Result<(), String> {
-    video.start(setup, address, fresh)
-}
-
-#[tauri::command(async)]
-fn video_addresses() -> Vec<std::net::Ipv4Addr> {
-    video::addresses()
-}
-
-/// TVs that answer on the network of `address`. This takes some seconds.
-#[tauri::command(async)]
-fn video_look(
-    video: State<'_, video::Stream>,
-    address: std::net::Ipv4Addr,
-) -> Result<Vec<fathomlogger_video::dlna::Player>, String> {
-    video.look(address)
-}
-
-#[tauri::command(async)]
-fn video_play(video: State<'_, video::Stream>, id: String) -> Result<(), String> {
-    video.play(&id)
-}
-
-/// The TVs that were told to play.
-#[tauri::command(async)]
-fn video_tvs(video: State<'_, video::Stream>) -> Vec<video::Tv> {
-    video.tvs()
-}
-
-/// Stops one TV, or all of them.
-#[tauri::command(async)]
-fn video_tv_stop(video: State<'_, video::Stream>, id: Option<String>) -> Result<(), String> {
-    video.tv_stop(id.as_deref())
-}
-
-#[tauri::command(async)]
-fn video_stop(video: State<'_, video::Stream>) {
-    video.stop();
-}
-
-/// Null while it is off.
-#[tauri::command(async)]
-fn video_view(video: State<'_, video::Stream>) -> Option<fathomlogger_video::View> {
-    video.view()
-}
-
-#[tauri::command(async)]
-fn video_show(video: State<'_, video::Stream>, picture: String) -> Result<(), String> {
-    video.show(&picture)
 }
 
 #[tauri::command(async)]
@@ -2499,7 +2440,6 @@ fn leave(app: &tauri::AppHandle) {
     // Say goodbye to the station before the process ends.
     app.state::<live::Live>().stop();
     app.state::<screens::Wall>().stop();
-    app.state::<video::Stream>().stop();
     let link = app.state::<Link>();
     app.state::<cluster::Cluster>()
         .disconnect(None, &link.bus, |_| {});
@@ -2585,7 +2525,6 @@ fn main() {
         .manage(live::Live::default())
         .manage(speaker::Speaker::default())
         .manage(screens::Wall::open(&path))
-        .manage(video::Stream::open(&path))
         .setup(move |app| {
             window::open(app, folder, only)?;
             let handle = app.handle().clone();
@@ -2777,15 +2716,6 @@ fn main() {
             radios_choose,
             screens_start,
             screens_stop,
-            video_start,
-            video_addresses,
-            video_look,
-            video_play,
-            video_tvs,
-            video_tv_stop,
-            video_stop,
-            video_view,
-            video_show,
             screens_view,
             screens_addresses,
             screens_show,

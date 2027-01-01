@@ -1141,22 +1141,7 @@ No request from a screen can tune, correct or delete anything. On a network the
 page is encrypted, at a private address only, and this computer makes the certificate itself.
 The browser warns about that once. Compare the fingerprint first. Some TVs refuse such a
 page or have no browser. Connect a small computer to the TV then, or use a tablet.
-Casting with Chromecast, AirPlay or Roku is not built: their rules do not let an app like this one do it, or their makers describe it nowhere in public.
-
-**Map as video**, in the same window, makes the map and the spot list a video for a TV, or for a program on this
-computer such as VLC or OBS Studio. For a program, turn it on, copy one of the two addresses and open it in that
-program. Use **Stream** for recording and the shortest delay, and **Playlist** for a web player.
-The size goes from 480 to 2160 lines and the speed from 1 to 30 pictures in a second. More of
-both costs more work for the computer. The video has no sound, runs while FathomLogger is open, and
-is only made while something plays it. Nothing outside this computer can open it, unless you choose your network. The address holds a secret part
-and stays the same after a restart. **Make a new address** shuts out those that know the old one.
-
-For a TV that takes video over DLNA, choose your network under **Who can play it**, then **Look for TVs**, and
-**Show the map** beside each TV that should show it. **Stop showing** ends it, and so does turning the video off. A change of size or speed ends it too: choose **Show the map** again.
-A TV is left alone when it plays something else by then. TVs cannot play video that is encrypted by
-this computer, so it goes over your network unencrypted: anybody there who learns the address can
-watch the map and the spot list, and nothing else. Use it at home and not on a shared network. It answers private addresses only.
-FathomLogger looks for TVs only when you press the button. No real TV has been tried yet, and some may refuse a video without sound.
+There is no casting with Chromecast, AirPlay, Roku or DLNA and no video stream, by decision: TVs take H.264 video, which can need a patent license.
 
 ## Help
 
@@ -1335,7 +1320,6 @@ crates/fathomlogger-spots    de-duplication, needed entities, QSY
 crates/fathomlogger-sync     offline queue, retry, conflicts
 crates/fathomlogger-live     club log exchange over a private network
 crates/fathomlogger-screens  the map and the spots on other screens
-crates/fathomlogger-video    the map as a video stream
 crates/fathomlogger-ipc      suite bus and the WSJT-X UDP codec
 crates/fathomlogger-cli      profile, parks, summits, import, search, export, check-adif, cabrillo, from-cabrillo, validate
 docs/                        architecture, roadmap, shared UI contract
@@ -1348,7 +1332,7 @@ The crate graph is in [docs/architecture.md](docs/architecture.md).
 On Linux the desktop window also needs ALSA's development files (`libasound2-dev` on
 Debian and Ubuntu), for the voice panel.
 
-Rust 1.97, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C and C++ compiler is required, because SQLite and the video encoder are built with the crates. No system SQLite package is required.
+Rust 1.97, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
 
 Set up [access to the shared crates](CONTRIBUTING.md#shared-foundation). Run `cargo test --workspace` to check the logbook engine.
 

@@ -195,7 +195,6 @@ import { ScreenFeed } from "./ScreenFeed.tsx"
 import { reachOf, withReach, type Reach } from "./reach.ts"
 import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type ScreensSetup } from "./screens.ts"
 import { QtcPanel } from "./QtcPanel.tsx"
-import { useVideo, VideoFeed } from "./VideoStream.tsx"
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { bothActive, parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
@@ -403,7 +402,6 @@ export function App({ backend }: { backend: Backend }) {
   const [screensSetup, setScreensSetup] = useState(() => readScreens(localStorage))
   const [screens, setScreens] = useState<ScreensView | null>(null)
   const [screensProblem, setScreensProblem] = useState("")
-  const video = useVideo(backend)
   const chooseScreens = (next: ScreensSetup) => {
     saveScreens(localStorage, next)
     setScreensSetup(next)
@@ -3037,12 +3035,9 @@ export function App({ backend }: { backend: Backend }) {
         {screens && (
           <ScreenFeed backend={backend} offline={offline} map={wantsMap(screens)} view={screensSetup.view} contacts={rows} spots={spots} markOf={markOf} tuned={tuned} radioBand={dialBand} home={info?.profile?.grid} own={info?.profile?.call} sources={readQslSources} report={setScreensProblem} />
         )}
-        {video.view && (
-          <VideoFeed backend={backend} video={video} offline={offline} view={screensSetup.view} contacts={rows} spots={spots} markOf={markOf} tuned={tuned} radioBand={dialBand} home={info?.profile?.grid} own={info?.profile?.call} sources={readQslSources} />
-        )}
         {rulesOpen === "screens" && (
           <SidePanel title="Other screens" wide onClose={() => setRulesOpen(null)}>
-            <ScreensPanel backend={backend} setup={screensSetup} view={screens} problem={screensProblem} video={video} field={FIELD} onSetup={chooseScreens} onLook={lookAtScreens} />
+            <ScreensPanel backend={backend} setup={screensSetup} view={screens} problem={screensProblem} field={FIELD} onSetup={chooseScreens} onLook={lookAtScreens} />
           </SidePanel>
         )}
         {rulesOpen === "parks" && (
