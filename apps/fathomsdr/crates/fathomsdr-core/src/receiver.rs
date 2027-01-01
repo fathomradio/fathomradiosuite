@@ -393,7 +393,7 @@ impl VirtualReceiver {
         let count = std::mem::take(&mut self.power_count);
         let power = std::mem::take(&mut self.power_sum);
         let level = std::mem::take(&mut self.level_sum);
-        (count > 0).then(|| (level / count as f64, power / count as f64))
+        (count > 0).then_some((level / count as f64, power / count as f64))
     }
 
     /// Clear every filter and the demodulator, as after a gap.
