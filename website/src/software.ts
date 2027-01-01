@@ -17,7 +17,7 @@ export const software = [
   },
   {
     id: 'sdr', name: 'FathomSDR', summary: 'Explore the spectrum with software-defined radio.',
-    detail: 'Listen to several channels at once from an I/Q recording or a sound input. Record, scan, and replay the spectrum. USB receivers are not supported yet.',
+    detail: 'Listen to several channels at once from a USB receiver, an I/Q recording, or a sound input. Record, scan, and replay the spectrum. USB receivers are supported but not yet tested on real hardware.',
   },
   {
     id: 'satellite', name: 'FathomSatellite', summary: 'Plan satellite passes and follow frequency shifts.',
