@@ -30,7 +30,7 @@ Sorted on 2026-12-30. The rows below have the details.
 - F015: the public key that the maintainer has to make. Installing is built, and [updates.md](updates.md) says how. After that, a try on Windows, macOS and with the RPM package.
 - F016, F017, F027: descriptions of the display protocols and of rotator positions over UDP.
 - F018, F019: a video encoder whose license fits.
-- F024, F025: descriptions of Icom's network connection and of the IC-9700's IF output. The scope over CI-V is built.
+- F024, F025: descriptions of Icom's network connection and of the IC-9700's IF output. For the network connection, [kappanhang](https://github.com/nonoo/kappanhang) (MIT) can serve as a source. It would be a large piece of work and needs a radio to try. The scope over CI-V is built.
 - F038: a separate safety review of transmitting with a PlutoSDR.
 - F008, F041: a decision about translations that nobody has checked.
 - F043: a description of the other programs' settings files.

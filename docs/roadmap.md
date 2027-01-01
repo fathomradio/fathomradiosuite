@@ -28,15 +28,15 @@ The seven checklists have 246 rows:
 | [Map](map-coverage.md) | 11 | 13 | 0 | 6 | 0 |
 | [Station](station-coverage.md) | 4 | 33 | 0 | 14 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
-| [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 51 | 0 | 1 | 2 |
+| [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 52 | 0 | 0 | 2 |
 | [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 4 | 0 | 0 | 0 |
-| [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 11 | 0 | 2 | 0 |
+| [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 12 | 0 | 1 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **54** | **165** | **0** | **24** | **3** |
+| **All** | **54** | **167** | **0** | **22** | **3** |
 
 Each checklist starts with the rows of each state and what they need. What can still be built is in [#26](https://github.com/fathomradio/fathom/issues/26).
 
-Since 2026-12-30 the suite is under GPL-2.0-or-later, and [outside code](../CONTRIBUTING.md#outside-code) with a fitting license may be used with credit. Rows that wait for a published description may be able to go on from such code. That has not been looked at for each row.
+Since 2026-12-30 the suite is under GPL-2.0-or-later, and [outside code](../CONTRIBUTING.md#outside-code) with a fitting license may be used with credit. A search for such sources on 2026-12-30 unlocked the HADES satellites, AM stereo, JS8 and more slow-scan picture formats. For Icom's network connection (F024) there is an [MIT source](https://github.com/nonoo/kappanhang), and building it would be a large piece of work. For KiwiSDR network receivers (part of R001) there is a [GPL-2.0-or-later source](https://github.com/jks-prv/kiwiclient).
 
 ## What comes first
 
