@@ -130,17 +130,17 @@ export function Scope({ backend, settings, onSettings, palette, plan, region, mo
   const newest = kept.current[0]
   const levelAt = (hz: number) => (newest ? scopeColumns(newest.levels, newest.line, { lowHz: hz - 1, highHz: hz + 1 }, 1)[0]! : 0)
   return (
-    <section aria-label="Scope of the band" className="shrink-0 border-b border-line">
+    <section aria-label="Band scope" className="shrink-0 border-b border-line">
       <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs">
-        <select aria-label="Stream for the scope" className={FIELD} value={name ?? ""} onFocus={look} onChange={(e) => onSettings({ scopeName: e.target.value || null })}>
+        <select aria-label="Scope source" className={FIELD} value={name ?? ""} onFocus={look} onChange={(e) => onSettings({ scopeName: e.target.value || null })}>
           <option value="">Choose a stream…</option>
           {name && !streams.some((s) => s.name === name) && <option value={name}>{name} (not running)</option>}
           {streams.map((s) => <option key={s.name} value={s.name}>{s.name}, {s.from}, {s.rate_hz / 1000} kHz</option>)}
         </select>
-        <select aria-label="Width of the scope" className={FIELD} value={spanHz} onChange={(e) => onSettings({ scopeSpanHz: Number(e.target.value) })}>
-          {SPANS_HZ.map((hz) => <option key={hz} value={hz}>{hz ? `${hz / 1000} kHz` : "All of it"}</option>)}
+        <select aria-label="Scope width" className={FIELD} value={spanHz} onChange={(e) => onSettings({ scopeSpanHz: Number(e.target.value) })}>
+          {SPANS_HZ.map((hz) => <option key={hz} value={hz}>{hz ? `${hz / 1000} kHz` : "Full width"}</option>)}
         </select>
-        <select aria-label="Shade the places of" className={FIELD} value={settings.scopeAll ? "all" : "mode"} onChange={(e) => onSettings({ scopeAll: e.target.value === "all" })}>
+        <select aria-label="Mark common frequencies for" className={FIELD} value={settings.scopeAll ? "all" : "mode"} onChange={(e) => onSettings({ scopeAll: e.target.value === "all" })}>
           <option value="mode">This mode</option>
           <option value="all">All modes</option>
         </select>
@@ -150,8 +150,8 @@ export function Scope({ backend, settings, onSettings, palette, plan, region, mo
       </div>
       {(!name || why) && (
         <div role="status" className="px-2 pb-2 text-xs">
-          <p>{why ? `No scope: ${why}. It is looked for again.` : "The scope needs the I/Q of a receiver on this computer."}</p>
-          {(why || !streams.length) && <p className="text-muted">Start FathomSDR with <span className="font-mono">fathomsdr serve --as &quot;My receiver&quot;</span> and its radio, then choose that name here. The waterfall below works without it.</p>}
+          <p>{why ? `No scope: ${why}. Trying again.` : "The band scope needs an SDR receiver on this computer."}</p>
+          {(why || !streams.length) && <p className="text-muted">Start FathomSDR with <span className="font-mono">fathomsdr serve --as &quot;My receiver&quot;</span> and your receiver, then choose that name here. The waterfall below works without it.</p>}
         </div>
       )}
       <div className={cn("relative h-4 font-mono text-[11px] text-muted", !heard && "hidden")} aria-hidden>

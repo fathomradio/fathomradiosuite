@@ -12,18 +12,8 @@ use fathomdigital_core::data_dir;
 use fathomdigital_files::{Direction, Entry, Files, State, Teller};
 use fathomdigital_rig::ModemEndpoint;
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
-
-pub const USAGE: &str = "\
-usage: fathomdigital files list
-       fathomdigital files listen [--seconds N]
-       fathomdigital files send FILE --to CALL [--resumable]
-       fathomdigital files broadcast FILE
-       fathomdigital files resume NUMBER
-       fathomdigital files save NUMBER FILE
-       fathomdigital files delete NUMBER
-       every files command takes [--modem 127.0.0.1:8303] [--dir FOLDER]
-";
 
 #[derive(Default)]
 struct Options {

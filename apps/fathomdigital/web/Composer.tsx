@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
-import { Button, cn, StationOffer } from "@fathom/ui"
+import { Button, cn } from "@fathom/ui"
 
 import type { Backend, Contest, MacroChange, Macros, Order, ReceivedForm, Turn } from "./api.ts"
 import { adifMode, barred, exchanged, exchangeFor, type Sent } from "./contact.ts"
@@ -12,12 +12,13 @@ import { CONTESTS, POWERS_DBM } from "./settings.ts"
 export type Progress = { seconds: number; endsAt: number; through: string } | { startsAt: number } | "asking" | null
 
 const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["grid", "Grid"]] as const
-const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"], ["myexchange", "My contest exchange"]] as const
 
 /** The row at the bottom. Text is sent by its Send button, and for other apps of the station while the operator turned that on here. */
-export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, periods, log, follow, onFollow, taking, onTake, progress, now, onSave, onProblem }: {
+export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot, orderOf, periods, log, follow, onFollow, taking, onTake, progress, now, onSave, onProblem }: {
   /** The station that is picked in another app, to put into an empty contact. */
   elsewhere: { call: string } | null
+  /** Settings closed, so the station's details are read again. */
+  stationChanges: boolean
   backend: Backend
   /** Pictures have their own panel, so only the saved texts are here. */
   pictures: boolean
@@ -54,8 +55,8 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   const fail = (e: unknown) => onProblem(String(e))
 
   useEffect(() => {
-    backend.macros(null).then(setMacros, (e) => onProblem(String(e)))
-  }, [backend])
+    if (stationChanges) backend.macros(null).then(setMacros, (e) => onProblem(String(e)))
+  }, [backend, stationChanges])
   useEffect(() => {
     if (!progress) return
     const stop = (e: KeyboardEvent) => {
@@ -136,34 +137,34 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   const wait = progress && progress !== "asking" && "startsAt" in progress ? Math.max(0, Math.ceil((progress.startsAt - now) / 1000)) : null
   const through = progress && progress !== "asking" && "through" in progress ? progress.through : undefined
   return (
-    <section aria-label="Send" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-1">
+    <section aria-label="Transmit" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-1">
       {pictures ? null : periods ? (
         <>
           {periods.power ? (
             <>
-              <Button size="sm" variant="ghost" title="Write your call, square and power" onClick={periods.power.onWrite}>My message</Button>
-              <select aria-label="Power to name" title="The power you send with. Naming it does not set the radio." className={cn(FIELD, "w-28")} value={periods.power.dbm} onChange={(e) => periods.power?.onDbm(Number(e.target.value))}>
+              <Button size="sm" variant="ghost" title="Write your callsign, grid square and power" onClick={periods.power.onWrite}>My message</Button>
+              <select aria-label="My power" title="The power your message reports. This does not set the radio." className={cn(FIELD, "w-28")} value={periods.power.dbm} onChange={(e) => periods.power?.onDbm(Number(e.target.value))}>
                 {POWERS_DBM.map((dbm) => <option key={dbm} value={dbm}>{wattsText(dbm)}</option>)}
               </select>
             </>
-          ) : <Button size="sm" variant="ghost" title="Write a CQ" onClick={periods.onCq}>CQ</Button>}
-          {periods.turn && <select aria-label="Periods to send in" className={cn(FIELD, "w-36")} value={periods.turn} onChange={(e) => periods.onTurn(e.target.value as Turn)}>
+          ) : <Button size="sm" variant="ghost" title="Write a CQ, a call to any station" onClick={periods.onCq}>CQ</Button>}
+          {periods.turn && <select aria-label="Transmit in" className={cn(FIELD, "w-36")} value={periods.turn} onChange={(e) => periods.onTurn(e.target.value as Turn)}>
             <option value="next">Next period</option>
             <option value="even">Even periods</option>
             <option value="odd">Odd periods</option>
           </select>}
           {periods.onContest && <select
-            aria-label="Exchange" title="For your own CQ and the answers to it. The answer to another station's contest CQ follows that CQ." className={cn(FIELD, "w-36")}
+            aria-label="Contest exchange" title="For your own CQ and the answers to it. The answer to another station's contest CQ follows that CQ." className={cn(FIELD, "w-36")}
             value={periods.contest ?? ""} onChange={(e) => periods.onContest?.((e.target.value || null) as Contest | null)}
           >
-            <option value="">Usual exchange</option>
+            <option value="">No contest</option>
             {CONTESTS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>}
         </>
       ) : (
       <>
-      <select aria-label="Insert a saved message" className={cn(FIELD, "w-28")} value="" onChange={(e) => insert(e.target.value)}>
-        <option value="" disabled>Insert…</option>
+      <select aria-label="Insert a saved message" className={cn(FIELD, "w-36")} value="" onChange={(e) => insert(e.target.value)}>
+        <option value="" disabled>Insert message…</option>
         {Object.keys(macros.texts).map((name) => <option key={name} value={name}>{name}</option>)}
       </select>
       {CONTACT.map(([field, label]) => (
@@ -176,16 +177,16 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       <Button size="sm" variant="ghost" disabled={!copied && !Object.values(contact).some(Boolean)} onClick={() => { setContact({}); setCopied(""); setSent(null) }}>New contact</Button>
       </>
       )}
-      {!pictures && adif && <Button size="sm" variant="ghost" disabled={whyNoLog !== null} title={whyNoLog ?? `Open ${partner} in FathomLogger, with the exchange. You check and save it there.`} onClick={logIt}>{logged ? `${logged} opened` : "Log"}</Button>}
-      <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit messages</Button>
-      <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Allow paired devices to transmit through this station using the current mode and frequency. Off at startup." onClick={onTake}>{taking ? "Disable device transmission" : "Allow device transmission"}</Button>
-      {!pictures && !periods && log.contest?.exchange && <Button size="sm" variant={follow ? "default" : "ghost"} aria-pressed={follow} title="Messages with {myexchange} take the exchange of FathomLogger, whose number counts up with each contact logged. A station gets the same one again until you press New contact." onClick={onFollow}>{follow ? `Exchange ${exchange}` : "Follow the logger's exchange"}</Button>}
-      {!pictures && !follows && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
+      {!pictures && adif && <Button size="sm" variant="ghost" disabled={whyNoLog !== null} title={whyNoLog ?? `Open ${partner} in FathomLogger, with the exchange. Check it and save it there.`} onClick={logIt}>{logged ? `${logged} opened` : "Log contact…"}</Button>}
+      <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit messages…</Button>
+      <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Lets paired phones and computers transmit through this station, with the current mode and frequency. Always off when the app starts." onClick={onTake}>{taking ? "Stop remote transmitting" : "Allow remote transmitting"}</Button>
+      {!pictures && !periods && log.contest?.exchange && <Button size="sm" variant={follow ? "default" : "ghost"} aria-pressed={follow} title="Messages with {myexchange} use the exchange from FathomLogger, which counts up with each contact. A station gets the same one until you press New contact." onClick={onFollow}>{follow ? `Exchange ${exchange}` : "Use FathomLogger's exchange"}</Button>}
+      {!pictures && !follows && other && <Button size="sm" variant="ghost" title={`FathomLogger uses this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
       {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
-      {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general messages. Some were received." : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `Form (${forms.length} received)` : "Form"}</Button>}
-      {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-[min(20rem,100%)] flex-1 items-center gap-2">
+      {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general message. Received forms are here too" : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `ICS 213 form… (${forms.length} received)` : "ICS 213 form…"}</Button>}
+      {pictures ? <p className="text-xs text-muted">Cards use your callsign and grid square from Settings.</p> : <div className="flex min-w-[min(20rem,100%)] flex-1 items-center gap-2">
       <textarea
-        ref={box} rows={1} aria-label="Text to send" placeholder={periods?.power ? "Your call, square and power" : periods?.turn === null ? "N0CALL FN31: your text, or click a message" : periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
+        ref={box} rows={1} aria-label="Message to transmit" placeholder={periods?.power ? "Your callsign, grid square and power" : periods?.turn === null ? "N0CALL FN31: your text, or click a message to reply" : periods ? "Click a message to reply to it" : "Message to transmit"} maxLength={2000} spellCheck={false}
         className={cn(FIELD, "min-w-0 flex-1 resize-none py-2 font-mono", text.includes("\n") ? "h-28" : "h-10")} value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -196,17 +197,17 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
         }}
       />
       <span role="status" className={cn("max-w-40 text-xs", progress ? "text-amber" : "text-muted")}>
-        {progress === "asking" ? "Asking for the transmitter…" : wait !== null ? `Starts in ${wait} s` : left !== null ? <span title={through}>Sending, {left} s left</span> : why && text.trim() ? why : ""}
+        {progress === "asking" ? "Waiting for the transmitter…" : wait !== null ? `Starts in ${wait} s` : left !== null ? <span title={through}>Transmitting, {left} s left</span> : why && text.trim() ? why : ""}
       </span>
       {progress ? (
-        <Button variant="outline" title="Escape" onClick={() => backend.stopSending().catch(fail)}>{wait === null ? "Stop sending" : "Cancel"}</Button>
+        <Button variant="outline" title="Esc" onClick={() => backend.stopSending().catch(fail)}>{wait === null ? "Stop transmitting" : "Cancel"}</Button>
       ) : (
-        <Button disabled={why !== null} title={why ?? (periods?.turn === null ? "Ctrl+Enter. Sends from the next period on. A long text takes several, and the radio stays keyed." : periods ? "Ctrl+Enter. Keys the radio once, in the next period that suits." : "Ctrl+Enter. Keys the radio.")} onClick={send}>Send</Button>
+        <Button disabled={why !== null} title={why ?? (periods?.turn === null ? "Ctrl+Enter. Transmits from the next period on. Long text takes several periods without a break." : periods ? "Ctrl+Enter. Transmits once, in the next matching period." : "Ctrl+Enter")} onClick={send}>Transmit</Button>
       )}
       </div>}
       {form && (
-        <Layer title="General message, ICS 213" onClose={() => setForm(false)}>
-          <div role="group" aria-label="What to do" className="flex gap-1">
+        <Layer title="ICS 213 general message" onClose={() => setForm(false)}>
+          <div role="group" aria-label="View" className="flex gap-1">
             <Button size="sm" variant={reading ? "ghost" : "outline"} aria-pressed={!reading} onClick={() => setReading(false)}>Write</Button>
             <Button size="sm" variant={reading ? "outline" : "ghost"} aria-pressed={reading} onClick={() => setReading(true)}>Received forms</Button>
           </div>
@@ -215,14 +216,14 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       )}
       {editing && (
         <Layer title="Messages" onClose={() => setEditing(false)}>
-          <MessagesPanel macros={macros} ask={backend.stationIdentity} onChange={(change) => backend.macros(change).then(setMacros)} />
+          <MessagesPanel macros={macros} onChange={(change) => backend.macros(change).then(setMacros)} />
         </Layer>
       )}
     </section>
   )
 }
 
-function MessagesPanel({ macros, ask, onChange }: { macros: Macros; ask: Backend["stationIdentity"]; onChange: (change: MacroChange) => Promise<void> }) {
+function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change: MacroChange) => Promise<void> }) {
   const [name, setName] = useState("")
   const [text, setText] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
@@ -239,24 +240,16 @@ function MessagesPanel({ macros, ask, onChange }: { macros: Macros; ask: Backend
   return (
     <>
       <section className="flex flex-col gap-2 text-sm">
-        <h3 className="font-medium">My station</h3>
-        {STATION.map(([field, label]) => (
-          <label key={field} className="flex items-center justify-between gap-2">
-            {label}
-            <input
-              key={macros.station[field]} className={cn(FIELD, "w-56 font-mono")} maxLength={32} defaultValue={macros.station[field] ?? ""}
-              onBlur={(e) => e.target.value.trim() !== (macros.station[field] ?? "") && change({ op: "station", field, value: e.target.value })}
-            />
-          </label>
-        ))}
-        <StationOffer
-          ask={ask} own={{ call: macros.station.mycall ?? "", grid: macros.station.mygrid ?? "" }}
-          onUse={async ({ call, grid }) => {
-            if (call && !(await change({ op: "station", field: "mycall", value: call }))) return
-            if (grid) await change({ op: "station", field: "mygrid", value: grid })
-          }}
-        />
-        <p className="text-xs text-muted">The contest exchange is for FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. Change a number after each contact. In other modes the exchange can follow FathomLogger, which counts the number up.</p>
+        <h3 className="font-medium">Contest</h3>
+        <label className="flex items-center justify-between gap-2">
+          My contest exchange
+          <input
+            key={macros.station.myexchange} className={cn(FIELD, "w-56 font-mono")} maxLength={32} defaultValue={macros.station.myexchange ?? ""}
+            onBlur={(e) => e.target.value.trim() !== (macros.station.myexchange ?? "") && change({ op: "station", field: "myexchange", value: e.target.value })}
+          />
+        </label>
+        <p className="text-xs text-muted">For FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. Change a serial number after each contact. In other modes the exchange can come from FathomLogger, which counts up for you.</p>
+        <p className="text-xs text-muted">Your callsign, grid square and name are in Settings, under Station.</p>
       </section>
       <form
         className="flex flex-col gap-2 border-t border-line pt-4 text-sm"
@@ -268,15 +261,15 @@ function MessagesPanel({ macros, ask, onChange }: { macros: Macros; ask: Backend
           }
         }}
       >
-        <h3 className="font-medium">{name.trim() in macros.texts ? `Change ${name.trim()}` : "New message"}</h3>
+        <h3 className="font-medium">{name.trim() in macros.texts ? `Edit ${name.trim()}` : "New message"}</h3>
         <input aria-label="Message name" placeholder="Name" maxLength={32} className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
         <textarea aria-label="Message text" placeholder="CQ CQ de {mycall} {mycall} k" rows={3} maxLength={1000} spellCheck={false} className={cn(FIELD, "h-auto py-2 font-mono")} value={text} onChange={(e) => setText(e.target.value)} />
-        <p className="text-xs text-muted">Fields: {"{mycall} {mygrid} {myname} {myexchange} {call} {grid} {name} {report} {time}"}. A message goes into the text box. Nothing is sent until you press Send.</p>
-        <Button type="submit" size="sm" className="self-start" disabled={!name.trim() || !text.trim()}>Save</Button>
+        <p className="text-xs text-muted">Fields: {"{mycall} {mygrid} {myname} {myexchange} {call} {grid} {name} {report} {time}"}. Inserting a message puts it in the text box. Nothing is transmitted until you press Transmit.</p>
+        <Button type="submit" size="sm" className="self-start" disabled={!name.trim() || !text.trim()}>Save message</Button>
         {problem && <p role="alert" className="text-amber">{problem}</p>}
       </form>
       <ul aria-label="Saved messages" className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
-        {!Object.keys(macros.texts).length && <li className="text-muted">No saved messages.</li>}
+        {!Object.keys(macros.texts).length && <li className="text-muted">No saved messages yet. Write one above.</li>}
         {Object.entries(macros.texts).map(([key, value]) => (
           <li key={key} className="flex items-start gap-2 rounded-md border border-line p-2">
             <span className="min-w-0 flex-1"><span className="block font-medium">{key}</span><span className="block font-mono text-xs break-words text-muted">{value}</span></span>
@@ -319,9 +312,9 @@ function ReadPanel({ backend, forms, onSave }: { backend: Backend; forms: Found[
   return (
     <section aria-label="Received form" className="flex flex-col gap-3 text-sm">
       {forms.length > 0 && (
-        <select aria-label="Which form" className={FIELD} value={picked ?? ""} onChange={(e) => { setPicked(Number(e.target.value)); setOwn(null) }}>
+        <select aria-label="Received form" className={FIELD} value={picked ?? ""} onChange={(e) => { setPicked(Number(e.target.value)); setOwn(null) }}>
           {!form && <option value={picked ?? ""} disabled>Choose a form…</option>}
-          {forms.map((f) => <option key={f.key} value={f.key}>{utcTime(f.atMs)} UTC, {Math.round(f.hz ?? 0)} Hz{f.whole ? "" : ", not whole"}</option>)}
+          {forms.map((f) => <option key={f.key} value={f.key}>{utcTime(f.atMs)} UTC, {Math.round(f.hz ?? 0)} Hz{f.whole ? "" : ", incomplete"}</option>)}
         </select>
       )}
       {read && (
@@ -338,10 +331,10 @@ function ReadPanel({ backend, forms, onSave }: { backend: Backend; forms: Found[
       )}
       {problem && <p role="alert" className="text-amber">{problem[0]!.toUpperCase() + problem.slice(1)}.</p>}
       <label className="flex flex-col gap-1">
-        {forms.length ? "Text as received. You can correct it here." : "No form was received yet. You can paste the text of one here."}
+        {forms.length ? "Text as received. You can correct it here." : "No form received yet. You can paste the text of one here."}
         <textarea rows={8} maxLength={20_000} spellCheck={false} className={cn(FIELD, "h-auto py-2 font-mono")} value={text} onChange={(e) => setOwn(e.target.value)} />
       </label>
-      {own !== null && form && <Button size="sm" variant="ghost" className="self-start" onClick={() => setOwn(null)}>Back to what was received</Button>}
+      {own !== null && form && <Button size="sm" variant="ghost" className="self-start" onClick={() => setOwn(null)}>Restore received text</Button>}
     </section>
   )
 }
@@ -373,7 +366,7 @@ function FormPanel({ backend, from, onText }: { backend: Backend; from: string; 
       </label>
       {problem && <p role="alert" className="text-amber">{problem}</p>}
       <Button type="submit" size="sm" className="self-start">Insert into message</Button>
-      <p className="text-xs text-muted">Nothing is sent until you press Send. A form takes minutes in PSK31, so check the longest message in Settings.</p>
+      <p className="text-xs text-muted">Nothing is transmitted until you press Transmit. A form takes minutes in PSK31, so check the time limit in Settings, under Radio.</p>
     </form>
   )
 }

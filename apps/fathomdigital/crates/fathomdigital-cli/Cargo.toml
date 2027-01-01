@@ -8,6 +8,10 @@ repository.workspace = true
 description = "Command line for the FathomDigital catalog"
 readme = "../../README.md"
 
+[[bin]]
+name = "fathomdigital"
+path = "src/main.rs"
+
 [dependencies]
 fathomdigital-audio = { workspace = true }
 fathomdigital-core = { workspace = true }

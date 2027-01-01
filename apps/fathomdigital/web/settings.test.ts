@@ -35,12 +35,12 @@ test("nothing is sent until a mode, a place and an output are chosen", () => {
   const ready = { ...DEFAULTS, mode: "psk31", output: { kind: "default" as const } }
   assert.equal(whyNotSend(ready, "CQ"), null)
   assert.match(whyNotSend(DEFAULTS, "CQ")!, /one mode/)
-  assert.match(whyNotSend({ ...ready, mode: "packet-1200" }, "CQ")!, /under Mail/)
+  assert.match(whyNotSend({ ...ready, mode: "packet-1200" }, "CQ")!, /open Mail/)
   assert.equal(whyNotSend({ ...ready, mode: "ft8" }, "CQ K1ABC FN31"), null)
   assert.match(whyNotSend({ ...ready, mode: "ft8", source: "test", running: true }, "CQ")!, /Test signals/)
   assert.equal(orderOf({ ...ready, mode: "ft4", turn: "odd" }, "CQ")!.turn, "odd")
   assert.deepEqual([otherTurn("ft8", 0), otherTurn("ft8", 15000), otherTurn("ft4", 52500)], ["odd", "even", "even"])
-  assert.match(whyNotSend({ ...ready, output: null }, "CQ")!, /sound output/)
+  assert.match(whyNotSend({ ...ready, output: null }, "CQ")!, /audio output/)
   assert.match(whyNotSend({ ...ready, source: "test", running: true }, "CQ")!, /Test signals/)
   assert.equal(orderOf(ready, " \n"), null)
   assert.deepEqual(orderOf({ ...ready, rigctld: "localhost:4532" }, "CQ"), {
@@ -76,7 +76,7 @@ test("JS8 is sent from the next period on, whatever the turn was", () => {
 test("safety broadcasts are read at their usual place and never sent", () => {
   const s = { ...DEFAULTS, ...modeChange("navtex"), output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "broadcast", mode: "navtex", center_hz: 1700, reverse: false })
-  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.match(whyNotSend(s, "TEST")!, /receive only/)
   assert.equal(orderOf(s, "TEST"), null)
 })
 
@@ -89,7 +89,7 @@ test("pages are received and never sent", () => {
 test("calls between ALE stations are received and never sent", () => {
   const s = { ...DEFAULTS, mode: "ale-2g", output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "calls" })
-  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.match(whyNotSend(s, "TEST")!, /receive only/)
   assert.equal(orderOf(s, "TEST"), null)
 })
 
@@ -114,7 +114,7 @@ test("MT63 begins at 500 Hz, and a place that it does not fit in is moved", () =
 test("telemetry is received and never sent", () => {
   const s = { ...DEFAULTS, mode: "funcube", output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "telemetry" })
-  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.match(whyNotSend(s, "TEST")!, /receive only/)
   assert.equal(orderOf(s, "TEST"), null)
   assert.equal(passChange({ ...DEFAULTS, followPass: true }, { id: "p", mode: "funcube" })?.mode, "funcube")
 })
@@ -122,7 +122,7 @@ test("telemetry is received and never sent", () => {
 test("frames of AX.100 satellites are received and never sent, and a pass can choose them", () => {
   const s = { ...DEFAULTS, mode: "ax100", output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "frames" })
-  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.match(whyNotSend(s, "TEST")!, /receive only/)
   assert.equal(orderOf(s, "TEST"), null)
   assert.equal(passChange({ ...DEFAULTS, followPass: true }, { id: "p", mode: "ax100" })?.mode, "ax100")
 })
@@ -130,7 +130,7 @@ test("frames of AX.100 satellites are received and never sent, and a pass can ch
 test("packets of HADES satellites are received and never sent, and a pass can choose them", () => {
   const s = { ...DEFAULTS, mode: "hades", output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "hades" })
-  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.match(whyNotSend(s, "TEST")!, /receive only/)
   assert.equal(orderOf(s, "TEST"), null)
   assert.equal(passChange({ ...DEFAULTS, followPass: true }, { id: "p", mode: "hades" })?.mode, "hades")
 })
@@ -242,8 +242,8 @@ test("a mode can listen on the radio's second dial, and sends nothing then", () 
   let s: Settings = { ...DEFAULTS, mode: "ft8", output: { kind: "default" } }
   assert.equal(whyNotSend(s, "CQ"), null)
   s = { ...s, ...ownSound(s, true), secondDial: true }
-  assert.match(whyNotSend(s, "CQ")!, /second dial/)
-  assert.match(whyNotPicture(s, 1)!, /second dial/)
+  assert.match(whyNotSend(s, "CQ")!, /VFO B/)
+  assert.match(whyNotPicture(s, 1)!, /VFO B/)
   assert.equal(orderOf(s, "CQ"), null)
   s = changed(s, { mode: "psk31" })
   assert.equal(s.secondDial, false)
@@ -262,7 +262,7 @@ test("texts of other apps go out as the window sends, or are refused with its re
   const ready: Settings = { ...DEFAULTS, mode: "psk31", centerHz: 1200, output: { kind: "default" } }
   assert.deepEqual(readyFor(ready, 0, false), { as: orderOf(ready, "text") })
   assert.match((readyFor(ready, 0, true) as { not: string }).not, /recording/)
-  assert.match((readyFor({ ...ready, mode: "pocsag" }, 0, false) as { not: string }).not, /only received/)
+  assert.match((readyFor({ ...ready, mode: "pocsag" }, 0, false) as { not: string }).not, /receive only/)
 })
 
 test("WSPR is read and sent in periods of two minutes, by hand", () => {
@@ -273,7 +273,7 @@ test("WSPR is read and sent in periods of two minutes, by hand", () => {
   assert.equal(orderOf(ready, "K1ABC FN31 37")!.center_hz, 1500)
   assert.match(whyNotSend({ ...ready, maxTxS: 60 }, "K1ABC FN31 37")!, /111 s/)
   assert.match(whyNotSend({ ...ready, centerHz: 1000 }, "K1ABC FN31 37")!, /1400 and 1600/)
-  assert.match((readyFor(ready, 0, false) as { not: string }).not, /only by hand/)
+  assert.match((readyFor(ready, 0, false) as { not: string }).not, /only from this window/)
   assert.deepEqual([parseSettings('{"powerDbm":23}').powerDbm, parseSettings('{"powerDbm":24}').powerDbm], [23, 37])
 })
 

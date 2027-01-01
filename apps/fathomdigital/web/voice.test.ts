@@ -20,7 +20,7 @@ test("an over is kept with its best reading, the newest first", () => {
 })
 
 test("the state says what to do", () => {
-  assert.equal(voiceText(NO_VOICE, false), "Receive is off")
+  assert.equal(voiceText(NO_VOICE, false), "Not listening")
   assert.equal(voiceText(all([now(1, 1)]), true), "Receiving speech")
   assert.match(voiceText(all([{ type: "voice_off", way: 1 }]), true), /too high/)
   assert.match(voiceText(all([{ type: "voice_off", way: -1 }]), true), /too low/)
@@ -33,7 +33,7 @@ test("speech is received, played only where the operator chose, and never sent",
   assert.equal(DEFAULTS.speaker, null)
   const s = { ...DEFAULTS, ...modeChange("freedv"), output: { kind: "default" as const }, speaker: "Headphones" }
   assert.deepEqual(readingOf(s), { kind: "voice", speaker: "Headphones", radio: { kind: "default" } })
-  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.match(whyNotSend(s, "TEST")!, /receive only/)
   assert.equal(orderOf(s, "TEST"), null)
   assert.equal(parseSettings(JSON.stringify(s)).speaker, "Headphones")
   assert.equal(parseSettings(`{"speaker":7}`).speaker, null)

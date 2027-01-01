@@ -11,6 +11,7 @@ use crate::ft::{FtOptions, FtReader, SlowOptions};
 use crate::funcube::FuncubeReader;
 use crate::hades::HadesReader;
 use crate::hell::HellReader;
+use crate::help::USAGE;
 use crate::listen::Listener;
 use crate::navtex::{self, NavtexReader};
 use crate::pocsag::PocsagReader;
@@ -29,33 +30,6 @@ use fathomdigital_modes::tones::{
     TonesConfig, TonesDecoder, TonesEncoder, TonesFinder, TonesSignal,
 };
 use fathomdigital_modes::{open_decoder, psk_config, rtty_speed, tones_config};
-
-pub const USAGE: &str = "\
-usage: fathomdigital decode FILE.wav [--find [rtty|psk|tones] | MODE OPTIONS]
-       fathomdigital encode FILE.wav TEXT [MODE OPTIONS]
-";
-
-/// The options every command that takes a mode shares.
-pub(crate) const MODE_USAGE: &str =
-    "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
-              --mode psk31|qpsk31|... [--center 1000] [--reverse]
-              --mode dominoex-11|thor-16|mfsk16|olivia-8-250|contestia-8-250|mt63-1000-long|... [--center 1500] [--reverse]
-              --mode hell|hell-smt|hell-cmt [--center 1000]
-              --mode ft8|ft4 [--depth fast|normal|deep] [--up-to 9000], and [--center 1525] for encode
-              --mode wspr, and [--center 1500] for encode
-              --mode jt65-a|jt9-a|jt4-a|... (to jt65-c, jt9-h and jt4-g), and [--center 1500] for encode
-              --mode sitor-b [--center 1700] [--reverse], to receive only
-              --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
-              --mode pocsag [--as numeric|text], to receive only
-              --mode ale-2g, for calls between ALE stations, to receive only
-              --mode rsid, for what modes the RSIDs in the audio name, to receive only
-              --mode funcube, for the telemetry of FUNcube satellites, to receive only
-              --mode ax100, for the frames of satellites with an AX.100 radio, to receive only
-              --mode hades [--pictures FOLDER], for the telemetry of AMSAT-EA's satellites, to receive only
-              --mode sstv [--pictures FOLDER], to receive only
-              --mode wefax [--charts FOLDER] [--start 120/576], to receive only
-              --mode wwv, for the time signals of WWV and WWVH
-              --mode freedv [--speech FOLDER], for digital voice, to receive only\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
@@ -522,7 +496,7 @@ fn print_line(id: u32, line: &mut String, out: &mut dyn Write) -> Result<(), Str
 }
 
 fn usage() -> String {
-    format!("{USAGE}{MODE_USAGE}")
+    USAGE.to_string()
 }
 
 fn hertz(name: &str, text: &str) -> Result<f64, String> {

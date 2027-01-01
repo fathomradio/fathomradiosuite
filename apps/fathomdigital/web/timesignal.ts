@@ -54,7 +54,7 @@ async function reach(s: Search, hz: number): Promise<boolean> {
  */
 export async function search(s: Search): Promise<string | null> {
   const before = s.dial()
-  if (!before) return "The radio does not answer"
+  if (!before) return "The radio is not responding"
   const found: Found[] = []
   let best: Found | undefined
   try {
@@ -65,17 +65,17 @@ export async function search(s: Search): Promise<string | null> {
       s.forget()
       for (let ms = 0; there && ms < LISTEN_MS && !s.stopped(); ms += 250) {
         await s.wait(250)
-        if (!s.dial()) throw "The radio does not answer"
+        if (!s.dial()) throw "The radio is not responding"
         if (Math.abs(s.dial()!.hz - hz) >= 100) throw "The radio was tuned by hand"
       }
       if (s.stopped()) return null
       const second = s.heard()
-      found.push({ hz, db: there ? second?.tick_db ?? null : null, station: second?.station ?? null, why: !there ? "The radio did not go there" : second ? null : "No ticks" })
+      found.push({ hz, db: there ? second?.tick_db ?? null : null, station: second?.station ?? null, why: !there ? "The radio did not tune there" : second ? null : "No ticks" })
     }
     best = ranked(found)[0]
     if (best?.db == null) {
       best = undefined
-      return "No time signal was heard. The radio is back where it was."
+      return "No time signal was heard. The radio is back on its old frequency."
     }
     await s.tune(best.hz, null)
     return `${best.station} is strongest on ${mhz(best.hz)}`
@@ -121,6 +121,6 @@ export function steadyText(readings: number[]): string | null {
 /** How far the receiver has come, for people. */
 export function lockText(second: TimeSecond | null): string {
   if (!second) return "Listening for ticks"
-  if (second.utc_ms !== null) return second.held ? "Time known, counted on while the code is weak" : "Time read from the code"
+  if (second.utc_ms !== null) return second.held ? "Time known. The code is weak, so the clock keeps counting" : "Time read from the code"
   return second.second === null ? "Ticks found. Looking for the start of the minute" : "Minute found. Reading the code"
 }

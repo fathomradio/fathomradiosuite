@@ -253,12 +253,12 @@ export function Waterfall({ feed, kept, look: { palette, topHz, speed, floorDb, 
         )}
         {events.length > 0 && (
           // The pointer goes through the lines to the waterfall.
-          <section aria-label="At the station" className="pointer-events-none absolute right-2 bottom-2 max-w-[min(26rem,90%)] rounded bg-black/70 px-2 py-1 text-xs text-white">
+          <section aria-label="Station events" className="pointer-events-none absolute right-2 bottom-2 max-w-[min(26rem,90%)] rounded bg-black/70 px-2 py-1 text-xs text-white">
             <button type="button" className="pointer-events-auto float-right ml-2 px-1 underline" onClick={(e) => {
               e.stopPropagation()
               onEventsClose()
             }}>Close</button>
-            <ul role="log" aria-label="What changed">
+            <ul role="log" aria-label="Station events shown">
               {events.map((e) => (
                 <li key={`${e.at_ms} ${e.kind} ${e.name}`} className={isBad(e) ? "font-bold" : ""}>
                   <span className="font-mono">{new Date(e.at_ms).toISOString().slice(11, 19)}</span> {isBad(e) && "Problem: "}{eventText(e)}
@@ -272,7 +272,7 @@ export function Waterfall({ feed, kept, look: { palette, topHz, speed, floorDb, 
             <button type="button" role="menuitem" autoFocus className="w-64 px-3 py-2 text-left hover:bg-wash" onClick={() => {
               setMenu(null)
               onTune(menu)
-            }}>Tune the radio to bring this to the chosen place</button>
+            }}>Tune the radio so this signal is at your audio frequency</button>
           </div>
         )}
       </div>

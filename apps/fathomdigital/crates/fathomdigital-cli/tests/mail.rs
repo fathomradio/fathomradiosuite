@@ -21,7 +21,7 @@ impl Mail {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fathomdigital"));
         command
             .arg("mail")
             .args(args)

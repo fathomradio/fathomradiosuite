@@ -18,11 +18,10 @@ use fathomdigital_modes::packet_speed;
 use fathomdigital_rig::{default_kiss, station, TncEndpoint, TncKind};
 use fathomdigital_server::stations;
 
+use crate::help::USAGE;
 use crate::keyboard::read_wav;
 use crate::listen::{hear_args, Listener};
 use crate::ssdv::Keeper;
-
-pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss|FILE.wav [--baud 1200] [--detail] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --audio [--input NAME | --stream [127.0.0.1:7312]] [--baud 1200] [--seconds N] [--detail] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N] [--detail] [--publish [127.0.0.1:7311]]\n       With --pictures FOLDER, SSDV pictures in the frames are written there.\n";
 
 /// Where positions go: nowhere, or the station as map observations.
 #[derive(Default)]

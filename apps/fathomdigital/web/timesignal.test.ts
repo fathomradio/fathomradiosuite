@@ -33,7 +33,7 @@ test("the radio stays where the signal is strongest", async () => {
   const { r, s, lists } = radio({ 5e6: 12, 10e6: 21, 15e6: 8 })
   assert.equal(await search(s), "WWV is strongest on 10 MHz")
   assert.deepEqual([r.hz, r.mode], [10e6, "AM"])
-  assert.deepEqual(lists.at(-1)!.map((f) => [f.hz / 1e6, f.db, f.why]), [[10, 21, null], [5, 12, null], [15, 8, null], [2.5, null, "No ticks"], [20, null, "No ticks"], [25, null, "The radio did not go there"]])
+  assert.deepEqual(lists.at(-1)!.map((f) => [f.hz / 1e6, f.db, f.why]), [[10, 21, null], [5, 12, null], [15, 8, null], [2.5, null, "No ticks"], [20, null, "No ticks"], [25, null, "The radio did not tune there"]])
 })
 
 test("the dial goes back when nothing is heard, on a stop and on a fault", async () => {
@@ -44,7 +44,7 @@ test("the dial goes back when nothing is heard, on a stop and on a fault", async
   assert.equal(await search(stopped.s), null)
   assert.deepEqual([stopped.r.hz, stopped.r.mode], [14_074_000, "USB"])
   const lost = radio({ 5e6: 12 }, (r) => (r.on = r.waits < 60))
-  assert.match((await search(lost.s))!, /does not answer/)
+  assert.match((await search(lost.s))!, /is not responding/)
   assert.deepEqual(lost.tuned.at(-1), [14_074_000, "USB"])
 })
 

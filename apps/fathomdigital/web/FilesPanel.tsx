@@ -51,7 +51,7 @@ export function FilesPanel({ backend, view, settings, onSettings }: {
           />
         </label>
         <p role="status" className={cn("text-xs", settings.files && view.problem ? "text-amber" : "text-muted")}>
-          {view.call ? `Connected as ${view.call}. The modem owns the radio.` : settings.files ? (view.problem ?? "Connecting…") : "Not connected. A station that calls now cannot leave a file."}
+          {view.call ? `Connected as ${view.call}. FathomModem controls the transmitter.` : settings.files ? (view.problem ?? "Connecting…") : "Not connected. Other stations cannot send you files now."}
         </p>
       </section>
 
@@ -73,7 +73,7 @@ export function FilesPanel({ backend, view, settings, onSettings }: {
         </label>
         <label className="flex items-center gap-2" title="Needs a modem started with --save-sessions on both stations. Uses a draft on-air format.">
           <input type="checkbox" checked={resumable} onChange={(e) => setResumable(e.target.checked)} />
-          Can go on after a break (experimental, both stations)
+          Allow resuming after an interruption (experimental)
         </label>
         <div className="flex gap-2">
           <Button type="submit" size="sm" disabled={!view.call || busy || !file || !to}>Send</Button>
@@ -81,7 +81,7 @@ export function FilesPanel({ backend, view, settings, onSettings }: {
             Broadcast to everyone
           </Button>
         </div>
-        <p className="text-xs text-muted">Sending keys the radio of the modem. Files are not encrypted.</p>
+        <p className="text-xs text-muted">Sending a file transmits with the modem's radio. Files are not encrypted.</p>
       </form>
       {problem && <p role="alert" className="text-sm text-amber">{problem}</p>}
 

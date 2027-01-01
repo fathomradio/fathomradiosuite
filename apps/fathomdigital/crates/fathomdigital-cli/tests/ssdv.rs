@@ -7,7 +7,7 @@ use fathomdigital_modes::packet::{kiss, Frame};
 use fathomdigital_modes::ssdv::made_up;
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+    Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
         .args(args)
         .output()
         .unwrap()

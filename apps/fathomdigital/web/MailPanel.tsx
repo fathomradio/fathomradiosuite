@@ -62,7 +62,7 @@ export function MailPanel({ backend, view, to: first = "", settings, onSettings 
           Listen for messages
         </label>
         <p role="status" className={cn("text-xs", settings.mail && view.problem ? "text-amber" : "text-muted")}>
-          {view.call ? `Listening as ${view.call}. Nothing is answered by itself.` : settings.mail ? (view.problem ?? "Connecting…") : (view.problem ?? "Not connected. Messages can be written and wait here.")}
+          {view.call ? `Listening as ${view.call}. Nothing is answered automatically.` : settings.mail ? (view.problem ?? "Connecting…") : (view.problem ?? "Not connected. You can write messages now and send them later.")}
         </p>
       </section>
       <form
@@ -77,22 +77,22 @@ export function MailPanel({ backend, view, to: first = "", settings, onSettings 
         <input aria-label="Message" placeholder={`Message, up to ${MAX_TEXT} characters`} className={cn(FIELD, "font-mono")} value={text} onChange={(e) => setText(e.target.value)} />
         <div className="flex items-center gap-2">
           <Button type="submit" size="sm" variant="outline" disabled={busy || !to.trim() || why !== null}>Add to outbox</Button>
-          <span className="text-xs text-muted">{text.trim() && why ? why : "Nothing is sent yet. Messages are not private."}</span>
+          <span className="text-xs text-muted">{text.trim() && why ? why : "Goes to the outbox, not on the air yet. Anyone can read APRS messages."}</span>
         </div>
       </form>
       {problem && <p role="alert" className="text-sm text-amber">{problem}</p>}
       <section aria-label="Outbox" className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
         <h3 className="font-medium">Outbox</h3>
-        {!view.outbox.length && <p className="text-muted">Empty.</p>}
+        {!view.outbox.length && <p className="text-muted">No messages.</p>}
         <ul className="flex flex-col gap-2">
           {view.outbox.toReversed().map((m) => (
             <li key={`${m.number} ${m.to}`} className="flex flex-col gap-1 rounded-md border border-line p-2">
-              <span className="text-xs text-muted">To {m.to}{m.transmissions > 1 ? ` · sent ${m.transmissions} times` : ""}</span>
+              <span className="text-xs text-muted">To {m.to}{m.transmissions > 1 ? ` · transmitted ${m.transmissions} times` : ""}</span>
               <span className="font-mono break-words">{m.text}</span>
               <span className={cn("text-xs", m.state === "acknowledged" ? "text-foam" : m.state === "failed" || m.state === "expired" ? "text-amber" : "text-muted")}>{outgoingLine(m)}</span>
               <div className="flex gap-1">
                 {m.state !== "acknowledged" && (
-                  <Button size="sm" variant={m.transmissions ? "outline" : "default"} disabled={!view.call || busy} title="Keys the radio of the TNC" onClick={() => ask({ op: "send", number: m.number, path })}>
+                  <Button size="sm" variant={m.transmissions ? "outline" : "default"} disabled={!view.call || busy} title="Transmits with the TNC's radio" onClick={() => ask({ op: "send", number: m.number, path })}>
                     {m.transmissions ? "Send again" : "Send"}
                   </Button>
                 )}
@@ -104,7 +104,7 @@ export function MailPanel({ backend, view, to: first = "", settings, onSettings 
       </section>
       <section aria-label="Inbox" className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
         <h3 className="font-medium">Inbox</h3>
-        {!view.inbox.length && <p className="text-muted">Empty.</p>}
+        {!view.inbox.length && <p className="text-muted">No messages.</p>}
         <ul className="flex flex-col gap-2">
           {view.inbox.toReversed().map((m) => (
             <li key={m.number} className="flex flex-col gap-1 rounded-md border border-line p-2">
@@ -113,7 +113,7 @@ export function MailPanel({ backend, view, to: first = "", settings, onSettings 
               <span className={cn("text-xs", wantsAnswer(m) ? "text-amber" : "text-muted")}>{incomingLine(m)}</span>
               <div className="flex gap-1">
                 {m.id !== null && (
-                  <Button size="sm" variant="outline" disabled={!view.call || busy} title="Keys the radio of the TNC" onClick={() => ask({ op: "acknowledge", number: m.number, path })}>
+                  <Button size="sm" variant="outline" disabled={!view.call || busy} title="Transmits with the TNC's radio" onClick={() => ask({ op: "acknowledge", number: m.number, path })}>
                     {m.acknowledged ? "Acknowledge again" : "Acknowledge"}
                   </Button>
                 )}

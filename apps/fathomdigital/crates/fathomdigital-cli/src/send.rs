@@ -17,18 +17,10 @@ use fathomdigital_server::turn::Turn;
 use crate::capture::{self, Capture};
 use crate::form;
 use crate::ft::{FtOptions, SlowOptions};
-use crate::keyboard::{io_err, take_rsid, ModeOptions, MODE_USAGE};
+use crate::help::USAGE;
+use crate::keyboard::{io_err, take_rsid, ModeOptions};
 use crate::macros::Fields;
 use crate::packet::utc;
-
-pub const USAGE: &str = "\
-usage: fathomdigital send TEXT --output NAME|default|none [--station 127.0.0.1:7311]
-       fathomdigital send --macro NAME [--with FIELD=VALUE]... --output NAME|default|none
-       fathomdigital send --form FILE --output NAME|default|none
-       [--save FILE] [--rigctld ADDR] [--max-tx-s 60] [--ptt-lead-ms 100] [--ptt-tail-ms 200] [MODE OPTIONS]
-       With --rsid, a keyboard mode is named by its RSID before the message.
-       With --mode ft8|ft4: [--turn next|even|odd]. One message is sent in one period.
-";
 
 /// Longest transmission that can be asked for.
 const MAX_TX_S: u64 = 600;
@@ -46,7 +38,7 @@ struct Options {
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let (fields, args) = Fields::take(args)?;
-    let usage = || format!("{USAGE}{MODE_USAGE}");
+    let usage = || USAGE.to_string();
     let (mut text, mut output, mut rigctld, mut saved) = (None, None, None, None);
     let mut form = None;
     let mut station = SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT));

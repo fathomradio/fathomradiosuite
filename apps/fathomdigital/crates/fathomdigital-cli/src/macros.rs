@@ -8,17 +8,9 @@ use std::path::PathBuf;
 use fathomdigital_core::macros::Macros;
 use fathomdigital_core::store::Store;
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
 use crate::packet::now_ms;
-
-pub const USAGE: &str = "\
-usage: fathomdigital macro list
-       fathomdigital macro set mycall|mygrid|myname|myexchange VALUE
-       fathomdigital macro save NAME TEXT
-       fathomdigital macro remove NAME
-       fathomdigital macro show NAME [--with FIELD=VALUE]...
-       every macro command takes [--macros MACROS.json]
-";
 
 /// `--with` and `--macros`, which `macro` and `send` share.
 #[derive(Default)]

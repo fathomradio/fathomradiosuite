@@ -36,28 +36,28 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
     <>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.radio} onChange={(e) => onSettings({ radio: e.target.checked })} />
-        Show and tune the radio of this computer’s station
+        Use the radio of the station on this computer
       </label>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.scope} onChange={(e) => onSettings({ scope: e.target.checked })} />
-        Show a scope of the band above the waterfall
+        Show the band scope above the waterfall
       </label>
       <RadioPicker className="text-sm" field={FIELD} look={backend.radios} choose={backend.chooseRadio} />
       {settings.radio && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={settings.followDial} onChange={(e) => onSettings({ followDial: e.target.checked })} />
-          Change the mode when the radio is tuned to a frequency of the list below
+          Change the mode when I tune the radio to a listed frequency
         </label>
       )}
       {settings.radio && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={settings.followPass} onChange={(e) => onSettings({ followPass: e.target.checked })} />
-          Listen in the right mode while FathomSatellite follows a pass, and go back afterwards
+          Switch to the satellite's mode while FathomSatellite tracks a pass
         </label>
       )}
       {settings.radio && (
         <label className="flex items-center gap-2 text-sm">
-          Show what happens at the station over the waterfall
+          Show station events over the waterfall
           <select className={FIELD} value={settings.events} onChange={(e) => onSettings({ events: e.target.value as EventShow })}>
             {Object.entries(EVENT_SHOWS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
@@ -68,15 +68,15 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
           <p className="flex flex-wrap items-baseline gap-3" role="status">
             <span className="font-mono text-xl">{radio?.hz ? dialText(radio.hz) : "–"}</span>
             <span className="text-sm">{radio?.mode}</span>
-            {settings.secondDial && <span className="text-xs text-muted">{radio?.second ? `Second dial, ${radio.second.vfo}` : "Second dial"}</span>}
+            {settings.secondDial && <span className="text-xs text-muted">{radio?.second ? `Second receiver, ${radio.second.vfo}` : "VFO B"}</span>}
             <span className={cn("text-xs", radio?.why || radio?.stale ? "text-amber" : "text-muted")}>
-              {radio?.why ?? (radio?.stale ? "The radio does not answer" : radio?.hz ? (bandOf(radio.hz) ?? "Outside the amateur bands") : "Waiting for the station")}
+              {radio?.why ?? (radio?.stale ? "The radio is not responding" : radio?.hz ? (bandOf(radio.hz) ?? "Outside the amateur bands") : "Waiting for the station")}
             </span>
           </p>
-          {settings.secondDial && <Button size="sm" variant="outline" className="self-start" onClick={() => onSettings({ secondDial: false })}>Use primary dial</Button>}
+          {settings.secondDial && <Button size="sm" variant="outline" className="self-start" onClick={() => onSettings({ secondDial: false })}>Use the main VFO</Button>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Button size="sm" variant="outline" disabled={!ready} aria-label={`Down ${settings.stepHz} Hz`} onClick={() => go(radio!.hz - settings.stepHz)}>−</Button>
-            <select aria-label="Dial step" className={FIELD} value={settings.stepHz} onChange={(e) => onSettings({ stepHz: Number(e.target.value) })}>
+            <select aria-label="Tuning step" className={FIELD} value={settings.stepHz} onChange={(e) => onSettings({ stepHz: Number(e.target.value) })}>
               {STEPS_HZ.map((s) => <option key={s} value={s}>{s} Hz</option>)}
             </select>
             <Button size="sm" variant="outline" disabled={!ready} aria-label={`Up ${settings.stepHz} Hz`} onClick={() => go(radio!.hz + settings.stepHz)}>+</Button>
@@ -84,7 +84,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
               e.preventDefault()
               if (ready && !whyNot({ hz: typedHz, rig: "" })) void go(typedHz).then(() => setTyped(""))
             }}>
-              <input aria-label="Dial in MHz" placeholder="MHz" inputMode="decimal" className={cn(FIELD, "w-28 font-mono")} value={typed} onChange={(e) => setTyped(e.target.value)} />
+              <input aria-label="Frequency in MHz" placeholder="MHz" inputMode="decimal" className={cn(FIELD, "w-28 font-mono")} value={typed} onChange={(e) => setTyped(e.target.value)} />
               <Button size="sm" type="submit" disabled={!ready || !typed || !!whyNot({ hz: typedHz, rig: "" })}>Tune</Button>
             </form>
           </div>
@@ -116,13 +116,13 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
               <span className="font-mono">{dialText(p.hz)}</span> {p.rig}
               <span className="block truncate text-xs text-muted">{[bandOf(p.hz), p.main && "main frequency", p.region && `region ${p.region}`, p.note, p.own && "yours"].filter(Boolean).join(" · ")}</span>
             </span>
-            <Button size="sm" variant="ghost" aria-label={`Change ${dialText(p.hz)}`} onClick={() => setDraft({ id: p.id, mhz: mhzText(p.hz), rig: p.rig, region: p.region, note: p.note, main: p.main })}>Change</Button>
+            <Button size="sm" variant="ghost" aria-label={`Edit ${dialText(p.hz)}`} onClick={() => setDraft({ id: p.id, mhz: mhzText(p.hz), rig: p.rig, region: p.region, note: p.note, main: p.main })}>Edit</Button>
             <Button size="sm" variant="ghost" aria-label={`Remove ${dialText(p.hz)}`} onClick={() => onPlan(drop(plan, p.id))}>Remove</Button>
           </li>
         ))}
         {!places.length && <li className="py-2 text-muted">No frequencies for {PLAN_MODES[mode]}.</li>}
       </ul>
-      <form aria-label={draft.id ? "Change a frequency" : "Add a frequency"} className="flex flex-col gap-2 rounded border border-line p-3 text-sm" onSubmit={(e) => {
+      <form aria-label={draft.id ? "Edit frequency" : "Add frequency"} className="flex flex-col gap-2 rounded border border-line p-3 text-sm" onSubmit={(e) => {
         e.preventDefault()
         if (!draft.mhz || wrong) return
         const place: Place = { id: draft.id ?? crypto.randomUUID(), mode, ...made, region: draft.region, note: draft.note.trim().slice(0, 80), main: draft.main }
@@ -134,7 +134,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
             <input className={cn(FIELD, "font-mono")} inputMode="decimal" value={draft.mhz} aria-invalid={!!wrong} onChange={(e) => setDraft({ ...draft, mhz: e.target.value })} />
           </label>
           <label className="flex flex-col text-xs text-muted">Radio’s mode
-            <input className={FIELD} placeholder="Leave as it is" value={draft.rig} onChange={(e) => setDraft({ ...draft, rig: e.target.value })} />
+            <input className={FIELD} placeholder="No change" value={draft.rig} onChange={(e) => setDraft({ ...draft, rig: e.target.value })} />
           </label>
           <label className="flex flex-col text-xs text-muted">Region
             <select className={FIELD} value={draft.region} onChange={(e) => setDraft({ ...draft, region: e.target.value as Region })}>
@@ -145,7 +145,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
             <input className={FIELD} maxLength={80} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
           </label>
         </div>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={draft.main} onChange={(e) => setDraft({ ...draft, main: e.target.checked })} />Main frequency on its band</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={draft.main} onChange={(e) => setDraft({ ...draft, main: e.target.checked })} />Main frequency on this band</label>
         {wrong && <p className="text-xs text-amber">{wrong}</p>}
         <div className="flex gap-2">
           <Button size="sm" type="submit" disabled={!draft.mhz || !!wrong}>{draft.id ? "Save" : "Add"}</Button>
@@ -155,7 +155,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
       <Button size="sm" variant="ghost" className="self-start" disabled={plan === USUAL} onClick={() => onPlan([...plan.filter((p) => p.mode !== mode), ...USUAL.filter((p) => p.mode === mode)].sort((a, b) => a.hz - b.hz))}>
         Restore default {PLAN_MODES[mode]} frequencies
       </Button>
-      <p className="text-xs text-muted">These are places stations use by habit. Check your license and band plan before you send.</p>
+      <p className="text-xs text-muted">These are common calling frequencies, not rules. Check your license and band plan before you transmit.</p>
     </>
   )
 }

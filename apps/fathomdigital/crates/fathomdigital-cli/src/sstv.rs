@@ -10,13 +10,10 @@ use fathomdigital_modes::sstv::{
     encode, test_picture, Picture, PictureEvent, SstvMode, SstvReceiver,
 };
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
 use crate::listen::Listener;
 use crate::packet::{now_ms, utc};
-
-pub const USAGE: &str = "\
-usage: fathomdigital picture FILE.wav --mode martin-1|scottie-1|robot-36|pd-120|... [PICTURE.png]
-";
 
 /// Largest PNG that `picture` reads, in pixels.
 const MOST_PIXELS: u64 = 40_000_000;
@@ -245,12 +242,12 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
     }
     let (Some(mode), [path, picture @ ..]) = (mode, rest.as_slice()) else {
-        return Err(USAGE.trim_end().into());
+        return Err(USAGE.into());
     };
     let picture = match picture {
         [] => test_picture(mode),
         [png] => open(png, mode)?,
-        _ => return Err(USAGE.trim_end().into()),
+        _ => return Err(USAGE.into()),
     };
     let rate = SampleRate::HZ_12K;
     let mut pcm = vec![0.0; rate.hz() as usize / 2];
@@ -347,7 +344,7 @@ mod tests {
     fn mistakes_are_explained() {
         let failed = |args: &[&str]| run(&text(args), &mut Vec::new()).unwrap_err();
         assert!(failed(&["a.wav", "--mode", "x"]).contains("robot-36"));
-        assert!(failed(&["a.wav"]).starts_with("usage"));
+        assert_eq!(failed(&["a.wav"]), USAGE);
         let bad = SstvReader::take(&text(&["--mode", "sstv", "--center", "1"]), false);
         assert!(bad.is_err());
         assert!(SstvReader::take(&text(&["--mode", "psk31"]), false)

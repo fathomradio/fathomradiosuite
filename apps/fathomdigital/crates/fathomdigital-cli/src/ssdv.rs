@@ -8,12 +8,8 @@ use std::path::{Path, PathBuf};
 
 use fathomdigital_modes::ssdv::{packets, Album, Packet, Picture};
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
-
-pub const USAGE: &str = "\
-usage: fathomdigital ssdv FILE FOLDER
-       FILE has SSDV packets as bytes. Each picture is written to FOLDER.
-";
 
 /// Writes each picture again whenever it has one packet more. A file that was
 /// there before is left alone.

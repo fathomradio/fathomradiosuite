@@ -49,7 +49,7 @@ export function SsdvPanel({ pictures, onSave, onDelete }: { pictures: Ssdv[]; on
         <span role="status" className="text-muted">{said}</span>
         {pictures.length > 1 && (
           <span className="ml-auto flex items-center gap-1">
-            <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Picture before" disabled={at === 0} onClick={() => go(at - 1)}>◂</Button>
+            <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Previous picture" disabled={at === 0} onClick={() => go(at - 1)}>◂</Button>
             {at + 1} of {pictures.length}
             <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Next picture" disabled={at === pictures.length - 1} onClick={() => go(at + 1)}>▸</Button>
           </span>

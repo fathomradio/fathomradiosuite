@@ -10,7 +10,7 @@ use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_stationd::{Config, Running};
 
 fn start(args: &[&str]) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+    Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
         .args(["send", "--output", "none"])
         .args(if args.contains(&"--mode") {
             &[][..]
@@ -135,7 +135,7 @@ fn a_macro_is_filled_in_and_sent_once() {
         std::env::temp_dir().join(format!("fathomdigital-macros-{}.json", std::process::id()));
     let file = file.to_str().unwrap();
     let edit = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+        let out = Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
             .arg("macro")
             .args(args)
             .args(["--macros", file])
@@ -250,8 +250,8 @@ fn a_bad_request_never_reaches_the_station() {
     for (args, why) in [
         (vec!["50%"], "alphabet"),
         (vec![long.as_str()], "--max-tx-s"),
-        (vec![" "], "usage"),
-        (vec!["K", "K"], "usage"),
+        (vec![" "], "do not fit"),
+        (vec!["K", "K"], "do not fit"),
         (vec!["K", "--max-tx-s", "0"], "1 to 600"),
         (vec!["K", "--mode", "q65"], "not implemented"),
         (vec!["K", "--mode", "wspr"], "a call, a square"),
@@ -300,7 +300,7 @@ fn a_form_is_sent_whole_and_saved() {
     let path = |name: &str| dir.join(name).display().to_string();
     let (file, log) = (path("form.txt"), path("log.txt"));
     let form = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+        Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
             .arg("form")
             .args(args)
             .output()
@@ -391,7 +391,7 @@ fn radio_without_split() -> SocketAddr {
 #[test]
 fn split_is_set_by_the_station_and_never_keys() {
     let split = |addr: SocketAddr, word: &str| {
-        Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+        Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
             .args(["split", word, "--station", &addr.to_string()])
             .output()
             .unwrap()

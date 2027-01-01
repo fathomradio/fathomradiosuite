@@ -170,9 +170,9 @@ const JT: [string, string, number][] = [
 
 /** The modes the receiver has, by family. */
 export const MODES: { label: string; modes: { id: string; name: string }[] }[] = [
-  { label: "Every signal", modes: [{ id: "find_psk", name: "Find PSK" }, { id: "find_rtty", name: "Find RTTY" }, { id: "find_tones", name: "Find DominoEX, THOR and MFSK" }] },
+  { label: "Decode every signal", modes: [{ id: "find_psk", name: "Find PSK" }, { id: "find_rtty", name: "Find RTTY" }, { id: "find_tones", name: "Find DominoEX, THOR and MFSK" }] },
   {
-    label: "One signal",
+    label: "Decode one signal",
     modes: [["psk31", "PSK31"], ["psk63", "PSK63"], ["psk125", "PSK125"], ["psk250", "PSK250"], ["psk500", "PSK500"],
       ["qpsk31", "QPSK31"], ["qpsk63", "QPSK63"], ["qpsk125", "QPSK125"], ["qpsk250", "QPSK250"], ["qpsk500", "QPSK500"],
       ["rtty-45", "RTTY 45"], ["rtty-50", "RTTY 50"], ["rtty-75", "RTTY 75"],
@@ -182,23 +182,23 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ...[500, 1000, 2000].flatMap((width) => ["short", "long"].map((kind) => [`mt63-${width}-${kind}`, `MT63 ${width} ${kind}`])),
       ["hell", "Feld-Hell"], ["hell-smt", "S/MT-Hell"], ["hell-cmt", "C/MT-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
-  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, ...JS8.map(([id, name]) => ({ id, name })), { id: "wspr", name: "WSPR" }, ...JT.map(([id, name]) => ({ id, name }))] },
-  { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
+  { label: "Timed modes (need a correct clock)", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, ...JS8.map(([id, name]) => ({ id, name })), { id: "wspr", name: "WSPR" }, ...JT.map(([id, name]) => ({ id, name }))] },
+  { label: "Packet and APRS", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
   { label: "Satellite packet", modes: [["bpsk-1200", "BPSK 1200"], ["bpsk-2400", "BPSK 2400"], ["fsk-1200", "FSK 1200"], ["fsk-2400", "FSK 2400"], ["fsk-4800", "FSK 4800"]].map(([id, name]) => ({ id: id!, name: name! })) },
   { label: "Satellite telemetry", modes: [{ id: "funcube", name: "FUNcube" }, { id: "ax100", name: "AX.100" }, { id: "hades", name: "HADES (AMSAT-EA)" }] },
   { label: "Safety broadcasts", modes: [{ id: "navtex", name: "NAVTEX" }, { id: "sitor-b", name: "SITOR-B" }] },
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
-  { label: "Calls between stations", modes: [{ id: "ale-2g", name: "ALE 2G" }] },
+  { label: "Automatic link (ALE)", modes: [{ id: "ale-2g", name: "ALE 2G" }] },
   { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }, { id: "wefax", name: "Weather fax" }] },
   { label: "Digital voice", modes: [{ id: "freedv", name: "FreeDV" }] },
-  { label: "Time", modes: [{ id: "wwv", name: "WWV and WWVH" }] },
+  { label: "Time signals", modes: [{ id: "wwv", name: "WWV and WWVH" }] },
 ]
 
 /** What the waterfall tells apart best. */
 export const DETAILS: { id: Detail; name: string }[] = [
-  { id: "time", name: "Short signals, 12 Hz apart" },
-  { id: "usual", name: "Both, 3 Hz apart" },
-  { id: "frequency", name: "Close signals, 1 Hz apart" },
+  { id: "time", name: "Fast changes, 12 Hz wide" },
+  { id: "usual", name: "Balanced, 3 Hz wide" },
+  { id: "frequency", name: "Close signals, 1 Hz wide" },
 ]
 
 export const DEPTHS: { id: Depth; name: string }[] = [
@@ -383,7 +383,7 @@ export const isOne = (mode: string) => MODES[1]!.modes.some((m) => m.id === mode
 /** Received only. Nothing here can send them. */
 export const isBroadcast = (mode: string) => MODES.find((f) => f.label === "Safety broadcasts")!.modes.some((m) => m.id === mode)
 
-const PACKET = ["Packet", "Satellite packet"].flatMap((label) => MODES.find((f) => f.label === label)!.modes.map((m) => m.id))
+const PACKET = ["Packet and APRS", "Satellite packet"].flatMap((label) => MODES.find((f) => f.label === label)!.modes.map((m) => m.id))
 export const isPacket = (mode: string) => PACKET.includes(mode)
 
 /** BPSK has a carrier in the audio, at this place unless another is chosen, and is so wide. */
@@ -484,7 +484,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
 }
 
 /** The radio always sends on its first dial. */
-const ON_SECOND = "This mode listens on the radio's second dial, and the radio sends on the first"
+const ON_SECOND = "This mode listens on VFO B, and the radio transmits on the main VFO"
 
 /** The power that was typed, 1 to 100 percent, or null. */
 export function percentOf(text: string): number | null {
@@ -494,37 +494,37 @@ export function percentOf(text: string): number | null {
 
 /** Why Send is off, or null when it is on. */
 export function whyNotSend(s: Settings, text: string): string | null {
-  if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
-  if (s.mode === "pocsag") return "Pages are only received"
-  if (s.mode === "funcube" || s.mode === "ax100" || s.mode === "hades") return "Telemetry is only received"
-  if (s.mode === "ale-2g") return "ALE calls are only received"
-  if (s.mode === "freedv") return "Digital voice is only received"
-  if (s.mode === "wwv") return "Time signals are only received"
-  if (s.mode === "wefax") return "Weather charts are only received"
-  if (s.mode === "sstv") return "Pictures are sent with Send a picture"
-  if (isPacket(s.mode)) return "Packets are only received here. Messages are sent under Mail"
-  if (!isOne(s.mode) && !isPeriods(s.mode)) return "To send, choose one mode or pick a signal"
-  if (s.running && s.source === "test") return "Test signals are on, so sending is off"
+  if (isBroadcast(s.mode)) return "Safety broadcasts are receive only"
+  if (s.mode === "pocsag") return "Paging is receive only"
+  if (s.mode === "funcube" || s.mode === "ax100" || s.mode === "hades") return "Telemetry is receive only"
+  if (s.mode === "ale-2g") return "ALE is receive only"
+  if (s.mode === "freedv") return "Digital voice is receive only"
+  if (s.mode === "wwv") return "Time signals are receive only"
+  if (s.mode === "wefax") return "Weather charts are receive only"
+  if (s.mode === "sstv") return "To transmit a picture, press Send a picture"
+  if (isPacket(s.mode)) return "Packet is receive only here. To send messages, open Mail"
+  if (!isOne(s.mode) && !isPeriods(s.mode)) return "Choose one mode, or click a signal first"
+  if (s.running && s.source === "test") return "Test signals are on, so transmitting is off"
   if (s.secondDial) return ON_SECOND
-  if (!s.output) return "To send, choose a sound output in Settings"
-  if (s.mode === "wspr" && s.maxTxS < 120) return "WSPR takes 111 s. Set Longest message in Settings to 2 minutes"
-  if (s.mode === "wspr" && !(s.centerHz >= 1400 && s.centerHz <= 1600)) return "WSPR is sent between 1400 and 1600 Hz"
-  return text.trim() ? null : "Nothing to send"
+  if (!s.output) return "Choose a transmit audio output in Settings, under Audio"
+  if (s.mode === "wspr" && s.maxTxS < 120) return "WSPR takes 111 s. Set the time limit in Settings, under Radio, to 2 minutes"
+  if (s.mode === "wspr" && !(s.centerHz >= 1400 && s.centerHz <= 1600)) return "WSPR transmits between 1400 and 1600 Hz"
+  return text.trim() ? null : "Write a message first"
 }
 
 /** What a text of another app would be sent as. Its own text is put in later. */
 export function readyFor(s: Settings, clockMs: number, playing: boolean): Ready {
-  const why = playing ? "A recording is playing, so sending is off" : s.mode === "wspr" ? "WSPR is sent only by hand, from its own window" : whyNotSend(s, "text")
+  const why = playing ? "A recording is open, so transmitting is off" : s.mode === "wspr" ? "WSPR transmits only from this window" : whyNotSend(s, "text")
   const order = why ? null : orderOf(s, "text", clockMs)
-  return order ? { as: order } : { not: why ?? "Nothing can be sent now" }
+  return order ? { as: order } : { not: why ?? "You cannot transmit now" }
 }
 
 /** Why a picture or a tone of so many seconds cannot be sent now, or null. */
 export function whyNotPicture(s: Settings, seconds: number): string | null {
-  if (s.running && s.source === "test") return "Test signals are on, so sending is off"
+  if (s.running && s.source === "test") return "Test signals are on, so transmitting is off"
   if (s.secondDial) return ON_SECOND
-  if (!s.output) return "To send, choose a sound output in Settings"
-  return seconds > s.maxTxS ? `This takes ${Math.round(seconds)} s, and the longest message in Settings is ${s.maxTxS} s` : null
+  if (!s.output) return "Choose a transmit audio output in Settings, under Audio"
+  return seconds > s.maxTxS ? `This takes ${Math.round(seconds)} s. The time limit in Settings is ${s.maxTxS} s` : null
 }
 
 /** A picture with what is on it, or the tone for tuning. */

@@ -14,22 +14,8 @@ use fathomdigital_winlink::book::{Book, Draft, Entry, State};
 use fathomdigital_winlink::desk::{connect, said, Way};
 use fathomdigital_winlink::message::date;
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
-
-pub const USAGE: &str = "\
-usage: fathomdigital winlink list
-       fathomdigital winlink write --call CALL --to ADDRESS[,ADDRESS] --subject TEXT [--cc ADDRESS] [--attach FILE] TEXT
-       fathomdigital winlink position --call CALL --lat DEGREES --lon DEGREES [TEXT]
-       fathomdigital winlink show NUMBER
-       fathomdigital winlink save NUMBER FILE_NUMBER PATH
-       fathomdigital winlink again NUMBER
-       fathomdigital winlink remove NUMBER
-       fathomdigital winlink internet on|off
-       fathomdigital winlink connect internet --call CALL [--server HOST:PORT] [--password-file FILE]
-       fathomdigital winlink connect packet GATEWAY --call CALL [--tnc 127.0.0.1:8000] [--port 0] [--via CALL,CALL] [--password-file FILE]
-       fathomdigital winlink connect modem GATEWAY --call CALL [--modem 127.0.0.1:8303] [--password-file FILE]
-       every winlink command takes [--dir FOLDER]
-";
 
 /// Where TNC programs have their AGWPE interface.
 const AGWPE: &str = "127.0.0.1:8000";

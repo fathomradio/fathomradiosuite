@@ -12,8 +12,8 @@ export function BeaconList({ beacons, home, units, onClear }: { beacons: Beacon[
   return (
     <>
       <div className="flex items-center justify-between border-b border-line px-2 text-xs text-muted">
-        <span>{home ? "For each band, for a day" : "Set your grid under Messages to see distances"}</span>
-        <Button size="sm" variant="ghost" className="h-6 shrink-0" disabled={!beacons.length} onClick={onClear}>Forget all</Button>
+        <span>{home ? "The latest report from each station on each band, for one day" : "Enter your grid square in Settings to see distances"}</span>
+        <Button size="sm" variant="ghost" className="h-6 shrink-0" disabled={!beacons.length} onClick={onClear}>Clear</Button>
       </div>
       <div aria-hidden className={cn(ROW, "border-b border-line text-muted")}>
         <span>UTC</span><span>Band</span><span className="text-right">dB</span><span className="text-right">Drift</span><span>Call</span><span>Grid</span><span className="text-right">{units === "imperial" ? "Miles" : "km"}</span>
@@ -22,11 +22,11 @@ export function BeaconList({ beacons, home, units, onClear }: { beacons: Beacon[
         {!beacons.length && <li className="px-2 text-sm text-muted">Stations appear here after the first period.</li>}
         {beacons.map((b) => {
           const away = awayText(home, b.grid, units)
-          const about = `Heard ${b.times === 1 ? "once" : `${b.times} times`}. Sent with ${wattsText(b.dbm)}, by its own word. Lowest tone ${Math.round(b.hz)} Hz, ${signed(b.dtS, 1)} s${b.trial ? ". From a recording or the test signals" : ""}`
+          const about = `Heard ${b.times === 1 ? "once" : `${b.times} times`}. Reported power ${wattsText(b.dbm)}. Audio frequency ${Math.round(b.hz)} Hz, ${signed(b.dtS, 1)} s${b.trial ? ". From a recording or the test signals" : ""}`
           return (
             <li key={`${b.trial ? "trial" : ""} ${b.call} ${b.band}`} className={cn(ROW, b.trial && "text-muted")} title={about}>
               <span className="text-muted">{utcTime(b.atMs).slice(0, 5)}</span>
-              <span title={b.band ? undefined : "The radio's dial was not known"}>{b.band ?? "–"}</span>
+              <span title={b.band ? undefined : "The radio's frequency was not known"}>{b.band ?? "–"}</span>
               <span className="text-right">{Math.round(b.snrDb)}</span>
               <span className="text-right text-muted">{b.driftHz === null ? "" : signed(b.driftHz, 1)}</span>
               <span>{b.call} <span className="whitespace-nowrap text-muted">{wattsText(b.dbm)}</span></span>

@@ -3,13 +3,10 @@ use std::io::{self, Write};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // These print as they go.
-    if let Some(run) = args
-        .first()
-        .and_then(|name| fathomdigital_cli::printing(name))
-    {
+    if let Some((name, run)) = fathomdigital_cli::asked(&args) {
         let mut stdout = io::stdout();
         if let Err(e) = run(&args[1..], &mut stdout) {
-            let _ = writeln!(io::stderr(), "{e}");
+            let _ = writeln!(io::stderr(), "{}", fathomdigital_cli::explain(name, e));
             std::process::exit(1);
         }
         return;

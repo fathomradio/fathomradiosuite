@@ -63,10 +63,10 @@ test("a file that is not of cards is refused as a whole", async () => {
     change(file)
     return () => parseCards(JSON.stringify(file), 0)
   }
-  for (const text of ["", "7", "null", "[]", '{"cards":[]}']) assert.throws(() => parseCards(text, 0), /not a file of cards/)
+  for (const text of ["", "7", "null", "[]", '{"cards":[]}']) assert.throws(() => parseCards(text, 0), /does not hold cards/)
   assert.throws(bad((f) => (f.cards = [])), /1 to 24/)
-  assert.throws(bad((f) => (f.cards[1].stage = "toString")), /Card 2 has a choice/)
-  assert.throws(bad((f) => (f.cards[0].back.color = "url(//x)")), /Card 1 has a color/)
+  assert.throws(bad((f) => (f.cards[1].stage = "toString")), /Card 2 has an unknown choice/)
+  assert.throws(bad((f) => (f.cards[0].back.color = "url(//x)")), /Card 1 has an invalid color/)
   assert.throws(bad((f) => (f.cards[0].layers[0].size = 99)), /out of range/)
   assert.throws(bad((f) => (f.cards[0].back.image = { type: "image/svg+xml", data: "" })), /not PNG/)
   assert.throws(bad((f) => (f.cards[0].back.image = { type: "image/png", data: "%" })), /damaged/)

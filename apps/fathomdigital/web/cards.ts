@@ -212,17 +212,17 @@ export function parseCards(text: string, last: number): Card[] {
   try {
     file = object(JSON.parse(text), "")
   } catch {
-    return no("This is not a file of cards")
+    return no("This file does not hold cards")
   }
-  if (file.format !== LETTER || !Array.isArray(file.cards)) return no("This is not a file of cards")
+  if (file.format !== LETTER || !Array.isArray(file.cards)) return no("This file does not hold cards")
   if (!file.cards.length || file.cards.length > MOST_CARDS) return no(`A file holds 1 to ${MOST_CARDS} cards`)
   return file.cards.map((v: unknown, n) => {
     const at = `Card ${n + 1}`
     const c = object(v, at)
     const number = (v: unknown, low: number, high: number) => (typeof v === "number" && v >= low && v <= high ? v : no(`${at} has a number out of range`))
     const words = (v: unknown, most: number) => (typeof v === "string" && v.length <= most ? v : no(`${at} has text that is missing or too long`))
-    const color = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : no(`${at} has a color that is none`))
-    const oneOf = <T extends string>(v: unknown, all: readonly T[]) => (all.includes(v as T) ? (v as T) : no(`${at} has a choice that is not known`))
+    const color = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : no(`${at} has an invalid color`))
+    const oneOf = <T extends string>(v: unknown, all: readonly T[]) => (all.includes(v as T) ? (v as T) : no(`${at} has an unknown choice`))
     const image = (v: unknown): Blob | null => {
       if (v === null) return null
       const { type, data } = object(v, at)

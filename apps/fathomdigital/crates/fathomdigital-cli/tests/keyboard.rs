@@ -8,7 +8,7 @@ const GOLDEN: &str = concat!(
 );
 
 fn digital(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+    Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
         .args(args)
         .output()
         .unwrap()

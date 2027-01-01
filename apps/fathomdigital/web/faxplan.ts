@@ -159,7 +159,7 @@ export function follow(f: Follow, now: Now): { next: Follow; tune: number | null
       // The operator has the radio now.
       if (!at && job.there) return stay({ ...over(f), ended: "Stopped, because the radio was tuned" })
     }
-    if (!job.there && now.ms - job.askedMs > REACH_MS) return stay(said(over(f), now.ms, `${name}: the radio did not get there`))
+    if (!job.there && now.ms - job.askedMs > REACH_MS) return stay(said(over(f), now.ms, `${name}: the radio did not tune there`))
     const began = job.began || (now.chart !== null && now.chart.atMs >= chart.startMs - EARLY_MS && now.chart.atMs <= chart.startMs + LATE_MS)
     if (began && !job.began) return stay({ ...f, failed: { ...f.failed, [hz]: 0 }, job: { ...job, began } })
     if (began && !now.chart?.open) return stay(said(over(f), now.ms, `${name}: received`))

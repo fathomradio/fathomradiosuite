@@ -6,14 +6,9 @@ use std::io::Write;
 
 use fathomdigital_core::forms::{FormError, GeneralMessage, FIELDS};
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
 use crate::packet::{now_ms, utc};
-
-pub const USAGE: &str = "\
-usage: fathomdigital form new --to TEXT --from TEXT --subject TEXT --message TEXT
-       [--incident TEXT] [--approved TEXT] [--date YYYY-MM-DD] [--time HHMMZ] [--out FILE]
-       fathomdigital form read FILE
-";
 
 /// `form COMMAND`.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {

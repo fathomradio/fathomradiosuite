@@ -32,8 +32,8 @@ test("a signal that is lost is no longer marked, and its text stays", () => {
 
 test("an announced mode is offered, and one that is not read here is only named", () => {
   const s = all([{ type: "announced", name: "Olivia 8/250", mode: "olivia-8-250", center_hz: 1499.4, reversed: true, at_ms: 77 }, { type: "announced", name: "PAX", mode: null, center_hz: 900, reversed: false, at_ms: 78 }])
-  assert.deepEqual(s.rows.map((r) => [r.text, r.offer]), [["Olivia 8/250, reversed", { mode: "olivia-8-250", centerHz: 1499, reverse: true, sinceMs: 77 }], ["PAX, which is not read here", null]])
-  assert.equal(rowLine(s.rows[1]!), "00:00:00  900 Hz  RSID  PAX, which is not read here")
+  assert.deepEqual(s.rows.map((r) => [r.text, r.offer]), [["Olivia 8/250, reversed", { mode: "olivia-8-250", centerHz: 1499, reverse: true, sinceMs: 77 }], ["PAX, which cannot be decoded here", null]])
+  assert.equal(rowLine(s.rows[1]!), "00:00:00  900 Hz  RSID  PAX, which cannot be decoded here")
 })
 
 test("a stop is quiet and a fault is shown", () => {
@@ -128,7 +128,7 @@ test("the place to send is judged by the last even and odd period", () => {
   assert.equal(slotsText(at(one)), "Even periods in use, odd not heard yet")
   const two = all([period(3, [1100])], one)
   assert.deepEqual([at(two), at(two, 1060), at(two, 500)], [{ even: true, odd: false }, { even: true, odd: true }, { even: false, odd: false }])
-  assert.equal(slotsText(at(two, 500)), "Clear in even and odd periods")
+  assert.equal(slotsText(at(two, 500)), "Free in even and odd periods")
   // An older use does not count, and a period that was missed says nothing.
   assert.deepEqual(at(all([period(4, [])], two)), { even: false, odd: false })
   assert.deepEqual(at(all([period(5, [])], one)), { even: null, odd: false })

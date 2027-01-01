@@ -388,7 +388,7 @@ export function preview(): Backend {
       if (ask.op === "connect") throw "The preview connects to nothing"
       showWinlink(structuredClone(winlink))
     },
-    winlinkRead: async () => "Please check your batteries before Saturday.\n",
+    winlinkRead: async () => "Check your batteries before Saturday.\n",
     async transfers(ask) {
       if (ask.op === "modem") view.call = ask.addr ? "N0CALL" : null
       else if (ask.op === "remove") view.entries = view.entries.filter((e) => e.number !== ask.number)

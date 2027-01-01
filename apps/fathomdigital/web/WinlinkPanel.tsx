@@ -79,7 +79,7 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
             })
           }}>{shown?.number === m.number ? "Hide" : "Read"}</Button>
           {got && (
-            <Button size="sm" variant="ghost" disabled={busy || isWritten(draft)} title={isWritten(draft) ? "Finish or empty the message under New message first" : undefined} onClick={() => attempt(async () => {
+            <Button size="sm" variant="ghost" disabled={busy || isWritten(draft)} title={isWritten(draft) ? "Finish or clear the message under New message first" : undefined} onClick={() => attempt(async () => {
               const body = await backend.winlinkRead(m.number)
               setDraft({ ...NOTHING, ...answerTo(m, body) })
             })}>Reply</Button>
@@ -105,12 +105,12 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
           Winlink password
           <input type="password" autoComplete="off" className={cn(FIELD, "w-44")} value={password} onChange={(e) => onPassword(e.target.value)} />
         </label>
-        <p className="text-xs text-muted">The password of your Winlink account. It is not saved, and is forgotten when the window closes.</p>
+        <p className="text-xs text-muted">The password of your Winlink account. It is not saved and has to be typed again next time.</p>
         <label className="flex items-center justify-between gap-2">
           Connect through
           <select className={cn(FIELD, "w-44")} value={settings.winlinkWay} onChange={(e) => onSettings({ winlinkWay: e.target.value as Settings["winlinkWay"] })}>
-            <option value="internet">The internet</option>
-            <option value="packet">A packet TNC</option>
+            <option value="internet">Internet</option>
+            <option value="packet">Packet TNC</option>
             <option value="modem">FathomModem</option>
           </select>
         </label>
@@ -123,7 +123,7 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
         {radio && (
           <label className="flex items-center justify-between gap-2">
             Gateway
-            <input className={cn(FIELD, "w-44 font-mono uppercase placeholder:normal-case")} maxLength={9} placeholder="Its callsign" value={settings.winlinkTo} onChange={(e) => onSettings({ winlinkTo: e.target.value })} />
+            <input className={cn(FIELD, "w-44 font-mono uppercase placeholder:normal-case")} maxLength={9} placeholder="Gateway callsign" value={settings.winlinkTo} onChange={(e) => onSettings({ winlinkTo: e.target.value })} />
           </label>
         )}
         {settings.winlinkWay === "packet" && (
@@ -139,7 +139,7 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
               />
             </label>
             <label className="flex items-center justify-between gap-2">
-              Channel of the TNC
+              TNC channel
               <select className={cn(FIELD, "w-44")} value={settings.winlinkPort} onChange={(e) => onSettings({ winlinkPort: Number(e.target.value) })}>
                 {Array.from({ length: 16 }, (_, n) => <option key={n} value={n}>{n + 1}</option>)}
               </select>
@@ -165,11 +165,11 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
         <div className="flex items-center gap-2">
           {doing
             ? <Button size="sm" variant="outline" onClick={() => void ask({ op: "stop" })}>Stop</Button>
-            : <Button size="sm" disabled={busy || why !== null} title={radio ? "Keys the radio" : "Connects over the internet, once"} onClick={() => ask({ op: "connect", call, password, ...wayOf(settings) })}>Connect</Button>}
+            : <Button size="sm" disabled={busy || why !== null} title={radio ? "Transmits with the radio" : "Connects once over the internet"} onClick={() => ask({ op: "connect", call, password, ...wayOf(settings) })}>Connect</Button>}
           <span role="status" className="text-xs text-muted">
             {doing
               ? `${doing.what || "Starting"}${doing.total ? `, ${Math.floor((100 * doing.done) / doing.total)}%` : ""}`
-              : why ?? (radio ? "This keys the radio, more than once." : `${waiting ? `${waiting} to send.` : "Nothing to send."} New messages are fetched.`)}
+              : why ?? (radio ? "The radio will transmit several times." : `${waiting ? `${waiting} to send.` : "Nothing to send."} New messages are fetched.`)}
           </span>
         </div>
         {!doing && view.ended && <p className="text-xs text-muted">Last connection: {view.ended}.</p>}
@@ -186,14 +186,14 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
         }}
       >
         <h3 className="font-medium">New message</h3>
-        <input aria-label="To" placeholder="To: callsigns or mail addresses" className={FIELD} value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
+        <input aria-label="To" placeholder="To: callsigns or email addresses" className={FIELD} value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
         <input aria-label="Copy to" placeholder="Copy to" className={FIELD} value={draft.cc} onChange={(e) => setDraft({ ...draft, cc: e.target.value })} />
         <input aria-label="Subject" placeholder="Subject" maxLength={128} className={FIELD} value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
         <textarea aria-label="Text" rows={5} className={cn(FIELD, "h-auto py-2 font-mono")} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
         {draft.files.map((path, at) => (
           <div key={`${at} ${path}`} className="flex items-center justify-between gap-2 text-xs">
             <span className="min-w-0 truncate">{fileName(path)}</span>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setDraft({ ...draft, files: draft.files.filter((_, n) => n !== at) })}>Take off</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setDraft({ ...draft, files: draft.files.filter((_, n) => n !== at) })}>Remove</Button>
           </div>
         ))}
         <div className="flex items-center gap-2">
@@ -202,7 +202,7 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
             const path = await backend.pickFile()
             if (path) setDraft({ ...draft, files: [...draft.files, path] })
           }}>Attach a file</Button>
-          <span className="text-xs text-muted">{call ? "Nothing is sent yet." : "Fill in your callsign first."}</span>
+          <span className="text-xs text-muted">{call ? "Goes to the outbox. Nothing is sent yet." : "Enter your callsign first."}</span>
         </div>
       </form>
 
@@ -227,12 +227,12 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
 
       <section aria-label="Outbox" className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
         <h3 className="font-medium">Outbox</h3>
-        {!outbox.length && <p className="text-muted">Empty.</p>}
+        {!outbox.length && <p className="text-muted">No messages.</p>}
         <ul className="flex flex-col gap-2">{outbox.map(row)}</ul>
       </section>
       <section aria-label="Inbox" className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
         <h3 className="font-medium">Inbox</h3>
-        {!inbox.length && <p className="text-muted">Empty.</p>}
+        {!inbox.length && <p className="text-muted">No messages.</p>}
         <ul className="flex flex-col gap-2">{inbox.map(row)}</ul>
       </section>
       {problem && <p role="alert" className="sticky -bottom-4 border-t border-line bg-panel py-3 text-sm text-amber">{problem}</p>}

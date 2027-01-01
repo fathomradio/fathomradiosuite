@@ -97,5 +97,5 @@ test("the second dial takes the place of the first only where it is asked for, a
   assert.deepEqual([broken.hz, broken.stale, broken.why], [0, true, "no answer"])
   const gone = heardOn({ ...first, second: null }, true)!
   assert.deepEqual([gone.connected, gone.hz], [false, 0])
-  assert.match(gone.why!, /second dial/)
+  assert.match(gone.why!, /second VFO/)
 })

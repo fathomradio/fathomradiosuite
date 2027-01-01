@@ -63,7 +63,7 @@ export function FaxPlan({ open, picks, onPicks, here, radio, running, newest, ba
   const job = plan?.job
   const status = job
     ? `${job.began ? "Receiving" : "Waiting for"} ${job.chart.station.name} ${job.chart.title}, ${clock(job.chart.startMs)} UTC on ${khz(job.hz)}`
-    : plan && !(radio && running) ? "The plan waits for the radio and for audio"
+    : plan && !(radio && running) ? "Waiting for the radio and for audio"
       : plan && next && best ? `Next: ${next.station.name} ${next.title}, ${clock(next.startMs)} UTC on ${khz(best.hz)}`
         : plan ? "Nothing is chosen" : last?.ended ?? null
   const rows = all.filter((c) => (station === "*" ? picks.includes(c.id) : !station || c.station.call === station))
@@ -73,7 +73,7 @@ export function FaxPlan({ open, picks, onPicks, here, radio, running, newest, ba
       {open && (
         <div className="flex min-h-60 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" variant="outline" disabled={!plan && (!radio || !running || !picks.length)} onClick={() => start(plan ? null : FRESH)}>{plan ? "Stop the plan" : "Follow the plan"}</Button>
+            <Button size="sm" variant="outline" disabled={!plan && (!radio || !running || !picks.length)} onClick={() => start(plan ? null : FRESH)}>{plan ? "Stop automatic tuning" : "Start automatic tuning"}</Button>
             <select aria-label="Station" className={cn(FIELD, "ml-auto")} value={station} onChange={(e) => setStation(e.target.value)}>
               <option value="">All stations</option>
               <option value="*">Chosen charts ({picks.length})</option>
@@ -81,10 +81,10 @@ export function FaxPlan({ open, picks, onPicks, here, radio, running, newest, ba
             </select>
           </div>
           <p className="text-muted">
-            {plan ? "The radio is tuned half a minute before each chosen chart. Tune it yourself, or choose another mode, and the plan stops."
-              : !radio ? "Turn on the radio under Frequency to follow a plan." : !running ? "Listen to the radio to follow a plan." : picks.length ? "Following the plan tunes the radio for the chosen charts." : "Choose charts to follow."}
+            {plan ? "The radio is tuned half a minute before each chosen chart. It stops when you tune the radio yourself or choose another mode."
+              : !radio ? "Turn on the station's radio under Frequency first." : !running ? "Press Start listening first." : picks.length ? "Tunes the radio for the charts you chose." : "Choose the charts to receive."}
           </p>
-          <ul aria-label="Charts to come" className="min-h-0 flex-1 overflow-y-auto border border-line">
+          <ul aria-label="Coming charts" className="min-h-0 flex-1 overflow-y-auto border border-line">
             {rows.map((c) => {
               const way = ways(c.station, here, c.startMs, plan?.failed)[0]
               return (
@@ -100,11 +100,11 @@ export function FaxPlan({ open, picks, onPicks, here, radio, running, newest, ba
             {!rows.length && <li className="p-2 text-muted">No chart is chosen.</li>}
           </ul>
           {last && last.log.length > 0 && (
-            <ul aria-label="What came of the plan" className="max-h-24 shrink-0 overflow-y-auto">
+            <ul aria-label="Automatic tuning results" className="max-h-24 shrink-0 overflow-y-auto">
               {last.log.map((l) => <li key={`${l.atMs} ${l.text}`}><span className="font-mono">{clock(l.atMs)}</span> {l.text}</li>)}
             </ul>
           )}
-          <p className="text-muted">Times are UTC, from the United States National Weather Service’s list of {LIST_DATE}, and may have changed. Frequencies are the published ones; the dial is set {BELOW_HZ / 1000} kHz lower in upper sideband. {here ? "The chance is a rule of thumb from the distance and the sun, not a forecast." : "Enter your grid under Messages to see which frequency has the best chance."}</p>
+          <p className="text-muted">Times are UTC, from the United States National Weather Service’s list of {LIST_DATE}, and may have changed. Frequencies are the published ones; the dial is set {BELOW_HZ / 1000} kHz lower in upper sideband. {here ? "The chance is an estimate from distance and daylight, not a forecast." : "Enter your grid square in Settings to see which frequency is most likely to work."}</p>
         </div>
       )}
     </>

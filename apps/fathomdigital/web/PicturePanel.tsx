@@ -39,7 +39,7 @@ function LogForm({ shot, onLog, onDone }: { shot: Shot; onLog: (contact: Contact
       <label className="flex items-center gap-1"><input aria-label="Frequency in MHz" inputMode="decimal" maxLength={12} className={cn(FIELD, "h-7 w-24 font-mono")} value={mhz} onChange={(e) => setMhz(e.target.value)} />MHz</label>
       <span>{utcMinute(shot.atMs)} UTC</span>
       <Button type="submit" size="sm" variant="outline" disabled={!call.trim() || !(hz > 0)}>Open in FathomLogger</Button>
-      <p role="status" className="basis-full text-muted">{why || "You check and save it there."}</p>
+      <p role="status" className="basis-full text-muted">{why || "Check it and save it there."}</p>
     </form>
   )
 }
@@ -78,8 +78,8 @@ export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
     return (
       <section aria-label="Pictures" className="flex min-h-0 flex-1 flex-col gap-2 border-line p-4 text-sm text-muted max-[959px]:border-t min-[960px]:w-[440px] min-[960px]:flex-none min-[960px]:border-l">
         <p className="text-ink">No pictures yet.</p>
-        <p>Any slow-scan picture shows here as it comes: Martin, Scottie, Robot, PD, Pasokon, SC2, MP, MR, ML and FAX480. Tune so that the lowest tone, the sync pulse, is at the first mark on the waterfall. A picture up to 1 kHz off is found too.</p>
-        <p>One whose beginning you missed is found after a few seconds.</p>
+        <p>Slow-scan TV (SSTV) pictures appear here while they are received: Martin, Scottie, Robot, PD, Pasokon, SC2, MP, MR, ML and FAX480. Tune so that the sync pulse, the lowest tone, is at the Sync mark on the waterfall. A picture up to 1 kHz off is found too.</p>
+        <p>If you missed the beginning, the picture still starts after a few seconds.</p>
         <Button size="sm" variant="outline" className="self-start" onClick={onCards}>Send a picture</Button>
       </section>
     )
@@ -121,16 +121,16 @@ export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
           setPicked(null)
           onDelete(shown.key)
         }}>Delete</Button>
-        <Button size="sm" variant="ghost" disabled={isOpen(shown) || shown.test} aria-expanded={logging} onClick={() => setLogging((old) => !old)}>Log…</Button>
+        <Button size="sm" variant="ghost" disabled={isOpen(shown) || shown.test} aria-expanded={logging} onClick={() => setLogging((old) => !old)}>Log contact…</Button>
         <Button size="sm" variant="ghost" onClick={onCards}>Send a picture</Button>
         <span role="status" className="text-muted">{said}</span>
-        {picked !== null && shots.at(-1) !== shown && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPicked(null)}>{isOpen(shots.at(-1)!) ? "Show the one coming in" : "Show the newest"}</Button>}
+        {picked !== null && shots.at(-1) !== shown && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPicked(null)}>{isOpen(shots.at(-1)!) ? "Show the picture coming in" : "Show the newest"}</Button>}
       </div>
       {logging && <LogForm key={shown.key} shot={shown} onLog={onLog} onDone={(text) => {
         setLogging(false)
         setSaid(text)
       }} />}
-      <div role="toolbar" aria-label="Pictures kept" className="grid grid-cols-6 gap-1" onKeyDown={move}>
+      <div role="toolbar" aria-label="Received pictures" className="grid grid-cols-6 gap-1" onKeyDown={move}>
         {shots.map((s) => (
           <button key={s.key} type="button" data-key={s.key} tabIndex={s === shown ? 0 : -1} aria-pressed={s === shown} aria-label={about(s)} title={about(s)}
             className={cn("relative aspect-[5/4] overflow-hidden rounded-sm border bg-black", s === shown ? "border-amber" : "border-line")} onClick={() => setPicked(s === shots.at(-1) ? null : s.key)}>
@@ -140,7 +140,7 @@ export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
         ))}
       </div>
       <fieldset disabled={isOpen(shown)} className="flex flex-col gap-1 border-t border-line pt-2 disabled:opacity-50">
-        <legend className="sr-only">Look</legend>
+        <legend className="sr-only">Adjust</legend>
         {slide("Lightness", touch.light, 100, (light) => change({ light }))}
         {slide("Contrast", touch.contrast, 100, (contrast) => change({ contrast }))}
         {slide("Sharpness", touch.sharp, 2, (sharp) => change({ sharp }))}
@@ -158,7 +158,7 @@ export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
             }}>Undo</Button>
             <button type="button" aria-pressed={original} disabled={isPlain(touch)} className={cn(FIELD, "h-7")} onClick={() => setOriginal((old) => !old)}>{original ? "Showing the original" : "Show the original"}</button>
             <Button size="sm" variant="ghost" disabled={isPlain(touch)} onClick={() => change(PLAIN)}>Reset</Button>
-            <span className="text-muted">Save and Copy take what is shown.</span>
+            <span className="text-muted">Save and Copy use the adjusted picture.</span>
           </div>
         )}
       </fieldset>

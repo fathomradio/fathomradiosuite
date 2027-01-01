@@ -7,13 +7,13 @@ export const isActive = (t: Transfer) => t.state === "calling" || t.state === "m
 export function stateLine(t: Transfer): string {
   switch (t.state) {
     case "calling": return "Waiting for the channel or an answer"
-    case "moving": return "Under way"
+    case "moving": return "In progress"
     case "checking": return "All sent. Waiting for the other station to check it"
-    case "verified": return t.direction === "send" ? "Whole and checked by the other station" : "Whole and checked"
-    case "unchecked": return t.direction === "send" ? "Delivered. The other station did not check it as a whole" : "Received, not checked"
-    case "damaged": return "Damaged. This is not the file that was offered"
-    case "sent": return "Sent. Nobody confirms a broadcast"
-    case "stopped": return `Stopped: ${t.why ?? "unknown"}${t.can_resume ? ". It can go on" : ""}`
+    case "verified": return t.direction === "send" ? "Delivered, and checked by the other station" : "Received and checked"
+    case "unchecked": return t.direction === "send" ? "Delivered, not checked by the other station" : "Received, not checked"
+    case "damaged": return "Damaged. Ask the other station to send it again"
+    case "sent": return "Sent. Broadcasts are not confirmed"
+    case "stopped": return `Stopped: ${t.why ?? "unknown"}${t.can_resume ? ". You can resume it" : ""}`
   }
 }
 

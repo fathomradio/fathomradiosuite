@@ -63,14 +63,14 @@ export function HellPanel({ mode, lines, running, onClear, onSave }: {
           <Button size="sm" variant="outline" disabled={!shown.length} onClick={onClear}>Clear</Button>
         </div>
       </div>
-      {!shown.length && <p role="status" className="text-muted">{running ? "Click a signal on the waterfall" : "Receive is off"}</p>}
+      {!shown.length && <p role="status" className="text-muted">{running ? "Click a signal on the waterfall" : "Not listening"}</p>}
       <ol ref={list} tabIndex={0} aria-label="Letters" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto" onScroll={(e) => {
         const l = e.currentTarget
         atEnd.current = l.scrollHeight - l.scrollTop - l.clientHeight < 40
       }}>
         {shown.map((line) => <Strip key={line.key} line={line} />)}
       </ol>
-      <p className="text-xs text-muted">{HELL[mode]!.twice ? "Each line is shown twice, so that one of the two is whole. " : "Letters that stand on their heads come from the other sideband. Stations usually send this on LSB. "}Read it by eye: Hell sends pictures of letters.</p>
+      <p className="text-xs text-muted">{HELL[mode]!.twice ? "Each line is shown twice, so one of the two is always complete. " : "If the letters are upside down, change the sideband. Most stations use LSB. "}Read it by eye: Hell sends pictures of letters.</p>
     </section>
   )
 }

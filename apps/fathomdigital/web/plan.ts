@@ -169,7 +169,7 @@ export const rigMode = (want: string, now: string): string | null => (!want || n
 export function heardOn(radio: RadioView | null, second: boolean): RadioView | null {
   if (!second || !radio?.connected) return radio
   const other = radio.second
-  if (!other) return { ...radio, connected: false, hz: 0, mode: "", why: "The station does not read a second dial of the radio" }
+  if (!other) return { ...radio, connected: false, hz: 0, mode: "", why: "The station was not started with a second VFO" }
   return { ...radio, hz: other.problem ? 0 : other.hz, mode: other.mode, stale: radio.stale || other.problem !== null, why: radio.why ?? other.problem }
 }
 

@@ -92,7 +92,7 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <input type="search" aria-label="Find a station" placeholder="Find" className={cn(FIELD, "w-36")} value={find} onChange={(e) => setFind(e.target.value)} />
+        <input type="search" aria-label="Search stations" placeholder="Search" className={cn(FIELD, "w-36")} value={find} onChange={(e) => setFind(e.target.value)} />
         <select aria-label="Heard" className={FIELD} value={settings.mapMinutes} onChange={(e) => onSettings({ mapMinutes: Number(e.target.value) })}>
           {AGES_MIN.map((m) => <option key={m} value={m}>{ageText(m)}</option>)}
         </select>
@@ -121,7 +121,7 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
               </div>
             </details>
           )}
-          {!home && <p className="pt-2 text-xs text-muted">Set your grid under Messages to see range and bearing.</p>}
+          {!home && <p className="pt-2 text-xs text-muted">Enter your grid square in Settings to see range and bearing.</p>}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           {chosen && selected !== undefined && (
@@ -129,12 +129,12 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
               <h3 className="font-mono font-semibold break-words select-text">{chosen.name}</h3>
               <div className="-ml-3 flex items-center gap-1">
                 {chosen.place && <Button size="sm" variant="ghost" onClick={() => middle(selected)}>Center</Button>}
-                {chosen.what === "station" && <Button size="sm" variant="ghost" title="Write a message. Nothing is sent yet." onClick={() => onMessage(chosen.name)}>Message</Button>}
+                {chosen.what === "station" && <Button size="sm" variant="ghost" title="Write an APRS message to this station" onClick={() => onMessage(chosen.name)}>Message</Button>}
                 <Button size="sm" variant="ghost" onClick={() => setSelected(undefined)}>Close</Button>
               </div>
               <p className="text-sm break-words select-text">{summary(chosen)}</p>
               {chosen.status && chosen.status !== chosen.place?.comment && chosen.place?.comment && <p className="text-sm break-words select-text">Status: {chosen.status}</p>}
-              {chosen.place ? facts("Position", chosen.place.heard_ms, placeFacts(chosen.place, units)) : <p className="text-sm text-muted">It has not given a position.</p>}
+              {chosen.place ? facts("Position", chosen.place.heard_ms, placeFacts(chosen.place, units)) : <p className="text-sm text-muted">No position received.</p>}
               {local && <p className="text-sm text-muted">Local time {local}</p>}
               {chosen.weather && facts("Weather", chosen.weather.heard_ms, weatherFacts(chosen.weather, units))}
               {chosen.telemetry && facts(`Telemetry ${chosen.telemetry.sequence}`, chosen.telemetry.heard_ms, telemetryFacts(chosen.telemetry))}
@@ -142,7 +142,7 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
             </section>
           )}
           {inspected && (
-            <section aria-label={`Square ${inspected.locator}`} className="flex flex-col gap-1 rounded-md border border-line p-3 text-sm select-text">
+            <section aria-label={`Grid ${inspected.locator}`} className="flex flex-col gap-1 rounded-md border border-line p-3 text-sm select-text">
               <div className="flex items-center gap-2">
                 <h3 className="font-mono font-semibold">{inspected.locator}</h3>
                 {inspected.distanceKm !== undefined && <span className="text-xs text-muted">{formatDistance(inspected.distanceKm, unit)} {formatBearing(inspected.bearing, inspected.bearingUndefined)}</span>}
@@ -152,10 +152,10 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
               {around && <p className="text-xs text-muted">Local time {describeLocalTime(around.zone, new Date(now))}</p>}
               {inside.length ? (
                 <div className="flex flex-wrap gap-1">{inside.map(({ observation: o }) => <Button key={o.sourceId} size="sm" variant="ghost" className="font-mono" onClick={() => setSelected(o.sourceId)}>{o.label}</Button>)}</div>
-              ) : <p className="text-xs text-muted">No station of the list is here.</p>}
+              ) : <p className="text-xs text-muted">No listed station is here.</p>}
             </section>
           )}
-          {!shown.length && <p className="text-sm text-muted">{stations.size ? "No station fits the choice above." : "No packet station heard yet. Choose Packet 1200 or 300 and listen, or turn on Listen for messages under Mail."}</p>}
+          {!shown.length && <p className="text-sm text-muted">{stations.size ? "No station matches the filters." : "No packet station heard yet. Choose Packet 1200 or Packet 300 and press Start listening, or turn on Listen for messages under Mail."}</p>}
           <ul aria-label="Stations" className="flex max-h-[60vh] flex-col overflow-y-auto">
             {shown.map(([key, s]) => {
               const row = byKey.get(key)

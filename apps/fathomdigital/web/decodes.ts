@@ -77,7 +77,7 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
       return { ...state, signals: [], rows: close(state.rows), period: null, heard: [] }
     case "period":
       return heard.left_out
-        ? note(state, heard.start_ms, "This period was left out, because this computer is too slow. Try a faster search in Settings")
+        ? note(state, heard.start_ms, "This period was left out, because this computer is too slow. Choose a faster decoder in Settings, under Decoding")
         : periodOf(state, heard)
     case "signal": {
       const signal = { id: heard.id, mode: heard.mode, centerHz: heard.center_hz, widthHz: heard.width_hz, snrDb: heard.snr_db }
@@ -91,7 +91,7 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
       const offer = heard.mode === null ? null : { mode: heard.mode, centerHz: Math.round(heard.center_hz), reverse: heard.reversed, sinceMs: heard.at_ms }
       return add(state, {
         signal: null, atMs: heard.at_ms, hz: heard.center_hz, snrDb: null, mode: "RSID", kind: "announced", open: false, offer,
-        text: `${heard.name}${heard.reversed ? ", reversed" : ""}${offer ? "" : ", which is not read here"}`,
+        text: `${heard.name}${heard.reversed ? ", reversed" : ""}${offer ? "" : ", which cannot be decoded here"}`,
       })
     }
     case "packet":
@@ -105,7 +105,7 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
     case "page":
       return add(state, { signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: heard.mode, text: heard.text, title: heard.title, kind: "text", open: false })
     case "no_packets":
-      return note(state, heard.at_ms, `There is data at ${heard.baud} baud here, but no packet could be read in it. It may be telemetry of another kind, or too weak`)
+      return note(state, heard.at_ms, `There is data at ${heard.baud} baud here, but no packet could be decoded. It may be telemetry of another kind, or too weak`)
     case "too_slow":
       return note(state, now, `This mode needs at least ${heard.least_hz} samples a second, and the source has ${heard.rate_hz}. Most sound cards can do 48000`)
     case "gap":
@@ -113,7 +113,7 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
     case "retuned":
       return note({ ...state, rows: close(state.rows) }, now, "The receiver was retuned")
     case "away":
-      return note({ ...state, signals: [], rows: close(state.rows) }, now, `The input went away: ${heard.why}. FathomDigital waits for it`)
+      return note({ ...state, signals: [], rows: close(state.rows) }, now, `The audio input stopped: ${heard.why}. FathomDigital waits for it`)
     case "ended":
       return heard.why === null ? { ...state, signals: [], rows: close(state.rows) } : note({ ...state, signals: [], rows: close(state.rows) }, now, heard.why)
     default:
@@ -176,12 +176,12 @@ export function withoutOld(state: Decodes, periodMs: number | null): Decodes {
 /** One letter for each thing worth knowing about how a message was read, and the same in words. */
 export function howText(how: How): { marks: string; words: string } {
   const all: [boolean, string, string][] = [
-    [how.early, "E", "Told before the period was over"],
-    [how.subtracted, "S", "Read after stronger signals were taken out"],
-    [how.focused, "F", "Read only by the closer look at the chosen place"],
-    [how.combined, "C", "Read by adding an earlier period with the same message"],
-    [how.assumed, "K", "Read with what is known of the contact, so part of it was assumed"],
-    [how.guessed, "G", "The least certain bits were tried out, so compare it with what you expect"],
+    [how.early, "E", "Decoded before the end of the period"],
+    [how.subtracted, "S", "Decoded after stronger signals were removed"],
+    [how.focused, "F", "Decoded by a closer look at your audio frequency"],
+    [how.combined, "C", "Decoded by combining an earlier period with the same message"],
+    [how.assumed, "K", "Decoded with help from what is known of this contact, so part of it is assumed"],
+    [how.guessed, "G", "Weak decode. Check that it makes sense"],
   ]
   const said = all.filter(([is]) => is)
   return {
@@ -206,7 +206,7 @@ export function slotsAt(state: Decodes, periodMs: number, lowHz: number, highHz:
 /** What `slotsAt` found, in words. */
 export function slotsText({ even, odd }: { even: boolean | null; odd: boolean | null }): string {
   if (even === null && odd === null) return ""
-  if (even === false && odd === false) return "Clear in even and odd periods"
+  if (even === false && odd === false) return "Free in even and odd periods"
   if (even && odd) return "In use in even and odd periods"
   const word = (used: boolean | null) => (used === null ? "not heard yet" : used ? "in use" : "clear")
   return `Even periods ${word(even)}, odd ${word(odd)}`

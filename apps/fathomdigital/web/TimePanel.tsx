@@ -50,7 +50,7 @@ export function TimePanel({ second, live, clockMs, onClock, radio, running, back
         setAt(hz)
       },
     })
-    setSaid(end ?? "Stopped. The radio is back where it was.")
+    setSaid(end ?? "Stopped. The radio is back on its old frequency.")
     setBusy(false)
   }
   const utc = second?.utc_ms ?? null
@@ -67,15 +67,15 @@ export function TimePanel({ second, live, clockMs, onClock, radio, running, back
         <p className="font-mono text-3xl">{utc === null ? "--:--:--" : new Date(utc).toISOString().slice(11, 19)} <span className="text-base text-muted">UTC</span></p>
         <p className="text-muted">{utc === null ? " " : `${utcMinute(utc).slice(0, 10)}, day ${Math.floor((utc - Date.UTC(new Date(utc).getUTCFullYear(), 0, 1)) / 86_400_000) + 1}`}</p>
       </div>
-      <p role="status">{running ? lockText(second) : "Receive is off"}</p>
+      <p role="status">{running ? lockText(second) : "Not listening"}</p>
       {second && (
         <dl className="flex flex-col gap-1">
           {fact("Station", second.other_db === null ? second.station : "WWV and WWVH, " + second.station + " stronger")}
           {fact("Ticks above the noise", `${Math.round(second.tick_db)} dB${second.other_db === null ? "" : ` and ${Math.round(second.other_db)} dB`}`)}
           {second.second !== null && fact("Second", String(second.second))}
           {ahead !== null && fact("This computer’s clock", aheadText(ahead))}
-          {steady && fact("Readings agree within", steady)}
-          {second.ut1_tenths !== null && fact("UT1 less UTC", `${second.ut1_tenths < 0 ? "−" : "+"}${Math.abs(second.ut1_tenths) / 10} s`)}
+          {steady && fact("Readings agree to", steady)}
+          {second.ut1_tenths !== null && fact("UT1 minus UTC", `${second.ut1_tenths < 0 ? "−" : "+"}${Math.abs(second.ut1_tenths) / 10} s`)}
           {second.summer !== null && fact("United States", second.summer ? "daylight saving time" : "standard time")}
           {second.leap && fact("Leap second", "at the end of this month")}
         </dl>
@@ -83,12 +83,12 @@ export function TimePanel({ second, live, clockMs, onClock, radio, running, back
       {ahead !== null && (
         <div className="flex flex-col gap-1">
           <Button size="sm" variant="outline" disabled={Math.abs(ahead) > MAX_CLOCK_MS || Math.abs(clockMs + ahead) < 20} onClick={() => onClock(-ahead)}>Use this for FT8 and FT4</Button>
-          <p className="text-xs text-muted">{Math.abs(clockMs + ahead) < 20 ? "FT8 and FT4 use this now, until the program ends." : "It holds the delay of the signal and of the sound card, which makes the clock look ahead. No reading shows how much that is. The computer’s own clock is not set."}</p>
+          <p className="text-xs text-muted">{Math.abs(clockMs + ahead) < 20 ? "FT8 and FT4 use this correction until you quit." : "This includes the delay of the signal and the sound card, so the clock looks slightly fast. The computer's own clock is not changed."}</p>
         </div>
       )}
       <div className="flex flex-col gap-2 border-t border-line pt-3">
         <Button size="sm" variant="outline" disabled={!busy && (!radio || !live || !running)} onClick={() => (busy ? (stop.current = true) : go())}>{busy ? "Stop the search" : "Find the best frequency"}</Button>
-        <p role="status" className={cn("text-xs", said ? "" : "text-muted")}>{at !== null ? `Listening on ${mhz(at)}` : said ?? (radio ? "Tunes the radio to six frequencies in AM, for about 80 seconds in all." : "Turn on the radio under Frequency to use it.")}</p>
+        <p role="status" className={cn("text-xs", said ? "" : "text-muted")}>{at !== null ? `Listening on ${mhz(at)}` : said ?? (radio ? "Tunes the radio to six frequencies in AM, for about 80 seconds in all." : "Turn on the station's radio under Frequency first.")}</p>
         {found.length > 0 && (
           <ol className="flex flex-col gap-1">
             {found.map((f) => (
@@ -97,7 +97,7 @@ export function TimePanel({ second, live, clockMs, onClock, radio, running, back
           </ol>
         )}
       </div>
-      <p className="text-xs text-muted">Receive in AM. The time code is a 100 Hz tone, which a filter for speech takes away.</p>
+      <p className="text-xs text-muted">Receive in AM with a wide filter. The time code is a 100 Hz tone that a voice filter removes.</p>
     </section>
   )
 }

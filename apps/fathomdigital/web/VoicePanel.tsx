@@ -31,12 +31,12 @@ export function VoicePanel({ voice, settings, onSettings, running, backend }: {
       <dl className="flex flex-col gap-1">
         {fact("Time", now ? clockText(now.seconds) : "–")}
         {fact("Signal over noise", now ? decibels(now.snr_db) : "–")}
-        {fact("Off the right frequency", now ? `${now.off_hz < 0 ? "−" : ""}${Math.abs(Math.round(now.off_hz))} Hz` : "–")}
+        {fact("Frequency offset", now ? `${now.off_hz < 0 ? "−" : ""}${Math.abs(Math.round(now.off_hz))} Hz` : "–")}
       </dl>
       <div className="flex flex-col gap-1 border-t border-line pt-3">
         <label className="flex items-center justify-between gap-2">Play speech on
           <select className="w-48 min-w-0 rounded border border-line bg-panel px-2 py-1" value={speaker ?? ""} onChange={(e) => onSettings({ speaker: e.target.value || null })}>
-            <option value="">Not chosen, silent</option>
+            <option value="">None, silent</option>
             {speaker !== null && !outputs.some((o) => o.label === speaker) && <option value={speaker}>{speaker} (not found)</option>}
             {outputs.map((o) => <option key={o.label} value={o.label} disabled={feedsRadio(o)}>{o.label}{feedsRadio(o) ? " (feeds the radio)" : ""}</option>)}
           </select>
@@ -55,7 +55,7 @@ export function VoicePanel({ voice, settings, onSettings, running, backend }: {
           ))}
         </ol>
       </div>
-      <p className="text-xs text-muted">Receives the second version of FreeDV’s RADE signal. Use the sideband that is usual on the band, and a filter that lets 1000 to 1950 Hz through.</p>
+      <p className="text-xs text-muted">Receives the second version of FreeDV’s RADE signal. Use LSB below 10 MHz and USB above, and a filter that lets 1000 to 1950 Hz through.</p>
     </section>
   )
 }

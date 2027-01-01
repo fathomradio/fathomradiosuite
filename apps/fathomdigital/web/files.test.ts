@@ -11,15 +11,15 @@ const t = (over: Partial<Transfer>): Transfer => ({
 
 test("delivered is never called checked", () => {
   assert.match(stateLine(t({ state: "verified" })), /checked by the other station/)
-  assert.match(stateLine(t({ state: "unchecked" })), /did not check/)
-  assert.match(stateLine(t({ state: "sent" })), /Nobody confirms/)
+  assert.match(stateLine(t({ state: "unchecked" })), /not checked/)
+  assert.match(stateLine(t({ state: "sent" })), /not confirmed/)
   assert.deepEqual([tone(t({ state: "verified" })), tone(t({ state: "unchecked" })), tone(t({ state: "damaged" }))], ["good", "plain", "bad"])
 })
 
 test("a line tells who, how much and how well", () => {
   assert.equal(aboutLine(t({})), "To K1ABC · 1.5 kB of 4.0 kB · 8 dB · 1 repeat")
   assert.equal(aboutLine(t({ peer: "*", state: "sent", snr_db: null, retries: 0 })), "To everyone · 4.0 kB")
-  assert.equal(stateLine(t({ state: "stopped", why: "no answer", can_resume: true })), "Stopped: no answer. It can go on")
+  assert.equal(stateLine(t({ state: "stopped", why: "no answer", can_resume: true })), "Stopped: no answer. You can resume it")
 })
 
 test("only a received file that has ended can be saved", () => {

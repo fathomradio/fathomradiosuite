@@ -1,4 +1,4 @@
-import { canPicture, internetUse, KeyList, LogView, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
+import { HelpWindow, LogView, Manual, SupportReport, type HelpTab } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import type { ComponentProps } from "react"
 
@@ -8,48 +8,32 @@ import README from "../README.md?raw"
 /** Every mode has its own part of the README. What is for people who build the app stays out. */
 const MANUAL = articles(README.replace(/^### /gm, "## "), ["Outside code", "Architecture", "Workspace", "Build and test", "Docs", "License"])
 
-const KEYS = [
-  ["Esc", "Stop sending"],
-  ["Ctrl+Enter", "Send what is in the message field"],
-  ["Arrow keys", "Move through the pictures or charts when their list is focused. Home and End go to the first and last"],
-] as const
+const KEYS = [{
+  title: "FathomDigital",
+  keys: [
+    ["Esc", "Stop transmitting"],
+    ["Ctrl+Enter", "Transmit the message you are writing"],
+    ["Arrow keys", "Move through the pictures or charts when their list has the focus. Home and End go to the first and last"],
+  ],
+}] as const
 
-const INTERNET = [...internetUse("FathomDigital"), { feature: "Winlink messages", asks: "The Winlink servers", tells: "Your call, proof that you know your password, and the messages you wrote. Winlink messages are not encrypted" }]
+const INTERNET = [{ app: "FathomDigital", feature: "Winlink messages", asks: "The Winlink servers", tells: "Your callsign, proof that you know your password, and the messages you wrote. Winlink messages are not encrypted" }] as const
 
-function InternetTable() {
-  return (
-    <div className="overflow-x-auto text-sm">
-      <p className="mb-2">Each of these is off until you turn it on. Nothing else in FathomDigital uses the internet.</p>
-      <table className="w-full text-left">
-        <thead className="text-muted">
-          <tr>{["Feature", "Whom it asks", "What it tells them"].map((name) => <th key={name} scope="col" className="py-1 pr-4 font-medium">{name}</th>)}</tr>
-        </thead>
-        <tbody>
-          {INTERNET.map((use) => (
-            <tr key={use.feature} className="border-t border-line align-top">
-              <th scope="row" className="py-1 pr-4 font-normal">{use.feature}</th>
-              <td className="py-1 pr-4">{use.asks}</td>
-              <td className="py-1">{use.tells}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
+const START = [
+  "Connect your radio's receive audio to this computer. In **Settings**, under **Audio**, choose that audio input. To try the app without a radio, choose **Test signals**.",
+  "In **Settings**, under **Station**, enter your callsign and grid square.",
+  "Choose a mode at the top, such as FT8, and tune the radio to a frequency where that mode is used. **Frequency** lists them.",
+  "Press **Start listening**. Signals appear on the waterfall, and their text appears beside it.",
+  "In modes with one signal, such as BPSK31, click a signal on the waterfall to decode it.",
+  "To transmit you need a license. Choose an audio output in **Settings**, allow transmitting on the Station page, write a message below and press **Transmit**. **Esc** stops it.",
+]
 
-export const HelpPanel = ({ report, log }: { report: Omit<ComponentProps<typeof SupportReport>, "name">; log: ComponentProps<typeof LogView> }) => (
-  <div className="flex flex-col gap-6">
-    <Manual articles={MANUAL} storageKey="fathomdigital.help.place" />
-    <section>
-      <h3 className="mb-2 font-medium">Keys</h3>
-      <KeyList app="FathomDigital" groups={[{ title: "Everywhere", keys: KEYS }, ...(windowZoom ? [{ title: "Window", keys: [...ZOOM_KEYS, ...(canPicture() ? PICTURE_KEYS : [])] }] : [])]} />
-    </section>
-    <section>
-      <h3 className="mb-2 font-medium">Network activity</h3>
-      <InternetTable />
-    </section>
-    <SupportReport {...report} name="fathomdigital-report" />
-    <LogView {...log} />
-  </div>
+type Props = { open: HelpTab | null; onClose: () => void; version?: string; report: Omit<ComponentProps<typeof SupportReport>, "name">; log: ComponentProps<typeof LogView> }
+
+export const HelpPanel = ({ open, onClose, version, report, log }: Props) => (
+  <HelpWindow
+    app="FathomDigital" version={version} start={START} keys={KEYS} desktop={windowZoom !== null} internet={INTERNET} open={open} onClose={onClose}
+    manual={<Manual articles={MANUAL} storageKey="fathomdigital.help.place" />}
+    about={<><SupportReport {...report} name="fathomdigital-report" /><LogView {...log} /></>}
+  />
 )

@@ -1,20 +1,21 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
-import { ArrangePanels, Button, canPicture, cn, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, WorkspaceView, ZoomControl, type Zoom } from "@fathom/ui"
-import { applyTheme, isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme"
-import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes, type BandMarker } from "@fathom/waterfall"
+import { AppBar, Button, canPicture, Clock, cn, RecordingList, useAppKeys, useWindowPicture, useZoom, WorkspaceView, type HelpTab } from "@fathom/ui"
+import { applyTheme } from "@fathom/theme"
+import { findPalette, PALETTES_KEY, readUserPalettes, type BandMarker } from "@fathom/waterfall"
 import { redact } from "@fathom/ui/support"
 
 import { eventsShown } from "./events.ts"
-import type { Backend, Depth, Detail, Mail, Order, RadioView, Ready, Transfers, WinlinkView } from "./api.ts"
+import type { Backend, Mail, Order, RadioView, Ready, Transfers, WinlinkView } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Offer, type Row, type Signal } from "./decodes.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { adifMode, appName, names } from "./contact.ts"
-import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isFt, isJs8, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { isBpsk, widthOf, STEPS_HZ, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isFt, isJs8, MAX_CLOCK_MS, MODES, clockText, fileName, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, modeName, passChange, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
+import { SettingsPanel } from "./SettingsPanel.tsx"
 import { digitalReport } from "./report.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { NOTHING, unreadOf } from "./winlink.ts"
@@ -38,14 +39,13 @@ import { ChartPanel } from "./ChartPanel.tsx"
 import { FaxPlan } from "./FaxPlan.tsx"
 import { justOver, toBase64, toPng, type Coming } from "./keep.ts"
 import { chartName, isOpen as isComing, readCharts, toRgba, saveCharts, takeChart, type Chart } from "./charts.ts"
-import { CardGain } from "./CardGain.tsx"
 import { CardPanel } from "./CardPanel.tsx"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
 import { windowZoom } from "./zoom.ts"
 import { PANELS, type Workspace } from "./panels.ts"
 import { Waterfall, type Feed, type Kept } from "./Waterfall.tsx"
-import { dialFor, GUIDES_S, LOWS_HZ, sideOf, SPEEDS } from "./raster.ts"
+import { dialFor, sideOf } from "./raster.ts"
 
 const reduce = (state: Decodes, act: Parameters<typeof hear>[1] | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
   if (act.type === "clear") return { ...state, rows: [] }
@@ -91,6 +91,12 @@ export function App({ backend }: { backend: Backend }) {
   const [winlinkPassword, setWinlinkPassword] = useState("")
   const [winlinkDraft, setWinlinkDraft] = useState(NOTHING)
   const [open, setOpen] = useState<"frequency" | "files" | "mail" | "winlink" | "stations" | "settings" | "help" | "recordings" | null>(null)
+  const [helpAt, setHelpAt] = useState<HelpTab | null>(null)
+  const openHelp = (tab: HelpTab | null) => {
+    setHelpAt(tab)
+    setOpen("help")
+  }
+  useAppKeys({ help: () => openHelp("keys"), settings: () => setOpen("settings") })
   const [stations, setStations] = useState<Stations>(() => (backend.preview ? NONE : readStations(Date.now())))
   // Written a moment after the last packet, not with each one.
   useEffect(() => {
@@ -637,8 +643,8 @@ export function App({ backend }: { backend: Backend }) {
       {pictures && cards && (
         <CardPanel
           backend={backend} shots={shots} dialHz={radio?.connected && !radio.stale ? radio.hz : null} progress={progress} now={now} onBack={() => setCards(false)}
-          whyNot={(seconds) => (file === null ? whyNotPicture(settings, seconds) : "A recording is playing, so sending is off")}
-          onSend={(format, rgb, words) => sendPicture(pictureOrder(settings, format, words, rgb))} onTune={() => sendPicture(pictureOrder(settings, "tune", "Tune tone"))}
+          whyNot={(seconds) => (file === null ? whyNotPicture(settings, seconds) : "A recording is open, so transmitting is off")}
+          onSend={(format, rgb, words) => sendPicture(pictureOrder(settings, format, words, rgb))} onTune={() => sendPicture(pictureOrder(settings, "tune", "Tune carrier"))}
         />
       )}
       {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
@@ -658,14 +664,41 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {letters && <HellPanel mode={settings.mode} lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn above={isPacket(settings.mode) && <SsdvPanel pictures={packed} onSave={saveAs} onDelete={(key) => setPacked((all) => all.filter((p) => p.key !== key))} />} beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : !isFt(settings.mode) ? `${modeName(settings.mode)} is not sent to the station` : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onTake={takeOffer} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn above={isPacket(settings.mode) && <SsdvPanel pictures={packed} onSave={saveAs} onDelete={(key) => setPacked((all) => all.filter((p) => p.key !== key))} />} beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : !isFt(settings.mode) ? `${modeName(settings.mode)} is not shared with the station` : file !== null || settings.source === "test" ? "Not shared with the station" : unshared ? `Not shared with the station: ${unshared}` : "Shared with the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onTake={takeOffer} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
     </>
   )
   return (
     <div className="flex h-screen min-w-0 flex-col bg-abyss text-ink">
-      <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-1">
-        <h1 className="font-semibold">FathomDigital</h1>
-        {backend.preview && <span className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-muted" title="Preview mode uses simulated station data">Preview</span>}
+      <AppBar
+        app="FathomDigital" preview={backend.preview ? "Preview mode uses simulated station data" : undefined} clock={<Clock />}
+        helpOpen={open === "help"} onHelp={() => openHelp(null)} settingsOpen={open === "settings"} onSettings={() => setOpen("settings")}
+        actions={<>
+          {(recording !== null || (live && file === null && settings.mode !== "pocsag")) && (
+            <Button size="sm" variant="ghost" className={cn(recording !== null && "text-amber")} title={recording === null ? "Save the received audio to a file" : undefined} onClick={record}>
+              {recording === null ? "Start recording…" : `Stop recording ${clockText(recording.seconds)}`}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" title="Recordings made by the Fathom apps on this computer" onClick={() => setOpen("recordings")}>Recordings</Button>
+          <Button size="sm" variant="ghost" title={file === null ? "Decode a WAV or Opus file instead of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Open recording…" : "Close recording"}</Button>
+          <Button size="sm" variant="ghost" onClick={() => {
+            // The grid is kept with the messages to send.
+            backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
+            setOpen("stations")
+          }}>Stations{stations.size ? ` (${stations.size})` : ""}</Button>
+          <Button size="sm" variant="ghost" onClick={() => {
+            setMailTo("")
+            setOpen("mail")
+          }}>Mail{newMail(mail) ? ` (${newMail(mail)})` : ""}</Button>
+          <Button size="sm" variant="ghost" onClick={() => {
+            // The command line may have changed them.
+            backend.winlink({ op: "look" }).catch(() => {})
+            setOpen("winlink")
+          }}>Winlink{winlink.doing ? " …" : unreadOf(winlink) ? ` (${unreadOf(winlink)})` : ""}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setOpen("files")}>
+            Files{transferring?.size ? ` ${Math.floor((100 * transferring.done) / transferring.size)}%` : ""}
+          </Button>
+        </>}
+      >
         <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => {
           change({ mode: e.target.value })
           setMoved(true)
@@ -679,7 +712,7 @@ export function App({ backend }: { backend: Backend }) {
         {(one || periods) && (
           <label className="flex items-center gap-1 text-sm text-muted">
             <input
-              type="number" min={100} max={3900} step={settings.stepHz} disabled={settings.locked} className={cn(FIELD, "w-20 font-mono")} aria-label={periods ? "Place to send at, in hertz" : "Signal place in hertz"} title={periods ? "Where you send. Click the waterfall to change it." : undefined} value={settings.centerHz}
+              type="number" min={100} max={3900} step={settings.stepHz} disabled={settings.locked} className={cn(FIELD, "w-20 font-mono")} aria-label={periods ? "Transmit audio frequency in Hz" : "Audio frequency of the signal in Hz"} title={periods ? "The audio frequency you transmit on. Click the waterfall to change it." : undefined} value={settings.centerHz}
               onChange={(e) => {
                 const hz = Number(e.target.value)
                 if (hz >= 100 && hz <= 3900) change({ centerHz: hz })
@@ -689,15 +722,15 @@ export function App({ backend }: { backend: Backend }) {
           </label>
         )}
         {(one || periods) && (
-          <select aria-label="Step" title="How far the arrows of the place move it" className={FIELD} value={settings.stepHz} onChange={(e) => change({ stepHz: Number(e.target.value) })}>
+          <select aria-label="Step" title="How far the arrows move the audio frequency" className={FIELD} value={settings.stepHz} onChange={(e) => change({ stepHz: Number(e.target.value) })}>
             {STEPS_HZ.map((s) => <option key={s} value={s}>±{s}</option>)}
           </select>
         )}
-        <label className="flex items-center gap-1 text-sm text-muted" title="Clicks on the waterfall do not move the chosen place or mode">
+        <label className="flex items-center gap-1 text-sm text-muted" title="Clicks on the waterfall do not change the audio frequency or mode">
           <input type="checkbox" checked={settings.locked} onChange={(e) => change({ locked: e.target.checked })} />Lock
         </label>
-        <Button size="sm" variant="ghost" className="font-mono" title="Frequencies and the radio" onClick={() => setOpen("frequency")}>
-          {settings.radio && radio?.hz ? `${dialText(radio.hz)} ${radio.mode}${settings.secondDial ? ", second dial" : ""}` : "Frequency"}
+        <Button size="sm" variant="ghost" className="font-mono" title="Radio frequency and common frequencies" onClick={() => setOpen("frequency")}>
+          {settings.radio && radio?.hz ? `${dialText(radio.hz)} ${radio.mode}${settings.secondDial ? ", VFO B" : ""}` : "Frequency"}
         </Button>
         {offer && (
           <Button size="sm" variant="outline" title={`Tune the radio to ${PLAN_MODES[plans!]}`} onClick={() => {
@@ -706,47 +739,20 @@ export function App({ backend }: { backend: Backend }) {
           }}>Tune to {dialText(offer.hz)}</Button>
         )}
         {pass && (settings.mode === pass.mode ? <span className="text-xs text-muted">{pass.target} is up</span> : modeName(pass.mode) ? (
-          <Button size="sm" variant="outline" disabled={!!progress} title="Another app follows it and says which mode reads it" onClick={() => change({ mode: pass.mode })}>{pass.target} is up: {modeName(pass.mode)}</Button>
-        ) : <span className="text-xs text-muted">{pass.target} is up. This version has no {pass.mode}.</span>)}
+          <Button size="sm" variant="outline" disabled={!!progress} title="FathomSatellite is tracking it. Change to the mode that decodes it" onClick={() => change({ mode: pass.mode })}>{pass.target} is up: {modeName(pass.mode)}</Button>
+        ) : <span className="text-xs text-muted">{pass.target} is up. This version cannot decode {pass.mode}.</span>)}
         <Button size="sm" variant={settings.running ? "outline" : "default"} onClick={() => change({ running: !settings.running })}>
-          {settings.running ? "Stop listening" : "Listen"}
+          {settings.running ? "Stop listening" : "Start listening"}
         </Button>
-        {(recording !== null || (live && file === null && settings.mode !== "pocsag")) && (
-          <Button size="sm" variant="ghost" className={cn(recording !== null && "text-amber")} title={recording === null ? "Keep what is received in a file" : undefined} onClick={record}>
-            {recording === null ? "Record…" : `Stop recording ${clockText(recording.seconds)}`}
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" title="What the Fathom apps recorded on this computer" onClick={() => setOpen("recordings")}>Recordings</Button>
-        <Button size="sm" variant="ghost" title={file === null ? "Read a WAV or Opus file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play recording…" : "Stop playing"}</Button>
         <span role="status" className="min-w-0 truncate text-xs text-muted">
-          {live && played ? `Playing ${live.source}, ${clockText(played.seconds)} of ${clockText(played.of)}` : live ? `${live.source}, ${live.rateHz} Hz` : away ? "Waiting for the input to come back" : settings.running ? "Not receiving" : "Receive is off"}
+          {live && played ? `Playing ${live.source}, ${clockText(played.seconds)} of ${clockText(played.of)}` : live ? `${live.source}, ${live.rateHz} Hz` : away ? "Waiting for the audio input" : settings.running ? "No audio yet" : "Not listening"}
         </span>
         {live && level && (
-          <span className={cn("font-mono text-xs", level.clipped ? "text-amber" : "text-muted")} title="Loudest sample, below full scale">
+          <span className={cn("font-mono text-xs", level.clipped ? "text-amber" : "text-muted")} title="Input level. Keep the peaks between −30 and −6 dBFS">
             {level.clipped ? "Too loud" : `${Math.round(level.peak_db)} dBFS`}
           </span>
         )}
-        <span className="ml-auto font-mono text-sm">{utcTime(now)} UTC</span>
-        <Button size="sm" variant="ghost" onClick={() => {
-          // The grid is kept with the messages to send.
-          backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
-          setOpen("stations")
-        }}>Stations{stations.size ? ` (${stations.size})` : ""}</Button>
-        <Button size="sm" variant="ghost" onClick={() => {
-          setMailTo("")
-          setOpen("mail")
-        }}>Mail{newMail(mail) ? ` (${newMail(mail)})` : ""}</Button>
-        <Button size="sm" variant="ghost" onClick={() => {
-          // The command line may have changed them.
-          backend.winlink({ op: "look" }).catch(() => {})
-          setOpen("winlink")
-        }}>Winlink{winlink.doing ? " …" : unreadOf(winlink) ? ` (${unreadOf(winlink)})` : ""}</Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen("files")}>
-          Files{transferring?.size ? ` ${Math.floor((100 * transferring.done) / transferring.size)}%` : ""}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen("settings")}>Settings</Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen("help")}>Help</Button>
-      </header>
+      </AppBar>
       {problem && (
         <p role="alert" className="flex items-center justify-between border-b border-line bg-panel px-4 py-1 text-sm text-amber">
           {problem}
@@ -762,7 +768,7 @@ export function App({ backend }: { backend: Backend }) {
         <p role="status" className="flex items-center justify-between border-b border-line bg-panel px-4 py-1 text-sm">
           {note.text}
           <span className="flex items-center gap-2">
-            {note.path && <Button size="sm" variant="ghost" onClick={() => backend.showFile(note.path!).catch((e) => setProblem(String(e)))}>Show in its folder</Button>}
+            {note.path && <Button size="sm" variant="ghost" onClick={() => backend.showFile(note.path!).catch((e) => setProblem(String(e)))}>Show in folder</Button>}
             <Button size="sm" variant="ghost" onClick={() => setNote(null)}>Dismiss</Button>
           </span>
         </p>
@@ -770,9 +776,9 @@ export function App({ backend }: { backend: Backend }) {
       {space.on ? (
         <main className="flex min-h-0 flex-1 flex-col">
           <WorkspaceView
-            set={PANELS} all={space} onChange={setSpace} empty="Every panel is hidden. Settings show them."
+            set={PANELS} all={space} onChange={setSpace} empty="Every panel is hidden. Show them in Settings, under Display."
             draw={(id) => id === "scope"
-              ? scopePart || <p className="p-3 text-sm text-muted">The band scope is off. Settings turn it on.</p>
+              ? scopePart || <p className="p-3 text-sm text-muted">The band scope is off. Turn it on under Frequency.</p>
               // A panel fills its place, whatever the page is wide.
               : <div className="flex h-full min-h-0 flex-col [&>section]:w-full! [&>section]:flex-1! [&>section]:border-0!">{id === "waterfall" ? waterfallPart : readingPart}</div>}
           />
@@ -787,7 +793,7 @@ export function App({ backend }: { backend: Backend }) {
         </main>
       )}
       <Composer
-        backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
+        backend={sender} stationChanges={open !== "settings"} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is open, so transmitting is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { power: beaconing ? { dbm: settings.powerDbm, onDbm: (powerDbm) => {
           change({ powerDbm })
           void writeBeacon(powerDbm)
@@ -841,22 +847,20 @@ export function App({ backend }: { backend: Backend }) {
         </Layer>
       )}
       {open === "help" && (
-        <Layer title="Help" onClose={() => setOpen(null)}>
-          <HelpPanel report={{
+        <HelpPanel
+          open={helpAt} onClose={() => setOpen(null)}
+          report={{
             known: own,
             make: () => digitalReport({ settings, rateHz: live?.rateHz ?? null, radio, problem, files: files.problem, mail: mail.problem, unshared, winlink: winlink.problem !== null, known: own }, Date.now(), navigator.userAgent),
             save: async (text) => {
               const path = await backend.pickSave(textName(Date.now(), "Report"))
               return path && backend.saveText(path, text)
             },
-          }} log={{ look: backend.log, openFolder: backend.showDataFolder, known: own }} />
-        </Layer>
+          }}
+          log={{ look: backend.log, openFolder: backend.showDataFolder, known: own }}
+        />
       )}
-      {open === "settings" && (
-        <Layer title="Settings" onClose={() => setOpen(null)}>
-          <SettingsPanel backend={backend} settings={settings} onSettings={change} zoom={zoom} space={space} onSpace={setSpace} />
-        </Layer>
-      )}
+      {open === "settings" && <SettingsPanel backend={backend} settings={settings} onSettings={change} zoom={zoom} space={space} onSpace={setSpace} onClose={() => setOpen(null)} />}
     </div>
   )
 }
@@ -927,31 +931,31 @@ function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decode
   return (
     <section aria-label="Decodes" className="flex min-h-0 flex-1 flex-col border-line max-[959px]:border-t min-[960px]:w-[360px] min-[960px]:flex-none min-[960px]:border-l">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-2 text-xs text-muted">
-        <span className="mr-auto whitespace-nowrap">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for a whole period"}</span>
+        <span className="mr-auto whitespace-nowrap">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for the next full period"}</span>
         <span role="status">{said}</span>
         <Button size="sm" variant="ghost" className="h-6" disabled={!listed} onClick={copy}>Copy all</Button>
-        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Remove all but the last two periods" : "Remove the text of signals that are gone"} onClick={onOld}>Clear older text</Button>
-        {onSave && <Button size="sm" variant="ghost" className="h-6" disabled={!listed} title="Keep this text in a file" onClick={() => onSave(lines())}>Save…</Button>}
+        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Clear all but the last two periods" : "Clear the text of signals that are gone"} onClick={onOld}>Clear older</Button>
+        {onSave && <Button size="sm" variant="ghost" className="h-6" disabled={!listed} title="Save this text to a file" onClick={() => onSave(lines())}>Save…</Button>}
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={onClear}>Clear</Button>
       </div>
       {periods && off !== null && (
         <p role="status" className="border-b border-line px-2 py-1 text-xs text-amber">
-          Signals start {Math.abs(off).toFixed(1)} s {off > 0 ? "late" : "early"}. {live ? "Set this computer's clock, or " : "The recording has another start: "}
-          <button type="button" className="underline hover:text-ink" onClick={() => onClock(clockMs - 1000 * off)}>follow the signals</button>.
+          Signals start {Math.abs(off).toFixed(1)} s {off > 0 ? "late" : "early"}. {live ? "Set this computer's clock, or " : "The recording starts at another time: "}
+          <button type="button" className="underline hover:text-ink" onClick={() => onClock(clockMs - 1000 * off)}>adjust to the signals</button>.
         </p>
       )}
       {periods && shared && <p className="border-b border-line px-2 py-1 text-xs text-muted">{shared}</p>}
       {periods && live && <PeriodBar mode={mode} clockMs={clockMs} onClock={onClock} />}
-      {slots && <p className="border-b border-line px-2 py-1 text-xs text-muted" title="At the place where you send, by the last two periods">{slots}</p>}
+      {slots && <p className="border-b border-line px-2 py-1 text-xs text-muted" title="At your transmit frequency, in the last two periods">{slots}</p>}
       {pinned !== null && (
         <p className="flex items-center justify-between border-b border-line px-2 text-xs text-muted">
-          Only the signal at {Math.round(decodes.signals.find((s) => s.id === pinned)?.centerHz ?? 0)} Hz
+          Showing only the signal at {Math.round(decodes.signals.find((s) => s.id === pinned)?.centerHz ?? 0)} Hz
           <Button size="sm" variant="ghost" className="h-6" onClick={() => onPin(null)}>Show all</Button>
         </p>
       )}
       {beacons && (
-        <div role="group" aria-label="What to list" className="flex gap-1 border-b border-line px-2 text-xs">
-          <Button size="sm" variant="ghost" className={cn("h-6", !stations && "text-foam")} aria-pressed={!stations} onClick={() => setStations(false)}>Every message</Button>
+        <div role="group" aria-label="Show" className="flex gap-1 border-b border-line px-2 text-xs">
+          <Button size="sm" variant="ghost" className={cn("h-6", !stations && "text-foam")} aria-pressed={!stations} onClick={() => setStations(false)}>All messages</Button>
           <Button size="sm" variant="ghost" className={cn("h-6", stations && "text-foam")} aria-pressed={stations} onClick={() => setStations(true)}>Latest from each station{beacons.length ? ` (${beacons.length})` : ""}</Button>
         </div>
       )}
@@ -978,7 +982,7 @@ function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decode
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
         {shown.map((row, n) => (
-          <DecodeRow key={row.key} row={row} away={(grid) => awayText(home, grid, units)} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} elsewhere={elsewhere && names(row.text, elsewhere.call) ? `Picked in ${appName(elsewhere.app)}` : undefined} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} onTake={onTake} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
+          <DecodeRow key={row.key} row={row} away={(grid) => awayText(home, grid, units)} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} elsewhere={elsewhere && names(row.text, elsewhere.call) ? `Selected in ${appName(elsewhere.app)}` : undefined} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} onTake={onTake} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
         ))}
       </ol>
       </>}
@@ -999,11 +1003,11 @@ function PeriodBar({ mode, clockMs, onClock }: { mode: string; clockMs: number; 
       <span className="w-9">{turn === "even" ? "Even" : "Odd"}</span>
       <progress aria-label="Period" className="h-1.5 min-w-0 flex-1 accent-foam" max={1} value={part} />
       <span className="w-[4ch] text-right font-mono">{secondsLeft} s</span>
-      <span role="group" aria-label="Clock for the periods" title="Added to this computer's clock for the periods. The clock itself is not set." className={cn("flex items-center", clockMs !== 0 && "text-amber")}>
-        <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Periods earlier" onClick={() => onClock(clockMs + 100)}>◂</Button>
+      <span role="group" aria-label="Clock correction" title="Clock correction. Added to this computer's clock when decoding. The clock itself is not set." className={cn("flex items-center", clockMs !== 0 && "text-amber")}>
+        <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Correct the clock by +0.1 s" onClick={() => onClock(clockMs + 100)}>◂</Button>
         <span className="w-[7ch] whitespace-nowrap text-center font-mono">{signed(clockMs / 1000, 1)} s</span>
-        <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Periods later" onClick={() => onClock(clockMs - 100)}>▸</Button>
-        {clockMs !== 0 && <Button size="sm" variant="ghost" className="h-6 px-1" onClick={() => onClock(0)}>Normal</Button>}
+        <Button size="sm" variant="ghost" className="h-6 px-1" aria-label="Correct the clock by −0.1 s" onClick={() => onClock(clockMs - 100)}>▸</Button>
+        {clockMs !== 0 && <Button size="sm" variant="ghost" className="h-6 px-1" onClick={() => onClock(0)}>Reset</Button>}
       </span>
     </div>
   )
@@ -1021,7 +1025,7 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
       <li className="flex flex-wrap items-baseline gap-x-2 border-l-2 border-foam py-1 pl-2 font-sans text-xs">
         <span className="font-mono text-muted">{utcTime(row.atMs)}</span>
         <span>Mode ID: {row.text}, {Math.round(row.hz!)} Hz</span>
-        {offer && <button type="button" className="ml-auto text-foam hover:underline" title="Change to this mode and place. The last minute is read again from the end of the ID." onClick={() => onTake(offer)}>Read this</button>}
+        {offer && <button type="button" className="ml-auto text-foam hover:underline" title="Change to this mode and audio frequency. Audio from the last minute is decoded again." onClick={() => onTake(offer)}>Decode this</button>}
       </li>
     )
   }
@@ -1038,12 +1042,12 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
         onPointerLeave={() => onHover(null)}
       >
         <span className="text-muted">{utcTime(row.atMs).slice(0, 5)}</span>
-        <span className="text-right text-muted" title={out ? "Sent" : "Strength in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
-        <span className="text-right text-muted" title={out ? undefined : "Seconds later than usual"}>{out ? "" : signed(row.dtS!, 1)}</span>
-        <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
-        <span className="text-right text-muted" title="How much the frequency rose from start to end, in Hz">{row.driftHz === undefined ? "" : signed(row.driftHz, 1)}</span>
-        <span className="break-words" title={`Sent with ${wattsText(beacon.dbm)}, by its own word`}>{row.text}</span>
-        <span className="text-right text-muted" title={far ? `${far} from here` : !beacon.grid ? "This message has no square" : "Set your grid under Messages to see the distance"}>{out ? "" : (far?.replace(/ (km|mi)$/, "") ?? "")}</span>
+        <span className="text-right text-muted" title={out ? "Transmitted" : "Signal report (SNR) in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
+        <span className="text-right text-muted" title={out ? undefined : "Time offset (DT) in seconds"}>{out ? "" : signed(row.dtS!, 1)}</span>
+        <span className="text-right text-muted" title="Audio frequency in Hz">{Math.round(row.hz!)}</span>
+        <span className="text-right text-muted" title="Frequency drift in Hz">{row.driftHz === undefined ? "" : signed(row.driftHz, 1)}</span>
+        <span className="break-words" title={`Reported power ${wattsText(beacon.dbm)}`}>{row.text}</span>
+        <span className="text-right text-muted" title={far ? `${far} from here` : !beacon.grid ? "This message has no grid square" : "Enter your grid square in Settings to see the distance"}>{out ? "" : (far?.replace(/ (km|mi)$/, "") ?? "")}</span>
       </li>
     )
   }
@@ -1057,11 +1061,11 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
         onPointerLeave={() => onHover(null)}
       >
         <span className="text-muted">{utcTime(row.atMs)}</span>
-        <span className="text-right text-muted" title={out ? "Sent" : "Strength in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
-        <span className="text-right text-muted" title={out ? undefined : "Seconds later than usual"}>{out ? "" : signed(row.dtS!, 1)}</span>
-        <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
+        <span className="text-right text-muted" title={out ? "Transmitted" : "Signal report (SNR) in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
+        <span className="text-right text-muted" title={out ? undefined : "Time offset (DT) in seconds"}>{out ? "" : signed(row.dtS!, 1)}</span>
+        <span className="text-right text-muted" title="Audio frequency in Hz">{Math.round(row.hz!)}</span>
         {out || row.mode === "wspr" ? <span className="break-words">{row.text}</span> : (
-          <button type="button" title={elsewhere ? `Write the answer. ${elsewhere}` : "Write the answer"} className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
+          <button type="button" title={elsewhere ? `Prepare a reply. ${elsewhere}` : "Prepare a reply"} className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
         )}
         {how && <span className="text-muted" title={how.words} aria-label={how.words}>{how.marks}</span>}
       </li>
@@ -1073,19 +1077,19 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
       onPointerEnter={() => signal && onHover(signal.id)}
       onPointerLeave={() => onHover(null)}
     >
-      <span className="flex gap-2 text-xs text-muted">
+      <span className="flex flex-wrap gap-x-2 text-xs text-muted">
         <span>{utcTime(row.atMs)}</span>
-        {row.radioHz !== undefined && <span title="Where the radio was tuned, with the place of the signal">{khz(row.radioHz)}</span>}
+        {row.radioHz !== undefined && <span title="Radio frequency of the signal">{khz(row.radioHz)}</span>}
         {row.hz !== null && <span>{Math.round(row.hz)} Hz</span>}
         {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
         {elsewhere && <span className="font-sans">{elsewhere}</span>}
-        <span>{row.title ?? (row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode)}</span>
+        <span>{row.title ?? (row.kind === "repeat" ? "repeated" : row.kind === "sent" ? `${row.mode}, transmitted` : row.mode)}</span>
         {row.title && !row.open && <button type="button" className="ml-auto shrink-0 font-sans hover:text-ink" onClick={() => navigator.clipboard.writeText(rowLine(row)).catch(() => {})}>Copy</button>}
         {onSave && row.title && !row.open && <button type="button" className="shrink-0 font-sans hover:text-ink" onClick={() => onSave(rowLine(row), row.title)}>Save…</button>}
         {signal && row.hz !== null && (
-          <span className="ml-auto flex gap-2 font-sans">
-            {!pinned && <button type="button" className="hover:text-ink" title="Show only this signal's text. The others are still read." onClick={() => onPin(signal.id)}>Pin</button>}
-            <button type="button" className="hover:text-ink" onClick={() => onPick(signal)}>Read only this</button>
+          <span className="ml-auto flex gap-2 whitespace-nowrap font-sans">
+            {!pinned && <button type="button" className="hover:text-ink" title="Show only this signal's text. The others are still decoded." onClick={() => onPin(signal.id)}>Show only</button>}
+            <button type="button" className="hover:text-ink" title="Change to this signal's mode and audio frequency" onClick={() => onPick(signal)}>Decode only</button>
           </span>
         )}
       </span>
@@ -1101,202 +1105,5 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
         </details>
       )}
     </li>
-  )
-}
-
-function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: { space: Workspace; onSpace: (next: Workspace) => void; backend: Backend; settings: Settings; onSettings: (change: Partial<Settings>) => void; zoom: Zoom | null }) {
-  const [{ inputs, outputs, streams }, setDevices] = useState<Awaited<ReturnType<Backend["soundDevices"]>>>({ inputs: [], outputs: [], streams: [] })
-  const [rigctld, setRigctld] = useState(settings.rigctld ?? "127.0.0.1:4532")
-  const chosen = settings.output?.kind === "device" ? settings.output.name : null
-  const [problem, setProblem] = useState("")
-  const [stream, setStream] = useState(settings.stream)
-  useEffect(() => {
-    backend.soundDevices().then(setDevices, (e) => setProblem(String(e)))
-  }, [backend])
-  const row = "flex items-center justify-between gap-2 text-sm max-[400px]:flex-col max-[400px]:items-start"
-  const pickFolder = async () => {
-    try {
-      const pictureFolder = await backend.pickFolder()
-      if (pictureFolder) onSettings({ pictureFolder })
-    } catch (e) {
-      setProblem(String(e))
-    }
-  }
-  return (
-    <>
-      <fieldset className="flex min-w-0 flex-col gap-2 text-sm">
-        <legend className="pb-2 font-medium">Receive audio from</legend>
-        <label className={row}>
-          <span className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "device"} onChange={() => onSettings({ source: "device" })} />Sound device</span>
-          <select aria-label="Sound device" className={cn(FIELD, "w-56")} value={settings.device ?? ""} onChange={(e) => onSettings({ device: e.target.value || null, source: "device" })}>
-            <option value="">System default</option>
-            {settings.device && !inputs.some((i) => i.label === settings.device) && <option value={settings.device}>{settings.device} (not found)</option>}
-            {inputs.map((i) => <option key={i.label} value={i.label}>{i.label}</option>)}
-          </select>
-        </label>
-        {problem && <p className="text-xs text-amber">{problem}</p>}
-        <label className={row}>
-          <span className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "stream"} onChange={() => onSettings({ source: "stream" })} />Another Fathom app</span>
-          <select aria-label="Stream of another app" className={cn(FIELD, "w-56")} value={settings.streamName ?? ""} onChange={(e) => onSettings({ streamName: e.target.value || null, source: "stream" })}>
-            <option value="">At the address below</option>
-            {settings.streamName && !streams.some((s) => s.name === settings.streamName) && <option value={settings.streamName}>{settings.streamName} (not running)</option>}
-            {streams.map((s) => <option key={s.name} value={s.name}>{s.name}, {s.from}, {s.rate_hz} Hz</option>)}
-          </select>
-        </label>
-        {settings.streamName === null && <label className={cn(row, "pl-6")}>
-          Its address
-          <input
-            aria-label="Stream address" className={cn(FIELD, "w-56 font-mono")} value={stream} aria-invalid={!isLocal(stream)}
-            onChange={(e) => {
-              setStream(e.target.value)
-              if (isLocal(e.target.value)) onSettings({ stream: e.target.value })
-            }}
-          />
-        </label>}
-        <label className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "test"} onChange={() => onSettings({ source: "test" })} />Test signals, made on this computer</label>
-        {settings.source === "device" && <CardGain backend={backend} device={settings.device} className={row} />}
-        <label className={row}>Gain for the decoders
-          <span className="flex w-56 items-center gap-2">
-            <input type="range" aria-label="Gain for the decoders" className="min-w-0 flex-1" min={-GAIN_DB} max={GAIN_DB} value={settings.gainDb} onChange={(e) => onSettings({ gainDb: Number(e.target.value) })} />
-            <span className="w-14 text-right font-mono text-xs">{settings.gainDb} dB</span>
-          </span>
-        </label>
-        <p className="text-xs text-muted">The level at the top is measured before this. When it says "Too loud", turn down the radio or the sound card.</p>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={hasOwnSound(settings)} onChange={(e) => onSettings(ownSound(settings, e.target.checked))} />{MODES.flatMap((f) => f.modes).find((m) => m.id === settings.mode)!.name} has its own sound input, gain, output and dial</label>
-        {(settings.radio || settings.secondDial) && <label className="flex items-center gap-2"><input type="checkbox" checked={settings.secondDial} onChange={(e) => onSettings({ secondDial: e.target.checked })} />This audio is that of the radio’s second dial</label>}
-        {settings.secondDial && <p className="text-xs text-muted">Frequencies are those of the second dial, and tuning moves it. The radio sends on its first dial, so sending is off. The station has to read the second dial: start it with --second-vfo.</p>}
-      </fieldset>
-      <fieldset className="flex min-w-0 flex-col gap-2 border-t border-line pt-4 text-sm">
-        <legend className="sr-only">Sending</legend>
-        <h3 className="font-medium">Sending</h3>
-        <label className={row}>Sound output to the radio
-          <select
-            className={cn(FIELD, "w-56")} value={settings.output ? (chosen === null ? "default" : `=${chosen}`) : ""}
-            onChange={(e) => onSettings({ output: e.target.value === "default" ? { kind: "default" } : e.target.value ? { kind: "device", name: e.target.value.slice(1) } : null })}
-          >
-            <option value="">Not chosen, sending is off</option>
-            <option value="default">System default</option>
-            {chosen !== null && !outputs.some((o) => o.label === chosen) && <option value={`=${chosen}`}>{chosen} (not found)</option>}
-            {outputs.map((o) => <option key={o.label} value={`=${o.label}`}>{o.label}</option>)}
-          </select>
-        </label>
-        <label className={row}>Longest message
-          <select className={cn(FIELD, "w-56")} value={settings.maxTxS} onChange={(e) => onSettings({ maxTxS: Number(e.target.value) })}>
-            {MAX_TX_S.map((s) => <option key={s} value={s}>{s < 120 ? `${s} seconds` : `${s / 60} minutes`}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm" title="1.6 s of tones before the message, from which other programs learn the mode and the place. Modes without an ID are sent as usual.">
-          <input type="checkbox" checked={settings.announce} onChange={(e) => onSettings({ announce: e.target.checked })} />Send the mode ID (RSID) before each message
-        </label>
-        <p className="text-xs text-muted">Fathom Station keys the radio, and it must allow transmitting.</p>
-        <label className={row}>
-          <span className="flex items-center gap-2"><input type="checkbox" checked={settings.rigctld !== null} onChange={(e) => onSettings({ rigctld: e.target.checked && isLocal(rigctld) ? rigctld : null })} />Without a station, use rigctld</span>
-          <input
-            aria-label="Address of rigctld" className={cn(FIELD, "w-44 font-mono")} value={rigctld} aria-invalid={!isLocal(rigctld)}
-            onChange={(e) => {
-              setRigctld(e.target.value)
-              if (settings.rigctld !== null && isLocal(e.target.value)) onSettings({ rigctld: e.target.value })
-            }}
-          />
-        </label>
-      </fieldset>
-      <label className="flex items-center gap-2 border-t border-line pt-4 text-sm">
-        <input type="checkbox" checked={settings.reverse} onChange={(e) => onSettings({ reverse: e.target.checked })} />
-        Reversed signal (one RTTY, QPSK, DominoEX, THOR, MFSK, Olivia, Contestia, MT63, NAVTEX or SITOR-B signal)
-      </label>
-      <label className={row}>FT8 and FT4 search
-        <select className={cn(FIELD, "w-56")} value={settings.depth} onChange={(e) => onSettings({ depth: e.target.value as Depth })}>
-          {DEPTHS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-      </label>
-      <label className={row}>
-        <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages, calls in PSK and RTTY, and packet positions to the station, for the logger and the map</span>
-      </label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.keepOpen} onChange={(e) => onSettings({ keepOpen: e.target.checked })} />Keep listening when I close the window</label>
-      <p className="text-xs text-muted">Decoding and any active recording will continue without transmitting. Reopen FathomDigital to return to this window. To quit, select Stop listening first.</p>
-      <label className={row}>Recordings
-        <select className={cn(FIELD, "w-56")} value={settings.recordSmall ? "opus" : "wav"} onChange={(e) => onSettings({ recordSmall: e.target.value === "opus" })}>
-          <option value="wav">WAV, all of the sound</option>
-          <option value="opus">Opus, small files</option>
-        </select>
-      </label>
-      <label className={row}>Longest recording
-        <select className={cn(FIELD, "w-56")} value={settings.recordMin} onChange={(e) => onSettings({ recordMin: Number(e.target.value) })}>
-          {RECORD_MIN.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}
-        </select>
-      </label>
-      <div className={row}>
-        <label className="flex shrink-0 items-center gap-2"><input type="checkbox" checked={settings.pictureFolder !== null} onChange={(e) => (e.target.checked ? void pickFolder() : onSettings({ pictureFolder: null }))} />Save received pictures and charts</label>
-        {settings.pictureFolder !== null && <Button size="sm" variant="outline" className="min-w-0" title={settings.pictureFolder} onClick={() => void pickFolder()}><span className="truncate">{fileName(settings.pictureFolder)}…</span></Button>}
-      </div>
-      <div className="border-t border-line pt-4"><UpdatePanel {...backend.updates} /></div>
-      <label className={row}>Show up to
-        <select className={cn(FIELD, "w-56")} value={settings.topHz} onChange={(e) => onSettings({ topHz: Number(e.target.value) })}>
-          {topsOf(settings.mode).map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
-        </select>
-      </label>
-      <label className={row}>Begin at
-        <select className={cn(FIELD, "w-56")} value={settings.lowHz} onChange={(e) => onSettings({ lowHz: Number(e.target.value) })}>
-          {LOWS_HZ.map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
-        </select>
-      </label>
-      <label className={row}>Waterfall shows best
-        <select className={cn(FIELD, "w-56")} value={settings.detail} onChange={(e) => onSettings({ detail: e.target.value as Detail })}>
-          {DETAILS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={settings.dim} onChange={(e) => onSettings({ dim: e.target.checked })} />Darken the waterfall beside the signal that is read
-      </label>
-      <label className={row}>Waterfall colors
-        <select className={cn(FIELD, "w-56")} value={settings.palette} onChange={(e) => onSettings({ palette: e.target.value })}>
-          {[...BUILT_IN_PALETTES, ...readUserPalettes(localStorage.getItem(PALETTES_KEY))].map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
-      <label className={row}>Waterfall speed
-        <select className={cn(FIELD, "w-56")} value={settings.speed} onChange={(e) => onSettings({ speed: Number(e.target.value) })}>
-          {SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}
-        </select>
-      </label>
-      <label className={row}>Darkest level
-        <select className={cn(FIELD, "w-56")} value={settings.floorDb} onChange={(e) => onSettings({ floorDb: Number(e.target.value) })}>
-          {FLOORS_DB.map((d) => <option key={d} value={d}>{d === 0 ? "Usual" : d < 0 ? `${-d} dB lower, shows more noise` : `${d} dB higher, hides more noise`}</option>)}
-        </select>
-      </label>
-      <label className={row}>Dark to bright
-        <select className={cn(FIELD, "w-56")} value={settings.spanDb} onChange={(e) => onSettings({ spanDb: Number(e.target.value) })}>
-          {SPANS_DB.map((d) => <option key={d} value={d}>{d} dB</option>)}
-        </select>
-      </label>
-      <label className={row}>UTC time lines
-        <select className={cn(FIELD, "w-56")} value={settings.guideS} onChange={(e) => onSettings({ guideS: Number(e.target.value) })}>
-          {GUIDES_S.map((s) => <option key={s} value={s}>{s ? `Every ${s} seconds` : "Off"}</option>)}
-        </select>
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={settings.smooth} onChange={(e) => onSettings({ smooth: e.target.checked })} />Smooth waterfall display
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={settings.airScale} onChange={(e) => onSettings({ airScale: e.target.checked })} />Frequencies on the air above the waterfall, when the radio's dial is known
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={settings.markers} onChange={(e) => onSettings({ markers: e.target.checked })} />Show FathomLogger stations on the waterfall and the scope
-      </label>
-      <label className={row}>Theme
-        <select className={cn(FIELD, "w-56")} value={settings.theme} onChange={(e) => onSettings({ theme: e.target.value })}>
-          {THEME_GROUPS.map((g) => (
-            <optgroup key={g.label} label={g.label}>{g.themes.map((t) => <option key={t} value={t}>{themeLabel(t)}</option>)}</optgroup>
-          ))}
-        </select>
-      </label>
-      <StationOffer ask={backend.stationIdentity} own={{ theme: isThemeName(settings.theme) ? settings.theme : "system", units: settings.units }} onUse={(take) => onSettings({ ...(take.theme && { theme: take.theme }), ...(take.units && { units: take.units }) })} />
-      <ArrangePanels set={PANELS} all={space} onChange={onSpace} without="Without it, the waterfall stands beside the text." />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={settings.followPicks} disabled={!settings.radio} onChange={(e) => onSettings({ followPicks: e.target.checked })} />Mark the station that I pick in another Fathom app
-      </label>
-      <p className="text-xs text-muted">{settings.radio ? "Its messages stand out, and its call goes into an empty contact. Nothing is sent." : "Turn on the station's radio under Frequency first."}</p>
-      {zoom && <div className={row}>Size of the contents<ZoomControl zoom={zoom} /></div>}
-      <p className="text-xs text-muted">A radio is keyed only when you press Send, here, under Mail or under Files, or Connect under Winlink with a radio.</p>
-    </>
   )
 }

@@ -34,7 +34,7 @@ export const decibels = (db: number) => `${db < 0 ? "−" : ""}${Math.abs(Math.r
 
 /** One line for the state. */
 export function voiceText(v: Voice, running: boolean): string {
-  if (!running) return "Receive is off"
+  if (!running) return "Not listening"
   if (v.now) return "Receiving speech"
   if (v.way) return `A signal is about 62.5 Hz too ${v.way > 0 ? "high" : "low"}. Tune the radio to hear it`
   return "Waiting for a signal"

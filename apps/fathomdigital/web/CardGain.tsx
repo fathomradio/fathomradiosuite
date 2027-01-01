@@ -28,7 +28,7 @@ export function CardGain({ backend, device, className }: { backend: Pick<Backend
     <>
       <label className={className}>Gain of the sound card
         <span className="flex w-56 items-center gap-2">
-          <input type="range" aria-label="Gain of the sound card" title={`${gain.control} in this computer’s mixer`} className="min-w-0 flex-1" min={0} max={100} value={moved ?? gain.percent} onChange={(e) => {
+          <input type="range" aria-label="Sound card gain" title={`${gain.control} in this computer's mixer`} className="min-w-0 flex-1" min={0} max={100} value={moved ?? gain.percent} onChange={(e) => {
             const percent = Number(e.target.value)
             setMoved(percent)
             clearTimeout(timer.current)
@@ -37,7 +37,7 @@ export function CardGain({ backend, device, className }: { backend: Pick<Backend
           <span className="w-14 text-right font-mono text-xs">{moved === null && gain.db !== null ? `${gain.db.toFixed(1)} dB` : `${moved ?? gain.percent} %`}</span>
         </span>
       </label>
-      <p className="text-xs text-muted">Every program that listens to this input hears the change, and it stays when you choose another mode.</p>
+      <p className="text-xs text-muted">This changes the level for every program that uses this input, and stays when you change the mode.</p>
     </>
   )
 }

@@ -84,7 +84,7 @@ test("a chart that is coming in, a radio that is gone and one that does not obey
   assert.deepEqual(run("02:32", 60, ["NMF 0233"], () => ({ dialHz: null })).tuned, [])
   const { f, tuned } = run("02:32", 60, ["NMF 0233"], () => ({ dialHz: 7e6 }))
   assert.equal(tuned.length, 1)
-  assert.match(f.log[0]!.text, /did not get there/)
+  assert.match(f.log[0]!.text, /did not tune there/)
 })
 
 test("the sender of a chart follows from its frequency and time, or is not said", () => {

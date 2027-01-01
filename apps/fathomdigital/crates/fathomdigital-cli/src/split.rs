@@ -10,11 +10,8 @@ use std::time::{Duration, Instant};
 use fathom_ipc::{RigSnapshot, Session, StationLink, SuiteEvent};
 use fathomdigital_rig::station;
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
-
-pub const USAGE: &str = "\
-usage: fathomdigital split show|off|MHZ [--station 127.0.0.1:7311]
-";
 
 /// How long the station may take.
 const WAIT: Duration = Duration::from_secs(5);

@@ -92,7 +92,7 @@ async function paint(card: Card, format: Format, fields: Fields, received: Shot 
   return canvas
 }
 
-const CONTACT = [["call", "Call"], ["report", "Report"], ["grid", "Grid"], ["name", "Name"], ["place", "Place"]] as const
+const CONTACT = [["call", "Call"], ["report", "Report"], ["grid", "Grid"], ["name", "Name"], ["place", "Location"]] as const
 
 /** Write a card and send it as a slow-scan picture. Send is pressed for each one. */
 export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, progress, now, onBack }: {
@@ -125,7 +125,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
       const next = filled(latest.current, known)
       setContact(next.contact)
       setSaid(next.said)
-    }, (e) => setSaid(`Not looked up: ${e}`)).finally(() => setLooking(false))
+    }, (e) => setSaid(`Lookup failed: ${e}`)).finally(() => setLooking(false))
   }
   const [said, setSaid] = useState("")
   const [trial, setTrial] = useState<string | null>(null)
@@ -177,7 +177,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
       use(await shrink(file))
       setSaid("")
     } catch {
-      setSaid("That is no image this window can read")
+      setSaid("This image cannot be opened")
     }
   }
   const keep = async () => {
@@ -195,7 +195,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
     try {
       if (file.size > LARGEST_FILE) throw Error("This file is too large for cards")
       const more = parseCards(await file.text(), Math.max(...cards.map((c) => c.key)))
-      if (cards.length + more.length > MOST_CARDS) throw Error(`That would be more than ${MOST_CARDS} cards. Delete some first`)
+      if (cards.length + more.length > MOST_CARDS) throw Error(`At most ${MOST_CARDS} cards can be kept. Delete some first`)
       setCards([...cards, ...more])
       setKey(more[0]!.key)
       setPicked("back")
@@ -210,9 +210,9 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
   }
   const words = wordsOf(card, fields)
   const why = whyNot(seconds + 2)
-  const unnamed = !mine.mycall?.trim() ? "Your callsign is not set. It is under Messages." : !words.toUpperCase().includes(mine.mycall.trim().toUpperCase()) ? "Your callsign is not in the text of this card." : null
+  const unnamed = !mine.mycall?.trim() ? "Your callsign is not set. Enter it in Settings, under Station." : !words.toUpperCase().includes(mine.mycall.trim().toUpperCase()) ? "Your callsign is not in the text of this card." : null
   const simulate = async () => {
-    setSaid("Trying it…")
+    setSaid("Making the preview…")
     try {
       const rgb = atob(await backend.rehearse(format, await finished()))
       const image = new ImageData(width, height)
@@ -255,7 +255,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
       }} />
     </label>
   )
-  const layerName = (l: Layer) => (l.kind === "text" ? l.text.split("\n")[0] || "Empty text" : l.image ? "Image" : "Newest received picture")
+  const layerName = (l: Layer) => (l.kind === "text" ? l.text.split("\n")[0] || "Text is empty" : l.image ? "Image" : "Newest received picture")
   const left = progress && progress !== "asking" && "endsAt" in progress ? Math.max(0, Math.ceil((progress.endsAt - now) / 1000)) : null
   return (
     <section aria-label="Send a picture" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto border-line p-2 text-xs max-[959px]:border-t min-[960px]:w-[440px] min-[960px]:flex-none min-[960px]:border-l">
@@ -288,36 +288,36 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
         </select>
         {format === "fax480" && <span className="text-muted">Sent in shades of gray</span>}
         {progress ? (
-          <Button size="sm" variant="outline" title="Escape" onClick={() => backend.stopSending().catch(() => {})}>Stop sending</Button>
+          <Button size="sm" variant="outline" title="Esc" onClick={() => backend.stopSending().catch(() => {})}>Stop transmitting</Button>
         ) : (
           <>
-            <Button size="sm" disabled={why !== null} title={why ?? "Keys the radio once, for this picture."} onClick={() => finished().then((rgb) => onSend(format, rgb, `${name}: ${words.replace(/\s+/g, " ")}`.trim()))}>Send picture</Button>
-            <Button size="sm" variant="outline" disabled={whyNot(30) !== null} title="Keys the radio with a 1900 Hz tone for at most 30 seconds." onClick={onTune}>Tune tone</Button>
+            <Button size="sm" disabled={why !== null} title={why ?? "Transmits this picture once."} onClick={() => finished().then((rgb) => onSend(format, rgb, `${name}: ${words.replace(/\s+/g, " ")}`.trim()))}>Transmit picture</Button>
+            <Button size="sm" variant="outline" disabled={whyNot(30) !== null} title="Transmits a 1900 Hz tone for at most 30 seconds, for adjusting the radio" onClick={onTune}>Tune carrier</Button>
           </>
         )}
-        <Button size="sm" variant="ghost" onClick={simulate}>Try it</Button>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />As sent</label>
+        <Button size="sm" variant="ghost" onClick={simulate}>Preview weak signal</Button>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />As transmitted</label>
       </div>
-      <p role="status" className={cn(progress ? "text-amber" : "text-muted")}>{progress === "asking" ? "Asking for the transmitter…" : left !== null ? `Sending, ${left} s left` : said || why || unnamed || "Ready"}</p>
+      <p role="status" className={cn(progress ? "text-amber" : "text-muted")}>{progress === "asking" ? "Waiting for the transmitter…" : left !== null ? `Sending, ${left} s left` : said || why || unnamed || "Ready"}</p>
       <PowerLine backend={backend} busy={progress !== null} />
       {trial && (
         <figure>
-          <img src={trial} alt="How the picture comes out of a weak signal" className="w-full" />
-          <figcaption className="text-muted">How it comes out of a weak signal. Nothing was sent.</figcaption>
+          <img src={trial} alt="Preview of the picture after a weak signal" className="w-full" />
+          <figcaption className="text-muted">Preview after a weak signal. Nothing was transmitted.</figcaption>
         </figure>
       )}
       <div className="flex flex-wrap gap-1">
         {CONTACT.map(([field, label]) => (
           <input key={field} aria-label={`Contact: ${label}`} placeholder={label} maxLength={32} className={cn(FIELD, "w-20 font-mono")} value={contact[field] ?? ""} onChange={(e) => setContact({ ...contact, [field]: e.target.value })} />
         ))}
-        <Button size="sm" variant="ghost" disabled={looking || !contact.call?.trim()} title="Asks FathomLogger for the name, place and grid. It fills in what is empty." onClick={lookUp}>{looking ? "Looking up…" : "Look up"}</Button>
+        <Button size="sm" variant="ghost" disabled={looking || !contact.call?.trim()} title="Gets the name, location and grid from FathomLogger, for the empty fields" onClick={lookUp}>{looking ? "Looking up…" : "Look up"}</Button>
         <Button size="sm" variant="ghost" disabled={!Object.values(contact).some(Boolean)} onClick={() => setContact({})}>New contact</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
         <label className="flex min-w-0 flex-1 items-center gap-1">Name<input className={cn(FIELD, "min-w-0 flex-1")} maxLength={32} value={card.name} onChange={(e) => change(() => ({ name: e.target.value }))} /></label>
         <label className="flex items-center gap-1">For<select className={FIELD} value={card.stage} onChange={(e) => change(() => ({ stage: e.target.value as Stage }))}>{Object.entries(STAGES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       </div>
-      <ul aria-label="On the card, from the top" className="border border-line">
+      <ul aria-label="Items on the card, from the top" className="border border-line">
         {card.layers.toReversed().map((l) => (
           <li key={l.id}><button type="button" aria-pressed={l.id === picked} className={cn("w-full truncate px-2 py-1 text-left", l.id === picked && "bg-raised")} onClick={() => setPicked(l.id)}>{layerName(l)}</button></li>
         ))}
@@ -330,7 +330,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
         <Button size="sm" variant="outline" onClick={() => add({ kind: "image", image: null, x: 0.75, y: 0.3, size: 0.4 })}>Add received picture</Button>
       </fieldset>
       <div className="order-last flex flex-wrap items-center gap-1 border-t border-line pt-2">
-        <span className="text-muted">Cards for another computer:</span>
+        <span className="text-muted">Move cards to another computer:</span>
         <Button size="sm" variant="ghost" onClick={keep}>Save all…</Button>
         <label className={cn(FIELD, "inline-flex h-7 cursor-pointer items-center focus-within:outline-2")}>
           Add from a file…
@@ -348,11 +348,11 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
               <p className="text-muted">Fields: {"{mycall} {mygrid} {myname} {call} {grid} {name} {place} {report} {band} {mhz} {mode} {date} {time}"}. An empty field is left out.</p>
               <div className="flex flex-wrap items-center gap-2">
                 <select aria-label="Font" className={FIELD} value={layer.font} onChange={(e) => set({ font: e.target.value as keyof typeof FONTS })}><option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Fixed width</option></select>
-                <select aria-label="Alignment" className={FIELD} value={layer.align} onChange={(e) => set({ align: e.target.value as "left" })}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>
+                <select aria-label="Alignment" className={FIELD} value={layer.align} onChange={(e) => set({ align: e.target.value as "left" })}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
                 <label className="flex items-center gap-1"><input type="checkbox" checked={layer.bold} onChange={(e) => set({ bold: e.target.checked })} />Bold</label>
-                {color("Colour", layer.color, (v) => set({ color: v }))}
+                {color("Color", layer.color, (v) => set({ color: v }))}
                 <label className="flex items-center gap-1"><input type="checkbox" checked={layer.outline !== null} onChange={(e) => set({ outline: e.target.checked ? "#000000" : null })} />Outline</label>
-                {layer.outline !== null && color("Outline colour", layer.outline, (v) => set({ outline: v }))}
+                {layer.outline !== null && color("Outline color", layer.outline, (v) => set({ outline: v }))}
               </div>
             </>
           )}
@@ -371,7 +371,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
       ) : (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            {color("Colour", card.back.color, (v) => back({ color: v }))}
+            {color("Color", card.back.color, (v) => back({ color: v }))}
             {pick("Choose image…", (image) => back({ image, zoom: 1, x: 0, y: 0 }))}
             {card.back.image && <Button size="sm" variant="ghost" onClick={() => back({ image: null })}>Remove image</Button>}
           </div>

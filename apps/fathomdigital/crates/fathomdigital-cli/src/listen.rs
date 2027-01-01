@@ -15,13 +15,8 @@ use fathomdigital_audio::{input_devices, open_input, output_devices, samples_for
 use fathomdigital_core::SampleRate;
 
 use crate::capture::{self, Capture, Tee};
-use crate::keyboard::{io_err, Reader, MODE_USAGE};
-
-pub const USAGE: &str = "\
-usage: fathomdigital devices
-       fathomdigital listen [--input NAME] [--seconds N] [--save FILE] [--find [rtty|psk|tones] | MODE OPTIONS]
-       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [--save FILE] [--find [rtty|psk|tones] | MODE OPTIONS]
-";
+use crate::help::USAGE;
+use crate::keyboard::{io_err, Reader};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often the ring is emptied.
@@ -102,7 +97,7 @@ fn hear(
 }
 
 fn usage() -> String {
-    format!("{USAGE}{MODE_USAGE}")
+    USAGE.to_string()
 }
 
 fn parse(args: &[String]) -> Result<(Source, Option<Duration>), String> {

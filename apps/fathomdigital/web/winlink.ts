@@ -23,7 +23,7 @@ export function sizeText(bytes: number): string {
 export function stateText(m: WinlinkEntry): string {
   switch (m.state) {
     case "waiting": return `Waits for the next connection${m.packed ? `, ${sizeText(m.packed)} to send` : ""}`
-    case "delivered": return "A gateway has it. Whether it was read is not known"
+    case "delivered": return "Delivered to a gateway. Whether it was read is unknown"
     case "refused": return "The gateway refused it"
     case "received": return m.unread ? "New" : "Read"
   }
@@ -49,9 +49,9 @@ export function wayOf(s: Settings): WinlinkWay {
 
 /** Why there can be no connection now, or null. */
 export function whyNotConnect(s: Settings, view: WinlinkView): string | null {
-  if (!s.winlinkCall.trim()) return "Fill in your callsign first"
+  if (!s.winlinkCall.trim()) return "Enter your callsign first"
   if (s.winlinkWay === "internet") return view.internet ? null : "Turn on Winlink over the internet first"
-  return s.winlinkTo.trim() ? null : "Fill in the gateway first"
+  return s.winlinkTo.trim() ? null : "Enter the gateway first"
 }
 
 /** What an answer to `m` begins with. */

@@ -7,10 +7,10 @@ export const MAX_TEXT = 67
 export function outgoingLine(m: Outgoing): string {
   switch (m.state) {
     case "queued": return "Not sent yet"
-    case "sending": return "Cut off while sending. It may have gone out"
-    case "sent": return "Handed to the TNC. No answer yet"
+    case "sending": return "Interrupted. It may have been transmitted"
+    case "sent": return "Transmitted. No answer yet"
     case "acknowledged": return `Acknowledged by ${m.to}`
-    case "expired": return "No answer came. It may still have arrived"
+    case "expired": return "No acknowledgement. It may still have arrived"
     case "failed": return `Failed: ${m.why ?? "unknown"}`
   }
 }
@@ -18,7 +18,7 @@ export function outgoingLine(m: Outgoing): string {
 export const wantsAnswer = (m: Incoming) => m.id !== null && m.acknowledged === 0
 
 export function incomingLine(m: Incoming): string {
-  if (m.id === null) return "Asks for no acknowledgement"
+  if (m.id === null) return "Does not ask for acknowledgement"
   return m.acknowledged ? "You acknowledged it" : "Not acknowledged"
 }
 
@@ -30,7 +30,7 @@ export const mailPath = (path: string) => path.toUpperCase().split(/[\s,]+/).fil
 /** Why this text cannot be a message, or null. */
 export function whyNotText(text: string): string | null {
   const t = text.trim()
-  if (!t) return "Nothing to queue"
+  if (!t) return "Write a message first"
   if (t.length > MAX_TEXT) return `${t.length - MAX_TEXT} characters too long`
   return /[^ -z}]|\{/.test(t) ? "Plain characters only, without | ~ {" : null
 }

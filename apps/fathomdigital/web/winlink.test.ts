@@ -25,7 +25,7 @@ test("a way by radio names its gateway and stays on this computer", () => {
 })
 
 test("a message at the gateway does not count as read", () => {
-  assert.match(stateText(message({ state: "delivered" })), /not known/)
+  assert.match(stateText(message({ state: "delivered" })), /unknown/)
   assert.match(stateText(message({ state: "waiting", packed: 2048 })), /2\.0 KB/)
   assert.equal(unreadOf(view({ messages: [message({}), message({ unread: false }), message({ state: "waiting", unread: undefined })] })), 1)
 })

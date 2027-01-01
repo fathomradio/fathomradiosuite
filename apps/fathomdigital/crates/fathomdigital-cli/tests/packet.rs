@@ -29,7 +29,7 @@ frames 8, duplicates 1, unreadable 1, dropped 0
 ";
 
 fn digital(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+    Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
         .args(args)
         .output()
         .unwrap()
@@ -239,7 +239,7 @@ fn packet_audio_on_a_stream_is_read() {
         addr = "Two metres".into();
     }
     let by_name = |name: &str| {
-        Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+        Command::new(env!("CARGO_BIN_EXE_fathomdigital"))
             .args(["packet", "--audio", "--stream", name])
             .env("XDG_DATA_HOME", &home)
             .output()

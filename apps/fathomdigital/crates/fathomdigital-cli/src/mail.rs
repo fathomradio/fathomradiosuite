@@ -14,16 +14,8 @@ use fathomdigital_modes::packet::mailbox::{Mailbox, State};
 use fathomdigital_rig::{default_kiss, TncEndpoint, TncKind};
 use fathomdigital_server::mail::{self, connect, Listener, Teller, CLOSED};
 
+use crate::help::USAGE;
 use crate::keyboard::io_err;
-
-pub const USAGE: &str = "\
-usage: fathomdigital mail list
-       fathomdigital mail queue TO TEXT
-       fathomdigital mail listen --call CALL [--kiss 127.0.0.1:8302] [--seconds N]
-       fathomdigital mail send NUMBER --call CALL --kiss ADDR [--path WIDE1-1] [--wait 30]
-       fathomdigital mail ack NUMBER --kiss ADDR [--path WIDE1-1]
-       every mail command takes [--file MAILBOX.json]
-";
 
 #[derive(Default)]
 struct Options {

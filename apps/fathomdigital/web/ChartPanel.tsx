@@ -93,16 +93,16 @@ export function ChartPanel({ charts, waiting, live, plan, crop, onCrop, onOrder,
         <Button size="sm" variant="outline" onClick={() => onOrder(null)}>End the chart</Button>
       ) : (
         <>
-          <Button size="sm" variant="outline" disabled={!live} title="For a chart whose beginning you missed" onClick={() => {
+          <Button size="sm" variant="outline" disabled={!live} title="Start now, for a chart whose beginning you missed" onClick={() => {
             const [lpm, ioc] = kind.split("/").map(Number)
             onOrder({ lpm: lpm!, ioc: ioc! })
           }}>Start now</Button>
-          <select aria-label="Lines a minute and index of cooperation" className={FIELD} value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select aria-label="Lines per minute and index of cooperation" className={FIELD} value={kind} onChange={(e) => setKind(e.target.value)}>
             {[576, 288].flatMap((ioc) => [60, 90, 120, 240].map((lpm) => <option key={`${lpm}/${ioc}`} value={`${lpm}/${ioc}`}>{lpm} lines, IOC {ioc}</option>))}
           </select>
         </>
       )}
-      <span role="status" className="text-muted">{coming ? "A chart is coming in" : waiting ? "A chart is about to begin" : live ? "Waiting for a chart" : "Receive is off"}</span>
+      <span role="status" className="text-muted">{coming ? "A chart is coming in" : waiting ? "A chart is about to begin" : live ? "Waiting for a chart" : "Not listening"}</span>
       <Button size="sm" variant="ghost" className="ml-auto" aria-expanded={planning} onClick={() => setPlanning((old) => !old)}>{planning ? "Back to the charts" : "Schedule"}</Button>
     </div>
   )
@@ -115,7 +115,7 @@ export function ChartPanel({ charts, waiting, live, plan, crop, onCrop, onOrder,
         {!planning && (
           <>
             <p className="text-sm">No charts yet.</p>
-            <p className="text-sm text-muted">A chart starts by itself at its start tone or phasing lines. Tune in upper sideband 1.9 kHz below the published frequency, so that black is at 1500 Hz and white at 2300 Hz.</p>
+            <p className="text-sm text-muted">Charts start automatically. Tune in upper sideband (USB) 1.9 kHz below the published frequency, so that black is at 1500 Hz and white at 2300 Hz.</p>
           </>
         )}
       </section>
@@ -163,19 +163,19 @@ export function ChartPanel({ charts, waiting, live, plan, crop, onCrop, onOrder,
           onDelete(shown.key)
         }}>Delete</Button>
         <span role="status" className="text-muted">{said}</span>
-        {shown !== newest && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPicked(null)}>{coming ? "Show the one coming in" : "Show the newest"}</Button>}
+        {shown !== newest && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPicked(null)}>{coming ? "Show the chart coming in" : "Show the newest"}</Button>}
       </div>
       <fieldset className="flex flex-col gap-1">
-        <legend className="sr-only">Put it straight</legend>
+        <legend className="sr-only">Straighten</legend>
         {slide("Left edge", shown.fit.shift, 0, shown.width - 1, (shift) => fit({ shift }))}
         {slide("Slant", shown.fit.slant, -Math.floor(shown.width / 4), Math.floor(shown.width / 4), (slant) => fit({ slant }))}
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1"><input type="checkbox" checked={shown.fit.crop} onChange={(e) => fit({ crop: e.target.checked })} />Cut off empty edges</label>
-          <label className="flex items-center gap-1" title="The chart that came is kept"><input type="checkbox" checked={crop} onChange={(e) => onCrop(e.target.checked)} />of each new chart</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={shown.fit.crop} onChange={(e) => fit({ crop: e.target.checked })} />Crop empty edges</label>
+          <label className="flex items-center gap-1" title="Ends this chart and keeps it"><input type="checkbox" checked={crop} onChange={(e) => onCrop(e.target.checked)} />of each new chart</label>
           {!isAsItCame(shown.fit) && <Button size="sm" variant="ghost" onClick={() => onFit(shown.key, AS_IT_CAME)}>Reset chart alignment</Button>}
         </div>
       </fieldset>
-      <div role="toolbar" aria-label="Charts kept" className="grid shrink-0 grid-cols-6 gap-1" onKeyDown={move}>
+      <div role="toolbar" aria-label="Received charts" className="grid shrink-0 grid-cols-6 gap-1" onKeyDown={move}>
         {charts.map((c) => (
           <button key={c.key} type="button" data-key={c.key} tabIndex={c === shown ? 0 : -1} aria-pressed={c === shown} aria-label={about(c)} title={about(c)}
             className={cn("aspect-[5/3] overflow-hidden rounded-sm border bg-black", c === shown ? "border-amber" : "border-line")} onClick={() => setPicked(c === newest ? null : c.key)}>

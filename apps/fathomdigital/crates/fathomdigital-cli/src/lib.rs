@@ -27,6 +27,7 @@ mod ft;
 mod funcube;
 mod hades;
 mod hell;
+mod help;
 pub mod keyboard;
 pub mod listen;
 pub mod macros;
@@ -42,6 +43,7 @@ pub mod sstv;
 mod voice;
 pub mod winlink;
 
+pub use help::explain;
 use std::fmt::Write as _;
 use std::io::Write;
 
@@ -51,6 +53,28 @@ pub struct Exit {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
+}
+
+impl Exit {
+    fn said(text: Result<String, String>) -> Self {
+        let code = if text.is_ok() { 0 } else { 2 };
+        let line = |text: &str| format!("{text}\n");
+        Self {
+            code,
+            stdout: text.as_deref().map(line).unwrap_or_default(),
+            stderr: text.as_deref().err().map_or_else(String::new, |e| line(e)),
+        }
+    }
+}
+
+/// The printing command that `args` start, unless they ask for its help.
+#[must_use]
+pub fn asked(args: &[String]) -> Option<(&str, Printing)> {
+    let (name, rest) = args.split_first()?;
+    let help = rest.iter().any(|arg| arg == "--help" || arg == "-h");
+    printing(name)
+        .filter(|_| !help)
+        .map(|run| (name.as_str(), run))
 }
 
 /// A command that writes to its output as it goes.
@@ -82,31 +106,13 @@ pub fn printing(name: &str) -> Option<Printing> {
 #[must_use]
 pub fn command(args: &[String]) -> Exit {
     match args.first().map(String::as_str) {
-        None | Some("help") | Some("--help") | Some("-h") => Exit {
-            code: 0,
-            stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}{}{}{}",
-                usage_lines(keyboard::USAGE),
-                usage_lines(listen::USAGE),
-                usage_lines(packet::USAGE),
-                usage_lines(mail::USAGE),
-                usage_lines(winlink::USAGE),
-                usage_lines(send::USAGE),
-                usage_lines(macros::USAGE),
-                usage_lines(form::USAGE),
-                usage_lines(split::USAGE),
-                usage_lines(files::USAGE),
-                usage_lines(sstv::USAGE),
-                usage_lines(ssdv::USAGE),
-                keyboard::MODE_USAGE
-            ),
-            stderr: String::new(),
-        },
-        Some("version") | Some("--version") => Exit {
-            code: 0,
-            stdout: format!("fathomdigital {}\n", fathomdigital_core::version()),
-            stderr: String::new(),
-        },
+        None => Exit::said(help::help(None)),
+        Some("help") => Exit::said(help::help(args.get(1).map(String::as_str))),
+        Some("--help" | "-h") => Exit::said(help::help(None)),
+        Some(name) if args[1..].iter().any(|a| a == "--help" || a == "-h") => {
+            Exit::said(help::help(Some(name)))
+        }
+        Some("version" | "--version" | "-V") => Exit::said(Ok(help::version())),
         Some("modes") => Exit {
             code: 0,
             stdout: mode_table(),
@@ -117,7 +123,7 @@ pub fn command(args: &[String]) -> Exit {
                 return Exit {
                     code: 2,
                     stdout: String::new(),
-                    stderr: format!("unknown command {name}\n"),
+                    stderr: format!("{}\n", help::misused(name)),
                 };
             };
             let mut out = Vec::new();
@@ -125,18 +131,13 @@ pub fn command(args: &[String]) -> Exit {
             Exit {
                 code: i32::from(result.is_err()),
                 stdout: String::from_utf8_lossy(&out).into_owned(),
-                stderr: result.map_or_else(|e| format!("{e}\n"), |()| String::new()),
+                stderr: result.map_or_else(
+                    |e| format!("{}\n", help::explain(name, e)),
+                    |()| String::new(),
+                ),
             }
         }
     }
-}
-
-/// Usage text without its label, for the command list.
-fn usage_lines(usage: &str) -> String {
-    usage
-        .lines()
-        .map(|line| format!("{}\n", line.trim_start_matches("usage: ").trim_start()))
-        .collect()
 }
 
 fn mode_table() -> String {
@@ -171,6 +172,6 @@ mod tests {
         assert!(!modes.stdout.lines().any(|line| line.starts_with("cw\t")));
         let unknown = command(&["transmit".into()]);
         assert_eq!(unknown.code, 2);
-        assert!(unknown.stderr.contains("unknown command"));
+        assert!(unknown.stderr.contains("there is no command"));
     }
 }

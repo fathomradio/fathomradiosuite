@@ -11,13 +11,13 @@ test("only an answer from the other station counts as delivered", () => {
   assert.match(outgoingLine(out({})), /No answer yet/)
   assert.match(outgoingLine(out({ state: "acknowledged" })), /Acknowledged by N0CALL-7/)
   assert.match(outgoingLine(out({ state: "expired" })), /may still have arrived/)
-  assert.match(outgoingLine(out({ state: "sending" })), /may have gone out/)
+  assert.match(outgoingLine(out({ state: "sending" })), /may have been transmitted/)
 })
 
 test("mail that wants an answer is counted until it gets one", () => {
   const inbox = [got({}), got({ acknowledged: 1 }), got({ id: null })]
   assert.equal(newMail({ call: null, outbox: [], inbox, problem: null }), 1)
-  assert.deepEqual(inbox.map(incomingLine), ["Not acknowledged", "You acknowledged it", "Asks for no acknowledgement"])
+  assert.deepEqual(inbox.map(incomingLine), ["Not acknowledged", "You acknowledged it", "Does not ask for acknowledgement"])
 })
 
 test("text and path are checked before they are saved", () => {
