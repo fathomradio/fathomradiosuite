@@ -840,7 +840,7 @@ const CATALOG: &[ModeInfo] = &[
         "hamdrm",
         ModeFamily::Image,
         "HamDRM",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         2500.0,
         "ETSI ES 201 980, amateur parameter sets",
     ),

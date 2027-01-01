@@ -19,7 +19,7 @@ Receive and transmit:
 Files and recordings:
   decode        Decode a WAV file
   encode        Write a message as audio to a WAV file
-  picture       Write a picture as SSTV audio to a WAV file
+  picture       Write a picture as SSTV or HamDRM audio to a WAV file
   ssdv          Write the pictures in SSDV packets to a folder
 
 Messages:
@@ -139,7 +139,15 @@ take.",
 Writes a picture as SSTV audio to a new WAV file. Without PICTURE.png it is a
 test pattern. Nothing is transmitted.
 
-  FORMAT             martin-1, scottie-1, robot-36, pd-120 and others",
+  FORMAT             martin-1, scottie-1, robot-36, pd-120 and others
+
+  fathomdigital picture FILE.wav --mode hamdrm --call CALL PICTURE [OPTIONS]
+
+Writes a picture file of any kind as digital HamDRM audio.
+
+  --robust a|b|e     e holds best on a poor path, a is fastest. Default b
+  --points 4|16|64   More are faster and need a stronger signal. Default 16
+  --spare 0..4       Parts to spare. With 4, half may be lost. Default 0",
     ),
     (
         "ssdv",
@@ -323,6 +331,7 @@ Receive only:
   navtex                         [--center 1700] [--reverse] [--messages FOLDER]
   sitor-b                        [--center 1700] [--reverse]
   sstv                           [--pictures FOLDER]
+  hamdrm                         Digital pictures [--pictures FOLDER]
   wefax                          [--charts FOLDER] [--start 120/576]
   pocsag                         [--as numeric|text]
   ale-2g                         Calls between ALE stations

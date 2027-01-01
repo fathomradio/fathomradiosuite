@@ -26,6 +26,7 @@ pub mod form;
 mod ft;
 mod funcube;
 mod hades;
+mod hamdrm;
 mod hell;
 mod help;
 pub mod keyboard;

@@ -301,6 +301,18 @@ Set the radio to FM and use its data or discriminator output, as for 9600 baud p
 
 In framing mode 6 the same radio sends AX.25, which the packet modes read at the same speeds.
 
+### Digital pictures (HamDRM)
+
+`decode` and `listen` take `--mode hamdrm`. Such a signal carries a file, mostly a picture, and a whole file is the same to the last byte. It is written from ETSI ES 201 980 and from the parts of QSSTV that are under the GPL, version 2 or later. All three robustness modes are found by themselves, up to 250 Hz off tune. A file whose name ends in `.rs1` to `.rs4` has parts to spare, and is whole before every part has come.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode hamdrm --pictures FOLDER
+cargo run -p fathomdigital-cli -- picture out.wav --mode hamdrm --call N0CALL picture.jpg
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/hamdrm.wav --mode hamdrm
+```
+
+Files go to FOLDER as they came. Many of them are JPEG 2000 (`.jp2`), which not every viewer opens. A file that is no picture and no text gets the ending `.bin`. `picture` only writes a WAV file. Keep the picture small: 10 kB take about a minute in the usual form.
+
 ### HADES satellite telemetry
 
 `decode` and `listen` take `--mode hades`, for the satellites of AMSAT-EA: HADES-SA, HADES-L and UNNE-1B, and MARIA-G, HADES-R and HADES-ICM of the same family. It is written from the descriptions of transmissions that [AMSAT-EA](https://www.amsat-ea.org/proyectos/) publishes, and listens at 200, 400, 800 and 1600 baud at the same time. FathomDigital only receives it.

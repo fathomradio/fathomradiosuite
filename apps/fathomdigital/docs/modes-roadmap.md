@@ -22,7 +22,7 @@ JS8Call, fldigi, QSSTV, MMSSTV, and EasyPal are named below as the programs oper
 | CLOVER, G-TOR | No codec. Same kind of TCP bridge. |
 | ARDOP | No waveform in this repo. `ardop` is `ModeStatus::FathomModem`. The session is here; the samples are FathomModem's. |
 | WINMOR | Not a target. ARDOP replaced it, and FathomModem owns that class of waveform. |
-| EasyPal | The application is closed. HamDRM is in scope only from ETSI ES 201 980 and published amateur parameter sets, with an open image codec. Unpublished EasyPal file tricks stay out. |
+| EasyPal | The application is closed. HamDRM is written from ETSI ES 201 980 and the GPL parts of QSSTV. Unpublished EasyPal file tricks stay out. |
 | MultiPSK-only modes | A mode enters the catalog only when a public specification exists apart from that program. A menu entry with no independent spec stays out. |
 | STANAG and other NATO waveforms | In scope only when the controlling document is freely usable. Otherwise out. |
 | ALE 3G / 4G | Out until a freely usable public document is the spec. ALE 2G (MIL-STD-188-141) is in scope. |
@@ -103,9 +103,11 @@ The recordings of Robot B&W 8 and 12 and of Robot 24 on sigidwiki.com, which oth
 | MMSSTV | MP 73, 115, 140, 175; MR 73, 90, 115, 140, 175; ML 180, 240, 280, 320 | `sstv-mmsstv` |
 | Pasokon | P3, P5, P7 | `sstv-pasokon` |
 | FAX480 | 512 by 480 in shades of gray, with a start tone and phasing lines in the place of a code. Not a weather fax | `sstv-fax480` |
-| HamDRM | Amateur DRM parameter sets inside an SSB channel. Open image codec only | `hamdrm` |
+| HamDRM | Digital: a file of any kind in robustness modes A, B and E, 2.3 or 2.5 kHz wide, with 4, 16 or 64 points, and files with parts to spare (RS1 to RS4) | `hamdrm` |
 
-Analog SSTV is an FM subcarrier in an SSB channel. The catalog uses a 2400 Hz waterfall width for that channel. HamDRM uses 2500 Hz as the placeholder.
+Analog SSTV is an FM subcarrier in an SSB channel. The catalog uses a 2400 Hz waterfall width for that channel.
+
+HamDRM is in tree as `drm/`. ETSI ES 201 980 describes the signal it comes from. The amateur form of it is in the transmitter of Dream by Volker Fischer as Ties Bos, PA0MBO, and Johan Maes, ON4QZ, changed it for QSSTV, under GPL version 2 or later. The receiver is our own. Received files are saved as they came. Not built: the exchange in which a station asks for missing parts, speech, and pictures that are fetched from a server.
 
 ## Winlink
 
@@ -166,7 +168,7 @@ The [operating checklist](operating-coverage.md) supplies the submode, signal an
 | 5 | AX.25/KISS, NAVTEX, SITOR-B, POCSAG, ALE 2G | Frame bytes plus a WAV where the mode is audio |
 | 6 | Winlink B2F over packet and over FathomModem. Done, without a try on the air. External TNC bridges stay bridges | B2F fixture we write from the format description. No live CMS in CI |
 | 7 | JS8, JT65, JT9, FST4, FST4W, Q65, MSK144, JT4, Echo | One submode each, then the rest |
-| 8 | HamDRM with an open image codec | OFDM vector from the published parameter set |
+| 8 | HamDRM. Receive and send are done | `hamdrm.wav` |
 | 9 | Full-passband simultaneous decode at 48 kHz, and a shared waterfall crate if the four apps have the same shader | Bench against phase 2, not a new protocol |
 | 10 | FreeDV digital voice, receive first. Receive is done. Transmit needs an operator-started transmit path for speech | `freedv.wav`, from made-up vowels and an encoder that only the tests have |
 
@@ -180,6 +182,7 @@ On 2026-12-30 recordings that other programs or stations made, from sigidwiki.co
 - **Read:** AX.100 frames of five satellites at 1200, 4800 and 9600 baud, in six recordings of the SatNOGS network. 272 of the 273 frames that its stations had read there were read, and many others, nearly all with a checksum that is right. In a seventh recording the one frame that a station noted was not found.
 - **Read:** HADES packets of three satellites, in the six recordings of real passes that come with HADESx Decoder: status and power of UNNE-1B, temperatures and power of HADES-L, five of six packets of speech, and six parts of a picture of HADES-SA. One weak packet of UNNE-1B was not read. The recordings are of the radio signal, and were turned into FM audio with a small script. HADES-L needed a filter 5 kHz wide.
 - **Read:** JS8 at normal speed, on 2026-12-31: all nine frames of a recording of two minutes.
+- **Read:** HamDRM, on 2027-01-01. A recording of 90 seconds gave its picture of 640 by 480 whole, from 126 of 199 parts, because it has parts to spare. Signals that QSSTV 9.5.8 made were read in all 72 forms, and in its four kinds with parts to spare. QSSTV read a file from FathomDigital in all 72 forms. Both ran on one computer, with no radio and no noise.
 - **Read in part:** MT63 1000 S, with its beginning garbled.
 - **Not read:** a recording of JT65C at twice the speed, which is another mode, and a second one of packet at 300 baud. Why the packet is not read is not known yet.
 - **Too short to say:** clips of 5 seconds of DominoEX 8, THOR 4, Olivia 8/500 and MT63 500, of which longer recordings were read.

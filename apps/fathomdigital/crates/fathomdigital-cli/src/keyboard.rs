@@ -10,6 +10,7 @@ use crate::fax::FaxReader;
 use crate::ft::{FtOptions, FtReader, SlowOptions};
 use crate::funcube::FuncubeReader;
 use crate::hades::HadesReader;
+use crate::hamdrm::HamdrmReader;
 use crate::hell::HellReader;
 use crate::help::USAGE;
 use crate::listen::Listener;
@@ -162,6 +163,7 @@ pub(crate) enum Reader {
     Ax100(Box<Ax100Reader>),
     Hades(Box<HadesReader>),
     Sstv(Box<SstvReader>),
+    Hamdrm(Box<HamdrmReader>),
     Clock(Box<ClockReader>),
     Fax(Box<FaxReader>),
     Voice(Box<VoiceReader>),
@@ -310,6 +312,9 @@ impl Reader {
         if let Some((reader, rest)) = FuncubeReader::take(args, live)? {
             return Ok((Self::Funcube(Box::new(reader)), rest));
         }
+        if let Some((reader, rest)) = HamdrmReader::take(args, live)? {
+            return Ok((Self::Hamdrm(Box::new(reader)), rest));
+        }
         if let Some((reader, rest)) = SstvReader::take(args, live)? {
             return Ok((Self::Sstv(Box::new(reader)), rest));
         }
@@ -375,6 +380,7 @@ impl Listener for Reader {
             Self::Ale(reader) => reader.push(samples, rate, out),
             Self::Rsid(reader) => reader.push(samples, rate, out),
             Self::Sstv(reader) => reader.push(samples, rate, out),
+            Self::Hamdrm(reader) => reader.push(samples, rate, out),
             Self::Clock(reader) => reader.push(samples, rate, out),
             Self::Fax(reader) => reader.push(samples, rate, out),
             Self::Voice(reader) => reader.push(samples, rate, out),
@@ -398,6 +404,7 @@ impl Listener for Reader {
             Self::Ale(reader) => reader.reset(out),
             Self::Rsid(reader) => reader.reset(out),
             Self::Sstv(reader) => reader.reset(out),
+            Self::Hamdrm(reader) => reader.reset(out),
             Self::Clock(reader) => reader.reset(out),
             Self::Fax(reader) => reader.reset(out),
             Self::Voice(reader) => reader.reset(out),
@@ -421,6 +428,7 @@ impl Listener for Reader {
             Self::Ale(reader) => reader.finish(out),
             Self::Rsid(reader) => reader.finish(out),
             Self::Sstv(reader) => reader.finish(out),
+            Self::Hamdrm(reader) => reader.finish(out),
             Self::Clock(reader) => reader.finish(out),
             Self::Fax(reader) => reader.finish(out),
             Self::Voice(reader) => reader.finish(out),

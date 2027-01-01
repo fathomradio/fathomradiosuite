@@ -25,6 +25,7 @@ Third-party libraries, data and fonts keep their own licenses and notices.
 - What the packets of the HADES satellites hold, in `crates/fathomdigital-modes/src/hades.rs`: after the descriptions of transmissions by AMSAT-EA, under the Creative Commons Attribution 4.0 International License (<https://creativecommons.org/licenses/by/4.0/>), reworded and shortened. Scales and the order of bytes: facts from HADESx Decoder by N6RFM, under the MIT License. No code of either was copied. Three packets from the air in its tests are from there too.
 - What the frames of JS8 say, in `crates/fathomdigital-js8`, and its tables in `crates/fathomdigital-modes/src/ft/tables87.rs`: from the js8 project, Copyright (c) 2026 Pieter Ibelings, under the MIT License. Its text is in [LICENSE-js8](crates/fathomdigital-js8/LICENSE-js8).
 - The word list of JS8 in the same crate: from JSC, Copyright (c) 2018 Jordan Sherer, Copyright (c) 2026 JS8Call (Official), under the MIT License. Its text is in [LICENSE-jsc](crates/fathomdigital-js8/LICENSE-jsc).
+- The carriers, pilots, description of a frame, code rates and packets of HamDRM, in `crates/fathomdigital-modes/src/drm`: from the transmitter of the program Dream, Copyright (c) 2001-2007 Volker Fischer and others, Technische Universitaet Darmstadt, as Ties Bos, PA0MBO, and Johan Maes, ON4QZ, changed it for QSSTV, under the GNU General Public License, version 2 or later.
 - The FreeDV waveform and networks: [their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt).
 
 ## Contributions under the MIT License

@@ -225,8 +225,29 @@ fn open(path: &str, mode: SstvMode) -> Result<Picture, String> {
     Ok(picture)
 }
 
+/// Write samples to a WAV file.
+pub(crate) fn save_wav(path: &str, pcm: &[f32], rate: SampleRate) -> Result<(), String> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: rate.hz(),
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let why = |e: hound::Error| format!("{path}: {e}");
+    let mut wav = hound::WavWriter::create(path, spec).map_err(why)?;
+    for sample in pcm {
+        wav.write_sample((sample * f32::from(i16::MAX)) as i16)
+            .map_err(why)?;
+    }
+    wav.finalize().map_err(why)
+}
+
 /// Make a WAV file of a picture, or of a test picture.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
+    let digital = args.windows(2).any(|pair| pair == ["--mode", "hamdrm"]);
+    if digital {
+        return crate::hamdrm::run(args, out);
+    }
     let mut mode = None;
     let mut rest = Vec::new();
     let mut args = args.iter();
@@ -253,19 +274,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut pcm = vec![0.0; rate.hz() as usize / 2];
     encode(mode, &picture, rate, &mut pcm).map_err(|e| e.to_string())?;
     pcm.extend(vec![0.0; rate.hz() as usize / 2]);
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: rate.hz(),
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let why = |e: hound::Error| format!("{path}: {e}");
-    let mut wav = hound::WavWriter::create(path, spec).map_err(why)?;
-    for sample in &pcm {
-        wav.write_sample((sample * f32::from(i16::MAX)) as i16)
-            .map_err(why)?;
-    }
-    wav.finalize().map_err(why)?;
+    save_wav(path, &pcm, rate)?;
     let seconds = pcm.len() as f64 / f64::from(rate.hz());
     writeln!(out, "{path}: {}, {seconds:.1} s", mode.name()).map_err(io_err)
 }

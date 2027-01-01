@@ -16,6 +16,7 @@
 pub mod ale;
 pub mod ax100;
 mod catalog;
+pub mod drm;
 mod framed;
 pub mod freedv;
 pub mod ft;
