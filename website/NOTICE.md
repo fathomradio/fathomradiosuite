@@ -13,4 +13,5 @@ Version 2 is in [LICENSE](LICENSE). SPDX identifier: `GPL-2.0-or-later`.
 Third-party libraries, data and fonts keep their own licenses and notices.
 
 - React, React DOM and Scheduler: under the MIT License. The build writes their texts and those of the fonts to `licenses.txt`, which the footer links.
+- The dusk picture, `public/dusk.webp`: made for this site with ChatGPT, an image generator, and not drawn or photographed by a person. OpenAI's terms of January 1, 2026 give the output to the person who made it.
 - The IBM Plex letter shapes: [public/OFL-mono.txt](public/OFL-mono.txt) and [public/brand/OFL.txt](public/brand/OFL.txt).
