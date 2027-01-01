@@ -24,6 +24,9 @@ version = 2
 # An allow-list entry may be unused. That does not fail the check.
 unused-allowed-license = "allow"
 confidence-threshold = 0.8
+exceptions = [
+    { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "target-lexicon" },
+]
 allow = [
     "MIT",
     "Apache-2.0",

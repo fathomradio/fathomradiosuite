@@ -690,6 +690,8 @@ fn another_radio_stops_the_message_and_only_it_is_keyed_afterwards() {
         second.is_keyed()
     });
     assert_eq!(b.keys(), 1);
+    // The stations write to the folder until they close.
+    drop((logger, b, other));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

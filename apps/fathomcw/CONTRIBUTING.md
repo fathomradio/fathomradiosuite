@@ -161,7 +161,7 @@ When the change touches the desktop shell, the web UI, or the decoder, also run 
 
 ### CI packaging
 
-CI shares the Linux-built WASM decoder with web and desktop jobs. Pushes limited to `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and Markdown under `docs/` skip desktop packaging when CI can compare revisions. Rust tests, the release server build, web checks and callsign validation still run. Use **Actions → CI → Run workflow** for a full build including Apple Silicon, Windows x64 and Linux x64. The [release workflow](.github/workflows/release-sources.yml) attaches Hamlib sources separately.
+CI shares the Linux-built WASM decoder with web and desktop jobs. A push builds the Linux app. The macOS and Windows apps are built on the 1st and 15th of each month and when the workflow is started by hand. Pushes limited to `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and Markdown under `docs/` skip desktop packaging when CI can compare revisions. Rust tests, the release server build, web checks and callsign validation still run. Use **Actions → CI → Run workflow** for a full build including Apple Silicon, Windows x64 and Linux x64. The [release workflow](.github/workflows/release-sources.yml) attaches Hamlib sources separately.
 
 ### Windows x64 tests with Hamlib
 

@@ -2,13 +2,23 @@ name: CI
 
 # Checks run on a push to main, or when started by hand. Pull requests do not
 # run this workflow; contributors run the same checks locally (CONTRIBUTING.md).
+# The macOS and Windows apps are built twice a month and when started by hand,
+# because their machines cost several times as much as Linux.
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 6 1,15 * *"
   workflow_dispatch:
+
+# A newer push to main takes the place of a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 jobs:
   example-calls:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +26,7 @@ jobs:
         run: scripts/check-example-calls.sh
 
   rust:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +88,7 @@ jobs:
           retention-days: 7
 
   web:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     needs: wasm
     steps:
@@ -87,13 +99,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Test the UI
-        working-directory: web
-        run: npm ci && node --experimental-strip-types --test *.test.ts
       - uses: actions/download-artifact@v4
         with:
           name: decoder-${{ github.run_id }}
           path: web/src/pkg
+      - name: Test the UI
+        working-directory: web
+        run: npm ci && node --experimental-strip-types --test *.test.ts
       - name: Build the UI
         working-directory: web
         run: npm run build
@@ -106,16 +118,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            artifact: macos-arm64
-            bundles: app
-          - os: windows-latest
-            artifact: windows-x64
-            bundles: nsis
-          - os: ubuntu-24.04
-            artifact: linux-x64
-            bundles: deb,appimage
+        include: >-
+          ${{ fromJSON(github.event_name == 'push'
+          && '[{"os":"ubuntu-24.04","artifact":"linux-x64","bundles":"deb,appimage"}]'
+          || '[{"os":"macos-latest","artifact":"macos-arm64","bundles":"app"},
+          {"os":"windows-latest","artifact":"windows-x64","bundles":"nsis"},
+          {"os":"ubuntu-24.04","artifact":"linux-x64","bundles":"deb,appimage"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
