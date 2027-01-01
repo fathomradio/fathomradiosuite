@@ -559,7 +559,7 @@ On macOS and Linux, `./scripts/build-desktop.sh` runs everything after the `carg
 
 On Windows, `scripts\build-desktop.ps1` does the same, and also downloads the Hamlib zip (checked against `packaging/hamlib/sources.sha256`) and builds the `hamlib.lib` import library the linker needs, using `lib.exe` from Visual Studio Build Tools. It takes the same arguments, for example `scripts\build-desktop.ps1 --bundles nsis`. If PowerShell refuses to run scripts, use `powershell -ExecutionPolicy Bypass -File scripts\build-desktop.ps1`.
 
-`cargo tauri dev` opens a window against the Vite dev server. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.AppImage` on Linux). Installers must be built on the matching OS. Release builds are not yet code-signed or notarized.
+`cargo tauri dev` opens a window against the Vite dev server. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.AppImage` on Linux). Installers must be built on the matching OS. Release builds are not signed or notarized, so Windows and macOS warn when they are opened for the first time.
 
 ### Command line
 
