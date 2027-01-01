@@ -229,6 +229,7 @@ fn take(request: MessageRequest, ready: Ready, mouth: &mut impl Mouth) -> Result
     };
     order.text = request.text;
     order.picture = None;
+    order.parcel = None;
     // Without the station there is nobody who could stop it.
     order.rigctld = None;
     let (tell, news): (Tell<Sending>, _) = channel();

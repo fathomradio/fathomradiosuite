@@ -184,6 +184,7 @@ export function preview(): Backend {
     onAsked: async () => () => {},
     onTaking: async () => () => {},
     rehearse: async (_mode, rgb) => rgb,
+    parcelSeconds: async ({ robustness, points, spare }, bytes) => 14 + bytes / ({ a: 1.4, b: 1, e: 0.7 }[robustness] * { 4: 168, 16: 245, 64: 385 }[points] * (1 - spare / 8)),
     async stopSending() {
       clearTimeout(sending)
       tell({ type: "ended", outcome: "stopped", why: null, keyed: true })
@@ -319,6 +320,21 @@ export function preview(): Backend {
           if (row === 0) hear({ type: "picture", picture, name: "Made up", width: 240, height: 192, header: true, off_hz: 40, started_ms: Date.now() })
           if (row < 96) hear({ type: "picture_rows", picture, first: 2 * row, rgb: colors(2 * row, 2, picture) })
           if (row === 96) hear({ type: "picture_done", picture, rows: 192, clock_ppm: 12, off_hz: 40, rgb: colors(0, 192, picture) })
+        }
+        if (reading.kind === "hamdrm") {
+          const part = Math.floor(((at - 1) % 240) / 4)
+          if (at % 12 === 1 && part < 50) hear({ type: "digital_signal", call: at < 24 ? "" : "N0CALL", robustness: "B", wide: false, points: 16, snr_db: 21 + 4 * Math.random(), off_hz: 12, good: true, audio: false })
+          if (at % 240 === 200) hear({ type: "digital_lost" })
+          if (at % 4 === 1 && part > 9 && part <= 50) {
+            const canvas = document.createElement("canvas")
+            ;[canvas.width, canvas.height] = [320, 240]
+            const paint = canvas.getContext("2d")!
+            for (let row = 0; row < 15; row++) {
+              paint.fillStyle = `hsl(${200 + 6 * row} 60% ${70 - 3 * row}%)`
+              paint.fillRect(0, 16 * row, 320, 16)
+            }
+            hear({ type: "digital_file", file: 7, name: "cq.jpg", parts: part - 10, of: 40, whole: part === 50, over: part === 50, at_ms: Date.now(), image: part === 50 ? canvas.toDataURL("image/jpeg").split(",")[1]! : null, text: null, why: null })
+          }
         }
         if (reading.kind === "packet" && at >= 24 && at % 12 === 0 && at <= 120) {
           // It grows from the top, with a hole.

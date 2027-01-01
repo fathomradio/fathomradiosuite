@@ -20,7 +20,9 @@ fathomdigital-files = { workspace = true }
 fathomdigital-modes = { workspace = true }
 fathomdigital-rig = { workspace = true }
 fs4 = "1.1"
+hayro-jpeg2000 = { version = "0.6", default-features = false, features = ["std"] }
 ogg = "0.9"
+png = "0.18"
 ropus = "0.14"
 serde = { workspace = true }
 serde_json = "1"

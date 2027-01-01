@@ -22,6 +22,8 @@ export interface Shot {
   dialHz: number | null
   /** A test signal of this program. It is not kept for the next time. */
   test: boolean
+  /** Who sent it, when the signal says so. */
+  call?: string
 }
 
 /** Pictures that are kept. */

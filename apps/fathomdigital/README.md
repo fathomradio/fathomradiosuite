@@ -311,7 +311,9 @@ cargo run -p fathomdigital-cli -- picture out.wav --mode hamdrm --call N0CALL pi
 cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/hamdrm.wav --mode hamdrm
 ```
 
-Files go to FOLDER as they came. Many of them are JPEG 2000 (`.jp2`), which not every viewer opens. A file that is no picture and no text gets the ending `.bin`. `picture` only writes a WAV file. Keep the picture small: 10 kB take about a minute in the usual form.
+In the desktop window, choose **HamDRM (digital)** under Pictures. It shows who sends, how strong the signal is and how many parts of the file have come. A whole picture goes to the gallery with the slow-scan pictures, JPEG 2000 too, and a text file is shown. **Send a picture** makes a card as for SSTV and says how long it takes. A smaller picture, lower quality or a higher speed make it shorter. Spare parts make it longer, and the picture is still whole when some of it is lost. Each press sends one picture.
+
+On the command line files go to FOLDER as they came. Many of them are JPEG 2000 (`.jp2`), which not every viewer opens. A file that is no picture and no text gets the ending `.bin`. `picture` only writes a WAV file. Keep the picture small: 10 kB take about a minute in the usual form. Not built: asking a station for missing parts, and answering such a request.
 
 ### HADES satellite telemetry
 

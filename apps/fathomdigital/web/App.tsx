@@ -12,7 +12,7 @@ import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { adifMode, appName, names } from "./contact.ts"
-import { isBpsk, widthOf, STEPS_HZ, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isFt, isJs8, MAX_CLOCK_MS, MODES, clockText, fileName, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, modeName, passChange, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { isBpsk, widthOf, STEPS_HZ, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isPictures, isFt, isJs8, MAX_CLOCK_MS, MODES, clockText, fileName, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, modeName, passChange, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { SettingsPanel } from "./SettingsPanel.tsx"
@@ -40,8 +40,9 @@ import { FaxPlan } from "./FaxPlan.tsx"
 import { justOver, toBase64, toPng, type Coming } from "./keep.ts"
 import { chartName, isOpen as isComing, readCharts, toRgba, saveCharts, takeChart, type Chart } from "./charts.ts"
 import { CardPanel } from "./CardPanel.tsx"
+import { NO_DIGITAL, shotOf, takeDigital } from "./digital.ts"
 import { PicturePanel } from "./PicturePanel.tsx"
-import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
+import { isOpen, KEEP, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
 import { windowZoom } from "./zoom.ts"
 import { PANELS, type Workspace } from "./panels.ts"
 import { Waterfall, type Feed, type Kept } from "./Waterfall.tsx"
@@ -62,6 +63,8 @@ const reduce = (state: Decodes, act: Parameters<typeof hear>[1] | { type: "clear
 const isPicture = (order: Order | null) => order !== null && (order.picture !== undefined || order.mode === "tune")
 
 const NO_TONES: { hz: number; name: string }[] = []
+/** The three carriers of HamDRM that are always there. */
+const PILOTS = [725, 1475, 1850].map((hz) => ({ hz, name: "Pilot" }))
 const FAX_TONES = [{ hz: 1500, name: "Black" }, { hz: 2300, name: "White" }]
 /** The sync pulse, black and white: where they should be, or where those of the picture coming in are. */
 const tonesOf = (shots: Shot[]) => {
@@ -109,7 +112,9 @@ export function App({ backend }: { backend: Backend }) {
     if (!backend.preview && beacons !== NO_BEACONS) saveBeacons(beacons, Date.now())
   }, [backend, beacons])
   const [shots, setShots] = useState<Shot[]>([])
-  const pictures = settings.mode === "sstv"
+  const pictures = isPictures(settings.mode)
+  const [digital, setDigital] = useState(NO_DIGITAL)
+  const digitalCall = useRef("")
   const time = settings.mode === "wwv"
   const fax = settings.mode === "wefax"
   const beaconing = settings.mode === "wspr"
@@ -165,9 +170,12 @@ export function App({ backend }: { backend: Backend }) {
   // Each picture and chart that came in goes to the folder once, as it came.
   const coming = useRef<Coming>({ shots: [], charts: [] })
   const folder = settings.pictureFolder
+  /** Puts a whole picture there. */
+  const keepShot = useRef<(shot: Shot) => void>(() => {})
   useEffect(() => {
     const over = justOver(coming.current, shots, charts)
     coming.current = over.coming
+    keepShot.current = () => {}
     if (!folder) return
     const keep = async (name: string, rgba: Shot["rgba"], width: number, height: number) => {
       try {
@@ -177,7 +185,8 @@ export function App({ backend }: { backend: Backend }) {
         setProblem(`The picture was not saved to the folder: ${String(e)}`)
       }
     }
-    for (const s of over.shots) void keep(shotName(s), s.rgba, s.width, s.height)
+    keepShot.current = (s) => void keep(shotName(s), s.rgba, s.width, s.height)
+    over.shots.forEach(keepShot.current)
     for (const c of over.charts) void keep(chartName(c), toRgba(c.gray), c.width, c.rows)
   }, [backend, folder, shots, charts])
   const [mailTo, setMailTo] = useState("")
@@ -318,6 +327,22 @@ export function App({ backend }: { backend: Backend }) {
           // A transmission lasts 111 s of the two minutes.
           const band = trial ? null : bandThen(dials.current, heard.start_ms, heard.start_ms + 112_000)
           setBeacons((all) => hearBeacons(all, heard.messages, heard.start_ms, band, trial))
+        }
+        if (heard.type.startsWith("digital") || heard.type === "started" || heard.type === "away" || heard.type === "ended") setDigital((old) => takeDigital(old, heard))
+        if (heard.type === "digital_signal") {
+          if (heard.call) digitalCall.current = heard.call
+          return
+        }
+        if (heard.type === "digital_lost") return
+        if (heard.type === "digital_file") {
+          if (!heard.image) return
+          const trial = testing.current && !playing.current
+          void shotOf({ ...heard, image: heard.image }, digitalCall.current, playing.current || testing.current ? null : dial.current, trial).then((shot) => {
+            if (gone) return
+            setShots((all) => [...all, { ...shot, key: Math.max(0, ...all.map((s) => s.key)) + 1 }].slice(-KEEP))
+            if (!trial) keepShot.current({ ...shot, key: 0 })
+          }, () => !gone && setProblem(`The picture ${heard.name} cannot be opened`))
+          return
         }
         if (heard.type === "ssdv") return setPacked((all) => takeSsdv(all, heard))
         if (heard.type === "packet") return dispatch({ ...heard, ...reader.current })
@@ -625,7 +650,7 @@ export function App({ backend }: { backend: Backend }) {
   )
   const waterfallPart = (
     <Waterfall
-      feed={feed} kept={lines} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+      feed={feed} kept={lines} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={settings.mode === "hamdrm" ? PILOTS : pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
       air={settings.airScale ? air : null} marked={marked && air && { ...marked, air }}
       onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
       events={settings.radio ? eventsShown(radio?.events ?? [], settings.events, eventsClosed) : []}
@@ -639,12 +664,13 @@ export function App({ backend }: { backend: Backend }) {
   )
   const readingPart = (
     <>
-      {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
+      {pictures && !cards && <PicturePanel shots={shots} digital={settings.mode === "hamdrm" ? digital : null} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
       {pictures && cards && (
         <CardPanel
+          key={settings.mode} digital={settings.mode === "hamdrm"}
           backend={backend} shots={shots} dialHz={radio?.connected && !radio.stale ? radio.hz : null} progress={progress} now={now} onBack={() => setCards(false)}
           whyNot={(seconds) => (file === null ? whyNotPicture(settings, seconds) : "A recording is open, so transmitting is off")}
-          onSend={(format, rgb, words) => sendPicture(pictureOrder(settings, format, words, rgb))} onTune={() => sendPicture(pictureOrder(settings, "tune", "Tune carrier"))}
+          onSend={(format, picture, words, parcel) => sendPicture(pictureOrder(settings, format, words, picture, parcel))} onTune={() => sendPicture(pictureOrder(settings, "tune", "Tune carrier"))}
         />
       )}
       {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}

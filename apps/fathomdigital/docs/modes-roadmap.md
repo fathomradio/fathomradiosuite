@@ -107,7 +107,7 @@ The recordings of Robot B&W 8 and 12 and of Robot 24 on sigidwiki.com, which oth
 
 Analog SSTV is an FM subcarrier in an SSB channel. The catalog uses a 2400 Hz waterfall width for that channel.
 
-HamDRM is in tree as `drm/`. ETSI ES 201 980 describes the signal it comes from. The amateur form of it is in the transmitter of Dream by Volker Fischer as Ties Bos, PA0MBO, and Johan Maes, ON4QZ, changed it for QSSTV, under GPL version 2 or later. The receiver is our own. Received files are saved as they came. Not built: the exchange in which a station asks for missing parts, speech, and pictures that are fetched from a server.
+HamDRM is in tree as `drm/`. ETSI ES 201 980 describes the signal it comes from. The amateur form of it is in the transmitter of Dream by Volker Fischer as Ties Bos, PA0MBO, and Johan Maes, ON4QZ, changed it for QSSTV, under GPL version 2 or later. The receiver is our own. The command line saves received files as they came, and the window shows pictures and texts. JPEG 2000 is opened with `hayro-jpeg2000` (MIT or Apache 2.0). Not built: the exchange in which a station asks for missing parts, speech, and pictures that are fetched from a server.
 
 ## Winlink
 

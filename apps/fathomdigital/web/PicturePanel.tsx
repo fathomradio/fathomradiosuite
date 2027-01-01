@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Button, cn } from "@fathom/ui"
 
 import type { Contact } from "./api.ts"
+import { fileText, signalText, type Digital } from "./digital.ts"
 import { FIELD } from "./Layer.tsx"
 import { toPng } from "./keep.ts"
 import { isPlain, PLAIN, retouch, touched, type Touch } from "./retouch.ts"
@@ -18,7 +19,7 @@ function Canvas({ shot, rgba, className, label }: { shot: Shot; rgba: Shot["rgba
 
 /** A contact with the time of the picture, not that of the logging. */
 function LogForm({ shot, onLog, onDone }: { shot: Shot; onLog: (contact: Contact) => Promise<void>; onDone: (text: string) => void }) {
-  const [call, setCall] = useState("")
+  const [call, setCall] = useState(shot.call ?? "")
   const [mhz, setMhz] = useState(shot.dialHz === null ? "" : (shot.dialHz / 1e6).toFixed(3))
   const [why, setWhy] = useState("")
   const hz = Math.round(Number(mhz.replace(",", ".")) * 1e6)
@@ -44,10 +45,26 @@ function LogForm({ shot, onLog, onDone }: { shot: Shot; onLog: (contact: Contact
   )
 }
 
+/** The digital signal and the file in it. */
+function DigitalLine({ digital: { signal, file } }: { digital: Digital }) {
+  const share = file && !file.over && file.of ? file.parts / file.of : null
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <p role="status" className={signal ? "text-ink" : "text-muted"}>{signal ? signalText(signal) : "No digital signal now"}</p>
+      {file && <p>{fileText(file)}</p>}
+      {share !== null && <progress aria-label="Parts received" className="h-1.5 w-full" max={1} value={share} />}
+      {file?.why && <p className="text-muted">{file.why}</p>}
+      {file?.text && <pre className="max-h-40 overflow-auto border border-line p-2 whitespace-pre-wrap">{file.text}</pre>}
+    </div>
+  )
+}
+
 /** The picture that is coming in, or one of the newest that did. */
-export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
+export function PicturePanel({ shots, digital, onSave, onLog, onDelete, onCards }: {
   /** Oldest first. */
   shots: Shot[]
+  /** What is heard in HamDRM, or null for slow-scan. */
+  digital: Digital | null
   onSave: (name: string, png: Blob) => void
   /** Open a contact in the logger. Fails with why it could not. */
   onLog: (contact: Contact) => Promise<void>
@@ -77,9 +94,10 @@ export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
   if (!shown || !rgba) {
     return (
       <section aria-label="Pictures" className="flex min-h-0 flex-1 flex-col gap-2 border-line p-4 text-sm text-muted max-[959px]:border-t min-[960px]:w-[440px] min-[960px]:flex-none min-[960px]:border-l">
+        {digital && <DigitalLine digital={digital} />}
         <p className="text-ink">No pictures yet.</p>
-        <p>Slow-scan TV (SSTV) pictures appear here while they are received: Martin, Scottie, Robot, PD, Pasokon, SC2, MP, MR, ML and FAX480. Tune so that the sync pulse, the lowest tone, is at the Sync mark on the waterfall. A picture up to 1 kHz off is found too.</p>
-        <p>If you missed the beginning, the picture still starts after a few seconds.</p>
+        {digital ? <p>HamDRM pictures appear here once they are complete. Tune so that the three steady lines are at the Pilot marks on the waterfall. A signal up to 250 Hz off is found too.</p> : <><p>Slow-scan TV (SSTV) pictures appear here while they are received: Martin, Scottie, Robot, PD, Pasokon, SC2, MP, MR, ML and FAX480. Tune so that the sync pulse, the lowest tone, is at the Sync mark on the waterfall. A picture up to 1 kHz off is found too.</p>
+        <p>If you missed the beginning, the picture still starts after a few seconds.</p></>}
         <Button size="sm" variant="outline" className="self-start" onClick={onCards}>Send a picture</Button>
       </section>
     )
@@ -112,6 +130,7 @@ export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
   )
   return (
     <section aria-label="Pictures" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto border-line p-2 text-xs max-[959px]:border-t min-[960px]:w-[440px] min-[960px]:flex-none min-[960px]:border-l">
+      {digital && <DigitalLine digital={digital} />}
       <Canvas shot={shown} rgba={rgba} label={about(shown)} className="block h-auto w-full bg-black" />
       <p className="flex items-center justify-between gap-2"><span>{about(shown)}</span>{Math.abs(shown.offHz) >= 20 && <span className="shrink-0 text-muted">{Math.round(Math.abs(shown.offHz))} Hz {shown.offHz > 0 ? "high" : "low"}</span>}</p>
       <div className="flex flex-wrap items-center gap-1">

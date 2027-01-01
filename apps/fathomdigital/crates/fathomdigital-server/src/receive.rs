@@ -217,6 +217,8 @@ pub enum Reading {
     Hades,
     /// Slow-scan pictures in every format.
     Pictures,
+    /// Digital pictures, HamDRM, in every form.
+    Hamdrm,
     /// Weather charts.
     Fax {
         /// A new number is an order: to start a chart that is being sent
@@ -418,6 +420,43 @@ pub enum Heard {
         text: String,
         at_ms: i64,
     },
+    /// A digital picture's signal is there. About once a second.
+    DigitalSignal {
+        /// Empty until all of it came.
+        call: String,
+        /// A, B or E.
+        robustness: char,
+        /// 2.5 kHz wide, or 2.3 kHz.
+        wide: bool,
+        points: u8,
+        snr_db: f32,
+        /// How much too high it is.
+        off_hz: f64,
+        /// The data of the last part was whole.
+        good: bool,
+        /// Speech or text, which is not read.
+        audio: bool,
+    },
+    /// More of a file in such a signal came, or it is over.
+    DigitalFile {
+        /// Names it, until another sender has the same number.
+        file: u16,
+        /// `file.bin` until its name came.
+        name: String,
+        parts: usize,
+        of: Option<usize>,
+        whole: bool,
+        /// Nothing more comes.
+        over: bool,
+        at_ms: i64,
+        /// The picture as base64, in a kind that a browser opens.
+        image: Option<String>,
+        text: Option<String>,
+        /// Why a whole file is not shown.
+        why: Option<String>,
+    },
+    /// The digital signal is gone.
+    DigitalLost,
     /// A picture begins. `picture` names it.
     Picture {
         picture: u32,
@@ -610,6 +649,7 @@ enum Reader {
     Frames(Box<Ax100Receiver>),
     Hades(Box<HadesReceiver>, Box<Album>),
     Pictures(Box<SstvReceiver>),
+    Hamdrm(Box<crate::hamdrm::Ear>),
     Time(Box<TimeReceiver>),
     /// With the newest order.
     Fax(Box<FaxReceiver>, u32),
@@ -1085,6 +1125,7 @@ impl Ear {
                 ale.push(samples, rate, &mut calls)?;
                 out.extend(calls.iter().map(|call| call_of(call, at_ms)));
             }
+            Reader::Hamdrm(ear) => ear.push(samples, rate, at_ms, out)?,
             Reader::Pictures(sstv) => {
                 let mut events = Vec::new();
                 sstv.push(samples, rate, &mut events)?;
@@ -1207,6 +1248,7 @@ impl Ear {
                 fax.reset(&mut events);
                 out.extend(events.into_iter().map(|event| chart_news(event, at_ms)));
             }
+            Reader::Hamdrm(ear) => ear.reset(at_ms, out),
             Reader::Pictures(sstv) => {
                 let mut events = Vec::new();
                 sstv.reset(&mut events);
@@ -1382,6 +1424,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::Frames => Reader::Frames(Box::default()),
         Reading::Hades => Reader::Hades(Box::default(), Box::default()),
         Reading::Pictures => Reader::Pictures(Box::default()),
+        Reading::Hamdrm => Reader::Hamdrm(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
         Reading::Voice { speaker, radio } => {
@@ -1925,6 +1968,7 @@ impl Receiver {
                     | Reader::Pages(_)
                     | Reader::Calls(_)
                     | Reader::Pictures(_)
+                    | Reader::Hamdrm(_)
                     | Reader::Fax(..)
                     | Reader::Voice(_)
             ) {
@@ -2391,6 +2435,7 @@ fn test_mode(reading: &Reading) -> String {
         Reading::Frames => "ax100",
         Reading::Hades => "hades",
         Reading::Pictures => "sstv",
+        Reading::Hamdrm => "hamdrm",
         Reading::Time { .. } => "wwv",
         Reading::Fax { .. } => "wefax",
         Reading::Voice { .. } => "freedv",
@@ -2435,6 +2480,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "ax100" => return test_frames(rate),
         "hades" => return test_satellite(rate),
         "sstv" => return test_pictures(rate),
+        "hamdrm" => return crate::hamdrm::test_audio(rate).map_err(ModeError::Message),
         "wefax" => return Ok(test_fax(rate)),
         "freedv" => return Ok(test_voice(rate)),
         "wwv" => return Ok(test_time(now_ms() / 1_000, rate)),

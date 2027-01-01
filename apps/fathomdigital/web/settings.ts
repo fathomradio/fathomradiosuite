@@ -1,5 +1,6 @@
 // What the page keeps between visits, on this device only.
 
+import type { Parcel } from "./digital.ts"
 import type { Offer } from "./decodes.ts"
 import { HELL } from "./strips.ts"
 import { GUIDES_S, LOWS_HZ, SPEEDS } from "./raster.ts"
@@ -193,7 +194,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
   { label: "Safety broadcasts", modes: [{ id: "navtex", name: "NAVTEX" }, { id: "sitor-b", name: "SITOR-B" }] },
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
   { label: "Automatic link (ALE)", modes: [{ id: "ale-2g", name: "ALE 2G" }] },
-  { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }, { id: "wefax", name: "Weather fax" }] },
+  { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }, { id: "hamdrm", name: "HamDRM (digital)" }, { id: "wefax", name: "Weather fax" }] },
   { label: "Digital voice", modes: [{ id: "freedv", name: "FreeDV" }] },
   { label: "Time signals", modes: [{ id: "wwv", name: "WWV and WWVH" }] },
 ]
@@ -442,6 +443,9 @@ export function readingSince(reading: Reading, offer: Offer | null): Reading {
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
 
+/** Pictures from person to person, which have their own panel. */
+export const isPictures = (mode: string) => mode === "sstv" || mode === "hamdrm"
+
 /** The modes that have contests, and whose messages are given to the station. */
 export const isFt = (mode: string) => mode === "ft8" || mode === "ft4"
 
@@ -481,6 +485,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   if (s.mode === "ax100") return { kind: "frames" }
   if (s.mode === "hades") return { kind: "hades" }
   if (s.mode === "sstv") return { kind: "pictures" }
+  if (s.mode === "hamdrm") return { kind: "hamdrm" }
   if (s.mode in HELL) return { kind: "letters", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)) }
   if (s.mode === "wefax") return { kind: "fax", ...fax }
   if (s.mode === "freedv") return { kind: "voice", speaker: s.speaker, radio: s.output }
@@ -507,7 +512,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (s.mode === "freedv") return "Digital voice is receive only"
   if (s.mode === "wwv") return "Time signals are receive only"
   if (s.mode === "wefax") return "Weather charts are receive only"
-  if (s.mode === "sstv") return "To transmit a picture, press Send a picture"
+  if (isPictures(s.mode)) return "To transmit a picture, press Send a picture"
   if (isPacket(s.mode)) return "Packet is receive only here. To send messages, open Mail"
   if (!isOne(s.mode) && !isPeriods(s.mode)) return "Choose one mode, or click a signal first"
   if (s.running && s.source === "test") return "Test signals are on, so transmitting is off"
@@ -534,8 +539,8 @@ export function whyNotPicture(s: Settings, seconds: number): string | null {
 }
 
 /** A picture with what is on it, or the tone for tuning. */
-export const pictureOrder = (s: Settings, mode: string, text: string, picture?: string): Order | null =>
-  s.output && { text, mode, ...(picture !== undefined && { picture }), center_hz: 1900, reverse: false, turn: "next", clock_ms: 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
+export const pictureOrder = (s: Settings, mode: string, text: string, picture?: string, parcel?: Parcel): Order | null =>
+  s.output && { text, mode, ...(picture !== undefined && { picture }), ...(parcel && { parcel }), center_hz: 1900, reverse: false, turn: "next", clock_ms: 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
 
 export const orderOf = (s: Settings, text: string, clockMs = 0): Order | null =>
   whyNotSend(s, text) || !s.output

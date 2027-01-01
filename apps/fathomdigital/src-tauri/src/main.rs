@@ -798,6 +798,15 @@ fn rehearse(mode: String, rgb: String) -> Result<String, String> {
     fathomdigital_server::pictures::rehearse(&mode, &rgb)
 }
 
+/// Seconds to send a digital picture of so many bytes. Nothing is sent.
+#[tauri::command(async)]
+fn parcel_seconds(
+    parcel: fathomdigital_server::hamdrm::Parcel,
+    bytes: usize,
+) -> Result<f64, String> {
+    parcel.seconds(bytes)
+}
+
 /// An ICS 213 general message as text, from its fields and `message`.
 #[tauri::command(async)]
 fn form_text(fields: BTreeMap<String, String>) -> Result<String, String> {
@@ -1073,6 +1082,7 @@ fn main() {
             form_text,
             read_form,
             rehearse,
+            parcel_seconds,
             mail,
             winlink,
             winlink_read,

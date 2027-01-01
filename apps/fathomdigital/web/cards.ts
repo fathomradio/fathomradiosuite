@@ -1,6 +1,7 @@
 // Cards for slow-scan pictures: what is on them, and what they say to whom.
 // Places and sizes are shares of the picture, so a card fits every format.
 
+import { DIGITAL_FORMATS } from "./digital.ts"
 import { toBase64 } from "./keep.ts"
 import { readAll, saveAll } from "./store.ts"
 import { bandOf, utcMinute } from "./shots.ts"
@@ -47,6 +48,8 @@ export const FORMATS: Record<string, readonly [name: string, width: number, heig
   "fax480": ["FAX480", 512, 480, 138.6],
 }
 export type Format = keyof typeof FORMATS
+/** The same for a digital picture too. */
+export const formatOf = (format: Format) => FORMATS[format] ?? DIGITAL_FORMATS[format]!
 
 export const STAGES = { cq: "CQ", reply: "Reply", report: "Report", end: "73" } as const
 export type Stage = keyof typeof STAGES
@@ -127,7 +130,7 @@ export function filled(contact: Fields, known: Known): { contact: Fields; said: 
 export const knownFields = (ms: number, dialHz: number | null, format: Format): Fields => {
   const utc = utcMinute(ms)
   const band = dialHz ? bandOf(dialHz) : null
-  return { ...(band && { band }), ...(dialHz && { mhz: (dialHz / 1e6).toFixed(3) }), mode: FORMATS[format]![0], date: utc.slice(0, 10), time: utc.slice(11) }
+  return { ...(band && { band }), ...(dialHz && { mhz: (dialHz / 1e6).toFixed(3) }), mode: formatOf(format)[0], date: utc.slice(0, 10), time: utc.slice(11) }
 }
 
 /**

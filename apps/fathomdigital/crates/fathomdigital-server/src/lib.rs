@@ -17,6 +17,7 @@ pub mod base64;
 mod bind;
 pub mod compose;
 pub mod draft;
+pub mod hamdrm;
 pub mod mail;
 mod messages;
 mod named;

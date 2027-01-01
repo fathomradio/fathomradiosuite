@@ -26,6 +26,7 @@ use fathomdigital_modes::{ft_mode, jt_mode};
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
 
+use crate::hamdrm::Parcel;
 use crate::pictures;
 use crate::receive::{now_ms, Keyboard, MAX_CLOCK_MS};
 use crate::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
@@ -77,6 +78,9 @@ pub struct Order {
     /// the size of the mode. `text` then only says what is on it.
     #[serde(default)]
     pub picture: Option<String>,
+    /// For a digital picture, how it is sent. `picture` is then its file.
+    #[serde(default)]
+    pub parcel: Option<Parcel>,
     /// Name the mode with its RSID first. A mode without a number has none.
     #[serde(default)]
     pub announce: bool,
@@ -127,6 +131,11 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
     }
     if order.mode == TUNE {
         return Ok(tone(rate));
+    }
+    if order.mode == "hamdrm" {
+        let file = order.picture.as_deref().ok_or("there is no picture")?;
+        let parcel = order.parcel.as_ref().ok_or("there is no picture")?;
+        return parcel.audio(file, rate);
     }
     if let Some(mode) = SstvMode::named(&order.mode) {
         let rgb = order.picture.as_deref().ok_or("there is no picture")?;
@@ -443,6 +452,26 @@ mod tests {
             assert!(why.contains(words), "{why}");
         }
         assert_eq!(keys(&fake), 1);
+    }
+
+    #[test]
+    fn a_digital_picture_goes_out_as_a_file() {
+        let mut order = Order {
+            mode: "hamdrm".into(),
+            picture: Some(crate::base64::encode(&[7; 900])),
+            ..order("HamDRM: CQ N0CALL")
+        };
+        assert!(encode(&order, SampleRate::HZ_48K).is_err());
+        order.parcel = Some(Parcel {
+            robustness: 'b',
+            points: 16,
+            spare: 1,
+            call: "N0CALL".into(),
+            name: "cq.jpg".into(),
+        });
+        let pcm = encode(&order, SampleRate::HZ_48K).unwrap();
+        let told = order.parcel.as_ref().unwrap().seconds(900).unwrap();
+        assert!((pcm.len() as f64 / 48_000.0 - told).abs() < 0.01);
     }
 
     #[test]

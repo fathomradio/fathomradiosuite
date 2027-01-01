@@ -1,6 +1,7 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
+import type { Parcel } from "./digital.ts"
 import type { RecordingEntry } from "@fathom/ui/recordings"
 import type { BandMarker } from "@fathom/waterfall"
 import type { Known } from "./cards.ts"
@@ -24,6 +25,8 @@ export type Reading =
   | { kind: "frames" }
   | { kind: "hades" }
   | { kind: "pictures" }
+  /** HamDRM. */
+  | { kind: "hamdrm" }
   /** The kinds of Hell. */
   | { kind: "letters"; mode: string; center_hz: number }
   /** Weather charts. A new `order` starts one that is being sent already, or without `start` ends the one under way. */
@@ -75,6 +78,11 @@ export type Heard =
   /** The same `message` comes again when there is more of it. */
   | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }
   | { type: "page"; mode: "pocsag" | "ale-2g" | "funcube" | "ax100" | "hades"; title: string; text: string; at_ms: number }
+  /** A digital picture's signal is there. About once a second. The call is empty until all of it came. */
+  | { type: "digital_signal"; call: string; robustness: string; wide: boolean; points: number; snr_db: number; off_hz: number; /** The newest data was whole. */ good: boolean; audio: boolean }
+  /** More of a file in it came, or nothing more comes. Only a whole one has an image in base64, a text, or why it has neither. */
+  | { type: "digital_file"; file: number; name: string; parts: number; of: number | null; whole: boolean; over: boolean; at_ms: number; image: string | null; text: string | null; why: string | null }
+  | { type: "digital_lost" }
   /** A slow-scan picture begins. `picture` names it. */
   | { type: "picture"; picture: number; name: string; width: number; height: number; /** Without one, its top is missing. */ header: boolean; /** How much too high it is. */ off_hz: number; started_ms: number }
   /** `rgb` is red, green and blue in base64. */
@@ -155,6 +163,8 @@ export type Order = {
   rigctld: string | null
   /** For slow-scan pictures: red, green and blue in base64. */
   picture?: string
+  /** How a digital picture is sent. `picture` is then its file. */
+  parcel?: Parcel
   /** Name the mode with its RSID first. */
   announce?: boolean
   max_tx_s: number
@@ -377,6 +387,8 @@ export interface Backend {
   periodText(mode: string, heard: { text: string; snrDb: number } | null, contest: Contest | null): Promise<{ to: string; text: string }>
   /** What a receiver makes of a picture through noise. Nothing is sent. */
   rehearse(mode: string, rgb: string): Promise<string>
+  /** Seconds to send a digital picture of so many bytes. */
+  parcelSeconds(parcel: Parcel, bytes: number): Promise<number>
   /** An ICS 213 general message as text. */
   formText(fields: Record<string, string>): Promise<string>
   /** The first ICS 213 general message in a text. */
@@ -464,6 +476,7 @@ export async function connect(): Promise<Backend> {
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
     periodText: (mode, heard, contest) => invoke("period_text", { mode, heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest }),
     rehearse: (mode, rgb) => invoke("rehearse", { mode, rgb }),
+    parcelSeconds: (parcel, bytes) => invoke("parcel_seconds", { parcel, bytes }),
     formText: (fields) => invoke("form_text", { fields }),
     readForm: (text) => invoke("read_form", { text }),
     mail: (ask) => invoke("mail", { ask }),

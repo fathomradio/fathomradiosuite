@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } 
 import { Button, cn } from "@fathom/ui"
 
 import type { Backend, Macros } from "./api.ts"
-import { addLayer, backRect, fill, filled, FONTS, FORMATS, knownFields, LARGEST_FILE, MOST_CARDS, MOST_LAYERS, parseCards, readCards, reorder, rgbText, saveCards, STAGES, wordsOf, writeCards, type Card, type Fields, type Format, type Layer, type NewLayer, type Stage } from "./cards.ts"
+import { addLayer, backRect, fill, filled, FONTS, formatOf, FORMATS, knownFields, LARGEST_FILE, MOST_CARDS, MOST_LAYERS, parseCards, readCards, reorder, rgbText, saveCards, STAGES, wordsOf, writeCards, type Card, type Fields, type Format, type Layer, type NewLayer, type Stage } from "./cards.ts"
+import { DIGITAL_FORMATS, parcelName, POINTS, ROBUSTNESS, SPARE, type Parcel } from "./digital.ts"
+import { toBase64 } from "./keep.ts"
 import type { Progress } from "./Composer.tsx"
 import { FIELD } from "./Layer.tsx"
 import { PowerLine } from "./PowerLine.tsx"
@@ -35,7 +37,7 @@ async function shrink(file: Blob): Promise<Blob> {
 
 /** Paint a card in the size of a format. */
 async function paint(card: Card, format: Format, fields: Fields, received: Shot | undefined, editing: boolean): Promise<HTMLCanvasElement> {
-  const [, w, h] = FORMATS[format]!
+  const [, w, h] = formatOf(format)
   // Everything is loaded first, so that nothing is drawn out of order.
   const back = card.back.image && (await bitmapOf(card.back.image))
   const images = new Map<number, CanvasImageSource & { width: number; height: number }>()
@@ -94,15 +96,18 @@ async function paint(card: Card, format: Format, fields: Fields, received: Shot 
 
 const CONTACT = [["call", "Call"], ["report", "Report"], ["grid", "Grid"], ["name", "Name"], ["place", "Location"]] as const
 
-/** Write a card and send it as a slow-scan picture. Send is pressed for each one. */
-export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, progress, now, onBack }: {
-  backend: Pick<Backend, "macros" | "lookUp" | "radioPower" | "rehearse" | "stopSending" | "pickSave" | "saveText">
+/** Write a card and send it as a slow-scan or digital picture. Send is pressed for each one. */
+export function CardPanel({ backend, digital, shots, dialHz, whyNot, onSend, onTune, progress, now, onBack }: {
+  backend: Pick<Backend, "macros" | "lookUp" | "radioPower" | "rehearse" | "stopSending" | "pickSave" | "saveText" | "parcelSeconds">
+  /** Send HamDRM, not slow-scan. */
+  digital: boolean
   /** Oldest first. */
   shots: Shot[]
   dialHz: number | null
   /** Why a transmission of so many seconds cannot be sent now, or null. */
   whyNot: (seconds: number) => string | null
-  onSend: (format: Format, rgb: string, words: string) => void
+  /** With how to send it, `picture` is a JPEG file. Otherwise it is red, green and blue. */
+  onSend: (format: Format, picture: string, words: string, parcel?: Parcel) => void
   onTune: () => void
   progress: Progress
   now: number
@@ -111,7 +116,11 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
   const [cards, setCards] = useState<Card[] | null>(null)
   const [key, setKey] = useState(1)
   const [picked, setPicked] = useState<number | "back">("back")
-  const [format, setFormat] = useState<Format>("martin-1")
+  const [format, setFormat] = useState<Format>(digital ? "hamdrm-320" : "martin-1")
+  const [form, setForm] = useState<Pick<Parcel, "robustness" | "points" | "spare">>({ robustness: "b", points: 16, spare: 0 })
+  const [quality, setQuality] = useState(0.5)
+  /** Bytes and seconds of the digital picture as it is now. */
+  const [load, setLoad] = useState<{ bytes: number; seconds: number } | null>(null)
   const [mine, setMine] = useState<Macros["station"]>({})
   const [contact, setContact] = useState<Fields>({})
   const latest = useRef(contact)
@@ -149,18 +158,37 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
   const received = shots.findLast(isWhole)
   const minute = Math.floor(now / 60_000) * 60_000
   const fields = useMemo<Fields>(() => ({ mycall: mine.mycall, mygrid: mine.mygrid, myname: mine.myname, ...contact, ...knownFields(minute, dialHz, format) }), [mine, contact, minute, dialHz, format])
-  const [name, width, height, seconds] = FORMATS[format]!
+  const [name, width, height, fixed] = formatOf(format)
+  const seconds = digital ? (load?.seconds ?? 0) : fixed
+  const jpeg = async (canvas: HTMLCanvasElement) => new Promise<Blob>((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(Error("The picture could not be made"))), "image/jpeg", quality))
+  const parcel = (): Parcel => ({ ...form, call: mine.mycall?.trim() ?? "", name: parcelName(mine.mycall?.trim() ?? "", Date.now()) })
   useEffect(() => {
     if (!card) return
     let old = false
     setTrial(null)
-    paint(card, format, fields, received, !clean).then((canvas) => {
+    // As it goes out, a digital picture shows what the packing costs.
+    const look = async () => {
+      const canvas = await paint(card, format, fields, received, !clean)
+      return digital && clean ? createImageBitmap(await jpeg(canvas)) : canvas
+    }
+    look().then((canvas) => {
       if (!old) view.current?.getContext("2d")?.drawImage(canvas, 0, 0)
     })
+    // The time depends on how small the picture can be packed.
+    const timer = digital && setTimeout(async () => {
+      try {
+        const { size } = await jpeg(await paint(card, format, fields, received, false))
+        const seconds = await backend.parcelSeconds(parcel(), size)
+        if (!old) setLoad({ bytes: size, seconds })
+      } catch (e) {
+        if (!old) setSaid(String(e))
+      }
+    }, 300)
     return () => {
       old = true
+      if (timer) clearTimeout(timer)
     }
-  }, [card, format, fields, received, clean])
+  }, [card, format, fields, received, clean, digital, form, quality])
   const change = useCallback((part: (card: Card) => Partial<Card>) => setCards((all) => all && all.map((c) => (c.key === (card?.key ?? 0) ? { ...c, ...part(c) } : c))), [card?.key])
   if (!cards || !card) return null
   const layer = card.layers.find((l) => l.id === picked)
@@ -204,12 +232,22 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
       setSaid(e instanceof Error ? e.message : String(e))
     }
   }
+  const painted = () => paint(card, format, { ...fields, ...knownFields(Date.now(), dialHz, format) }, received, false)
   const finished = async () => {
-    const canvas = await paint(card, format, { ...fields, ...knownFields(Date.now(), dialHz, format) }, received, false)
+    const canvas = await painted()
     return rgbText(canvas.getContext("2d")!.getImageData(0, 0, width, height).data)
   }
   const words = wordsOf(card, fields)
-  const why = whyNot(seconds + 2)
+  const why = digital && !mine.mycall?.trim() ? "Your callsign is not set. Enter it in Settings, under Station." : digital && !load ? "Measuring the picture…" : whyNot(seconds + 2)
+  const title = `${name}: ${words.replace(/\s+/g, " ")}`.trim()
+  const transmit = async () => {
+    if (!digital) return onSend(format, await finished(), title)
+    try {
+      onSend("hamdrm", await toBase64(await jpeg(await painted())), title, parcel())
+    } catch (e) {
+      setSaid(String(e))
+    }
+  }
   const unnamed = !mine.mycall?.trim() ? "Your callsign is not set. Enter it in Settings, under Station." : !words.toUpperCase().includes(mine.mycall.trim().toUpperCase()) ? "Your callsign is not in the text of this card." : null
   const simulate = async () => {
     setSaid("Making the preview…")
@@ -283,21 +321,32 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
         }}
         onPointerMove={move} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)} />
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Format" className={FIELD} value={format} onChange={(e) => setFormat(e.target.value)}>
-          {Object.entries(FORMATS).map(([id, [label, , , s]]) => <option key={id} value={id}>{label}, {Math.round(s)} s</option>)}
+        <select aria-label={digital ? "Picture size" : "Format"} className={FIELD} value={format} onChange={(e) => setFormat(e.target.value)}>
+          {digital ? Object.entries(DIGITAL_FORMATS).map(([id, [, w, h]]) => <option key={id} value={id}>{w} by {h}</option>) : Object.entries(FORMATS).map(([id, [label, , , s]]) => <option key={id} value={id}>{label}, {Math.round(s)} s</option>)}
         </select>
         {format === "fax480" && <span className="text-muted">Sent in shades of gray</span>}
         {progress ? (
           <Button size="sm" variant="outline" title="Esc" onClick={() => backend.stopSending().catch(() => {})}>Stop transmitting</Button>
         ) : (
           <>
-            <Button size="sm" disabled={why !== null} title={why ?? "Transmits this picture once."} onClick={() => finished().then((rgb) => onSend(format, rgb, `${name}: ${words.replace(/\s+/g, " ")}`.trim()))}>Transmit picture</Button>
+            <Button size="sm" disabled={why !== null} title={why ?? "Transmits this picture once."} onClick={() => void transmit()}>Transmit picture</Button>
             <Button size="sm" variant="outline" disabled={whyNot(30) !== null} title="Transmits a 1900 Hz tone for at most 30 seconds, for adjusting the radio" onClick={onTune}>Tune carrier</Button>
           </>
         )}
-        <Button size="sm" variant="ghost" onClick={simulate}>Preview weak signal</Button>
+        {!digital && <Button size="sm" variant="ghost" onClick={simulate}>Preview weak signal</Button>}
         <label className="flex items-center gap-1"><input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />As transmitted</label>
       </div>
+      {digital && (
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1">Mode<select className={FIELD} value={form.robustness} onChange={(e) => setForm({ ...form, robustness: e.target.value as Parcel["robustness"] })}>{ROBUSTNESS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+            <label className="flex items-center gap-1">Speed<select className={FIELD} value={form.points} onChange={(e) => setForm({ ...form, points: Number(e.target.value) as Parcel["points"] })}>{POINTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+            <label className="flex items-center gap-1" title="How much of the picture may be lost on the way. More takes longer.">Spare parts<select className={FIELD} value={form.spare} onChange={(e) => setForm({ ...form, spare: Number(e.target.value) })}>{SPARE.map((label, n) => <option key={label} value={n}>{label}</option>)}</select></label>
+          </div>
+          {slide("Quality", quality, 0.1, 0.95, setQuality)}
+          <p className="text-muted">{load ? `${(load.bytes / 1000).toFixed(1)} kB, ${Math.round(load.seconds)} s to transmit` : "Measuring the picture…"}</p>
+        </div>
+      )}
       <p role="status" className={cn(progress ? "text-amber" : "text-muted")}>{progress === "asking" ? "Waiting for the transmitter…" : left !== null ? `Sending, ${left} s left` : said || why || unnamed || "Ready"}</p>
       <PowerLine backend={backend} busy={progress !== null} />
       {trial && (

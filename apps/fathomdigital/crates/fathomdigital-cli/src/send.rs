@@ -188,6 +188,7 @@ fn send_period(
         },
         rigctld: options.rigctld,
         picture: None,
+        parcel: None,
         announce: false,
         max_tx_s: options.max_tx.as_secs(),
     };
