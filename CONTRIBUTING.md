@@ -72,7 +72,7 @@ Comments and operator-facing text say what the code does. They use the suite's o
 
 [CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run both groups locally before opening a PR.
 
-Use stable Rust and the platform sound headers for `cpal` (`pkg-config` and `libasound2-dev` on Debian or Ubuntu). Tests need loopback sockets. Installing `rigctld` enables the Hamlib dummy radio test. To match CI, install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`.
+Use stable Rust and the platform sound headers for `cpal` (`pkg-config` and `libasound2-dev` on Debian or Ubuntu). The `soapy` line also needs `libsoapysdr-dev`. Tests need loopback sockets. Installing `rigctld` enables the Hamlib dummy radio test. To match CI, install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`.
 
 ```bash
 cargo fmt --check
@@ -82,6 +82,7 @@ cargo clippy -p fathom-audio --features alsa-direct,input-gain --all-targets -- 
 cargo test -p fathom-audio --features alsa-direct,input-gain
 cargo clippy -p fathom-rig --all-targets -- -D warnings
 cargo test -p fathom-rig
+cargo clippy -p fathom-receivers --all-targets --features soapy -- -D warnings
 cargo deny check
 ```
 

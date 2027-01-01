@@ -27,7 +27,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libsoapysdr-dev
       - name: Format
         run: cargo fmt --check
       - name: Clippy
@@ -42,6 +42,8 @@ jobs:
         run: |
           cargo clippy -p fathom-rig --all-targets -- -D warnings
           cargo test -p fathom-rig
+      - name: Receivers through SoapySDR
+        run: cargo clippy -p fathom-receivers --all-targets --features soapy -- -D warnings
       - name: Station on 32-bit ARM
         run: |
           rustup target add armv7-unknown-linux-gnueabihf

@@ -13,6 +13,7 @@ members = [
     "crates/fathom-client",
     "crates/fathom-voice",
     "crates/fathom-stream",
+    "crates/fathom-receivers",
     "crates/fathom-recordings",
     "crates/fathom-gateway",
     "crates/fathom-pairing",
