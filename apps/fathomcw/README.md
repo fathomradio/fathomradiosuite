@@ -149,7 +149,7 @@ This has been tested with a simulated station only. Try it into a dummy load fir
 
 ## Desktop app (macOS, Windows and Linux)
 
-The desktop app is the web UI in a native window. The macOS, Windows and Linux builds run the same page. A sound card that the app reads itself is decoded in native code on one thread per core less one, so a crowded band does not fall behind; the waterfall, recordings and the webview's own microphone capture still run as WebAssembly. On Linux the window uses WebKitGTK and installs from a `.deb` or an AppImage. The desktop app opens no web port; nothing on the network can load the page. The window size and position are restored on the next launch.
+The desktop app is the web UI in a native window. The macOS, Windows and Linux builds run the same page. A sound card that the app reads itself is decoded in native code on one thread per core less one, so a crowded band does not fall behind; the waterfall, recordings and the webview's own microphone capture still run as WebAssembly. On Linux the window uses WebKitGTK and installs from a `.deb` or an AppImage. The AppImage also runs on Arch Linux with `pipewire` installed, and an `.rpm` built with `--bundles rpm` runs on Fedora 45 and openSUSE Tumbleweed. The desktop app opens no web port; nothing on the network can load the page. The window size and position are restored on the next launch.
 
 **Going offline.** **Stay offline**, under Settings → System in the desktop app, pauses PSK Reporter and the check for updates at once, and is kept for the next start. Spots that wait to be reported are dropped. What was on stays chosen. Everything else goes on.
 

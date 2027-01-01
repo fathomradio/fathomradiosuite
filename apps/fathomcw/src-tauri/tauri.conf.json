@@ -70,7 +70,7 @@
         "desktopTemplate": "linux/fathom.desktop"
       },
       "rpm": {
-        "depends": ["hamlib", "alsa-lib", "openssl-libs", "pipewire-libs"],
+        "depends": ["libhamlib.so.4()(64bit)", "libasound.so.2()(64bit)", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)", "libpipewire-0.3.so.0()(64bit)"],
         "desktopTemplate": "linux/fathom.desktop"
       }
     },
