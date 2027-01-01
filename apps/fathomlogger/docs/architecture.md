@@ -409,6 +409,10 @@ It sends nothing else after its hello: no claim, no dial or split request, no PT
 
 `streets.rs` asks OpenFreeMap for pieces of the street map and keeps them in `streets.sqlite` beside the logbook, never in it. The file is made with the first piece. Every request goes through `services::agent`, so **Stay offline** holds it back, and at most four run at once. An area has at most 1,000 pieces and 48 MB and is only downloaded when the operator asks, within [OpenFreeMap's terms](https://openfreemap.org/tos/). Pieces outside of areas make room for newer ones above 200 MB, and one older than 60 days is asked for again when it is shown. `@fathom/map` reads and draws them. `web/backdrop.ts` puts them over the relief of `@fathom/map/relief-map`, for the window and for `ScreenFeed`.
 
+### Map as video
+
+`fathomlogger-video` turns pictures into H.264 in an MPEG transport stream, for programs on the same computer. It listens on 127.0.0.1 only, from port 7350 up, and answers two addresses that hold a random part of 24 characters: one endless stream, and a playlist with pieces of two seconds for HTTP Live Streaming. Everything else gets no answer with content. The random part is in `video-key` beside the logbook. The window draws the map and the list and hands over a PNG at most every two seconds; a picture of another size is refused. The encoder, openh264, is built from source on every system and runs only while somebody watches.
+
 ### Voice
 
 `sound.rs` holds the arithmetic: one channel at 16 kHz, levels, a microphone's filters, trimming and WAV files. `voice.rs` holds the settings, the last minutes, the recordings and the messages, and one thread (`Engine`) that has the sound cards open through `fathom-audio`. The thread compares what is open with what is wanted every 25 ms, so a switch in the panel or a replay that ends closes its device.

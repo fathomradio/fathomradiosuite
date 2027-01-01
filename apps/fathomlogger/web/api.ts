@@ -1040,6 +1040,17 @@ export type StreetEnd = { id: number; cut: number; stopped: boolean; problem: st
 export type StreetBounds = { south: number; north: number; west: number; east: number }
 export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
 
+/** Lines of the picture and pictures in a second. */
+export type VideoShape = { lines: number; rate: number }
+export type VideoView = {
+  /** One endless MPEG transport stream. */
+  stream: string
+  /** HTTP Live Streaming. */
+  list: string
+  watching: number
+  problem: string | null
+}
+
 export interface Backend {
   /** What the window shows, as a PNG. */
   windowPicture(): Promise<Blob>
@@ -1143,6 +1154,13 @@ export interface Backend {
   /** Null is the usual station. */
   radiosChoose(name: string | null): Promise<void>
   screensStop(): Promise<void>
+  /** Stream the map as video on this computer. `fresh` gives the stream a new address. */
+  videoStart(setup: VideoShape, fresh: boolean): Promise<void>
+  videoStop(): Promise<void>
+  /** Null while it is off. */
+  videoView(): Promise<VideoView | null>
+  /** A PNG picture of the chosen size, as a data address. */
+  videoShow(picture: string): Promise<void>
   /** Null while it is off. */
   screensView(): Promise<ScreensView | null>
   /** This computer alone first, then its private addresses. */
@@ -1555,6 +1573,10 @@ async function tauriBackend(): Promise<Backend> {
     radiosChoose: (name) => invoke("radios_choose", { name }),
     screensStop: () => invoke("screens_stop"),
     screensView: () => invoke("screens_view"),
+    videoStart: (setup, fresh) => invoke("video_start", { setup, fresh }),
+    videoStop: () => invoke("video_stop"),
+    videoView: () => invoke("video_view"),
+    videoShow: (picture) => invoke("video_show", { picture }),
     screensAddresses: () => invoke("screens_addresses"),
     screensShow: (map, spots) => invoke("screens_show", { map, spots }),
     screensInvite: (open) => invoke("screens_invite", { open }),

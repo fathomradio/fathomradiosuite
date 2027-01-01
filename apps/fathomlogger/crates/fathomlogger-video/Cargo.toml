@@ -1,0 +1,19 @@
+[package]
+name = "fathomlogger-video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The map and the spot list as a video stream"
+readme = "../../README.md"
+
+# No station, rig, log or IPC crate here: a stream gives no way to a radio or
+# to the log.
+[dependencies]
+# Cisco's encoder (BSD-2-Clause), built from its source with the app.
+openh264 = "0.9"
+getrandom = "0.4"
+serde = { workspace = true }
+
+[lints]
+workspace = true

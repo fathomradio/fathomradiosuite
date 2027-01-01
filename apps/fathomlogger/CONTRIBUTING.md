@@ -103,7 +103,7 @@ npm test
 npm run build
 ```
 
-Use [Rust 1.97.0](rust-toolchain.toml) and a C compiler for bundled SQLite. The tests need no external services. Install cargo-deny separately with `cargo +stable install cargo-deny --locked` if needed. Run the following with the project toolchain.
+Use [Rust 1.97.0](rust-toolchain.toml) and a C and C++ compiler, for the bundled SQLite and video encoder. The tests need no external services. Install cargo-deny separately with `cargo +stable install cargo-deny --locked` if needed. Run the following with the project toolchain.
 
 ```bash
 cargo fmt --all -- --check

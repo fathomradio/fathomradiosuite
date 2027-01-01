@@ -36,7 +36,7 @@ import type {
   LiveView,
   ScreenLine,
   ScreenShow,
-  PageLog, ScreensView,
+  PageLog, ScreensView, VideoShape, VideoView,
   Logged,
   Problem,
   Profile,
@@ -1385,7 +1385,20 @@ function previewScreens() {
   let view: ScreensView | null = null
   let page: PageLog = "nothing"
   let looks = 0
+  let video: VideoView | null = null
   return {
+    async videoStart(_setup: VideoShape, fresh: boolean) {
+      const at = `http://127.0.0.1:7350/${fresh ? "5a0c7714be92d3f8610ab4c9" : "3f9a2b7c5d1e8046aa93c27f"}`
+      video = { stream: `${at}/map.ts`, list: `${at}/map.m3u8`, watching: 1, problem: null }
+    },
+    async videoStop() {
+      video = null
+    },
+    videoView: async () => video,
+    async videoShow(picture: string) {
+      const kept = window as unknown as { previewVideo?: string }
+      kept.previewVideo = picture
+    },
     async radiosLook() {
       return { chosen: null, radios: [], problem: null }
     },

@@ -1141,7 +1141,15 @@ No request from a screen can tune, correct or delete anything. On a network the
 page is encrypted, at a private address only, and this computer makes the certificate itself.
 The browser warns about that once. Compare the fingerprint first. Some TVs refuse such a
 page or have no browser. Connect a small computer to the TV then, or use a tablet.
-Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built.
+Casting with Chromecast, AirPlay, Roku or DLNA is not built.
+
+**Map as video**, in the same window, makes the map and the spot list a video for a program on this
+computer, such as VLC or OBS Studio. Turn it on, copy one of the two addresses and open it in that
+program. Use **Stream** for recording and the shortest delay, and **Playlist** for a web player.
+The size goes from 480 to 2160 lines and the speed from 1 to 30 pictures in a second. More of
+both costs more work for the computer. The video has no sound, runs while FathomLogger is open, and
+is only made while something plays it. Nothing outside this computer can open it. The address holds a secret part
+and stays the same after a restart. **Make a new address** shuts out programs that know the old one.
 
 ## Help
 
@@ -1320,6 +1328,7 @@ crates/fathomlogger-spots    de-duplication, needed entities, QSY
 crates/fathomlogger-sync     offline queue, retry, conflicts
 crates/fathomlogger-live     club log exchange over a private network
 crates/fathomlogger-screens  the map and the spots on other screens
+crates/fathomlogger-video    the map as a video stream
 crates/fathomlogger-ipc      suite bus and the WSJT-X UDP codec
 crates/fathomlogger-cli      profile, parks, summits, import, search, export, check-adif, cabrillo, from-cabrillo, validate
 docs/                        architecture, roadmap, shared UI contract
@@ -1332,7 +1341,7 @@ The crate graph is in [docs/architecture.md](docs/architecture.md).
 On Linux the desktop window also needs ALSA's development files (`libasound2-dev` on
 Debian and Ubuntu), for the voice panel.
 
-Rust 1.97, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
+Rust 1.97, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C and C++ compiler is required, because SQLite and the video encoder are built with the crates. No system SQLite package is required.
 
 Set up [access to the shared crates](CONTRIBUTING.md#shared-foundation). Run `cargo test --workspace` to check the logbook engine.
 

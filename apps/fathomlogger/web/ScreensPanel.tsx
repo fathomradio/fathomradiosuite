@@ -4,15 +4,17 @@ import { useEffect, useState } from "react"
 import type { Backend, PageLog, ScreenShow, ScreensView } from "./api.ts"
 import { readViews } from "./mapview.ts"
 import { PAGE_LOGS, screensLine, SHOWS, type ScreensSetup } from "./screens.ts"
+import { VideoSection, type VideoState } from "./VideoStream.tsx"
 import { spokenCode } from "./share.ts"
 
 /** Which screens show the map and the spots, and what each one shows. */
-export function ScreensPanel({ backend, setup, view, problem, field, onSetup, onLook }: {
+export function ScreensPanel({ backend, setup, view, problem, video, field, onSetup, onLook }: {
   backend: Backend
   setup: ScreensSetup
   /** Null while it is off. */
   view: ScreensView | null
   problem: string
+  video: VideoState
   field: string
   onSetup: (next: ScreensSetup) => void
   /** Look again at once. */
@@ -113,6 +115,7 @@ export function ScreensPanel({ backend, setup, view, problem, field, onSetup, on
         </select>
         <span className="text-xs text-muted">Views are saved on the map, under Map options. The bands, modes, lines and colors are the ones chosen there. The spots are the ones in the list here.</span>
       </label>
+      <VideoSection video={video} field={field} />
       <label className="flex flex-col gap-1 border-t border-line pt-4">On the station's page
         <select className={field} value={page ?? "nothing"} disabled={!page} onChange={(e) => void allow(e.target.value as PageLog)}>
           {Object.entries(PAGE_LOGS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}

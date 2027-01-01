@@ -10,6 +10,7 @@ members = [
     "crates/fathomlogger-ipc",
     "crates/fathomlogger-live",
     "crates/fathomlogger-screens",
+    "crates/fathomlogger-video",
     "crates/fathomlogger-cli",
 ]
 

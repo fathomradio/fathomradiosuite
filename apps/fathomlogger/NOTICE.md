@@ -19,6 +19,7 @@ Third-party libraries, data and fonts keep their own licenses and notices.
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 - The outlines of time zones in the map: © OpenStreetMap contributors, under the Open Database License 1.0, [licenses/ODbL-1.0.txt](licenses/ODbL-1.0.txt). They come from [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) by way of the npm package geo-tz, and are simplified. The data and how it was made are in [fathom](https://github.com/fathomradio/fathom/tree/main/packages/map/data).
 - The relief in the map: NOAA ETOPO 2022, under CC0 1.0. The picture from space: NASA Earth Observatory, Blue Marble: Next Generation, in the public domain in the United States.
+- The video encoder: [openh264](https://github.com/cisco/openh264), Copyright (c) 2013, Cisco Systems, under the BSD 2-Clause License, [licenses/openh264-BSD-2-Clause.txt](licenses/openh264-BSD-2-Clause.txt). It is built from its source. The patent cover that Cisco pays for belongs to the library files that Cisco hands out itself, and not to this build.
 - The street map is not part of the program. An operator who turns it on gets it from OpenFreeMap: © OpenMapTiles, data © OpenStreetMap contributors, under the Open Database License 1.0.
 
 ## Contributions under the MIT License
