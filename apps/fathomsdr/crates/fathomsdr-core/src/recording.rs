@@ -10,6 +10,8 @@
 
 use std::fmt;
 
+use fathom_receivers::Native;
+
 /// Complex sample encodings FathomSDR reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Datatype {
@@ -21,6 +23,17 @@ pub enum Datatype {
     Ci16Be,
     Cf32Le,
     Cf32Be,
+}
+
+impl From<Native> for Datatype {
+    fn from(native: Native) -> Self {
+        match native {
+            Native::U8 => Self::Cu8,
+            Native::I8 => Self::Ci8,
+            Native::I16 => Self::Ci16Le,
+            Native::F32 => Self::Cf32Le,
+        }
+    }
 }
 
 impl Datatype {

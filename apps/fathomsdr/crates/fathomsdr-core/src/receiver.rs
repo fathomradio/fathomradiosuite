@@ -14,8 +14,8 @@
 use std::fmt;
 
 use crate::samples::Iq;
-use crate::steady::Steady;
 use crate::stream::Block;
+use fathom_receivers::Steady;
 
 /// How to turn the passband into audio.
 #[derive(Debug, Clone, Copy, PartialEq)]

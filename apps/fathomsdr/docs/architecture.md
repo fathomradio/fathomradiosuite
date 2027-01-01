@@ -39,7 +39,7 @@ Streams to other programs use Fathom's [receive stream contract](https://github.
 
 ### Live sources
 
-`LiveSource` is what a receiver has to provide: read, tune, set the gain, and say what it is set to. It has no way to transmit. `Live` reads one on its own thread and yields the same blocks as a recording. Queued blocks hold about two seconds; when they are full, new blocks are dropped and the receiver is not kept waiting.
+The sources for a KiwiSDR and for SoapySDR, the trait `LiveSource` and the resampler `Steady` are in the foundation crate `fathom-receivers`, which FathomCW uses as well. `LiveSource` is what a receiver has to provide: read, tune, set the gain, and say what it is set to. It has no way to transmit. `Live` reads one on its own thread and yields the same blocks as a recording. Queued blocks hold about two seconds; when they are full, new blocks are dropped and the receiver is not kept waiting.
 
 - A loss, dropped blocks, a retune or a gain change starts a new epoch, marked as a discontinuity. `start_sample` counts only the samples delivered; `utc_ns` includes the time lost.
 - The first 0.15 s after a start or a retune is thrown away while the tuner settles, and with it as many samples as the driver hands over at once (`at_once`), which can be from before.

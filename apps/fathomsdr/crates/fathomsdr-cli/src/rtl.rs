@@ -17,9 +17,9 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-use fathomsdr_core::{decode, Datatype, Iq, LiveRead, LiveSource};
+use fathomsdr_core::{decode, Datatype, Iq, LiveRead, LiveSource, Native};
 
-use crate::supply::Supply;
+use fathom_receivers::Supply;
 
 /// Where `rtl_tcp` listens unless told otherwise.
 pub const USUAL: &str = "127.0.0.1:1234";
@@ -365,7 +365,7 @@ impl LiveSource for RtlSource {
         Ok(())
     }
 
-    fn datatype(&self) -> Datatype {
-        Datatype::Cu8
+    fn native(&self) -> Native {
+        Native::U8
     }
 }

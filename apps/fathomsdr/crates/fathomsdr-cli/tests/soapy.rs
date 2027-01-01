@@ -128,7 +128,7 @@ fn what_cannot_be_received_is_refused() {
             "7e6",
             "1e6",
             &[][..],
-            "choose one of live:soapy=driver=madeup,serial=small live:soapy=",
+            "choose one of driver=madeup,serial=small driver=",
         ),
         (
             "driver=madeup,serial=other",
@@ -139,8 +139,14 @@ fn what_cannot_be_received_is_refused() {
         ),
         (one, "7e6", "500000", &[], "250000, 1000000 to 20000000"),
         (one, "5000", "1e6", &[], "cannot tune there"),
-        (one, "7e6", "1e6", &["--gain", "50"], "--gain 0 to 40"),
-        (one, "7e6", "1e6", &["--ppm", "1"], "has no --ppm"),
+        (one, "7e6", "1e6", &["--gain", "50"], "a gain of 0 to 40"),
+        (
+            one,
+            "7e6",
+            "1e6",
+            &["--ppm", "1"],
+            "cannot correct its oscillator",
+        ),
         (one, "7e6", "1e6", &["--antenna", "C"], "one of: A, B"),
         (one, "7e6", "1e6", &["--direct", "q"], "is for live:rtl"),
         (
@@ -148,14 +154,14 @@ fn what_cannot_be_received_is_refused() {
             "7e6",
             "1e6",
             &["--bias-tee", "on"],
-            "has no --bias-tee",
+            "no switch for a voltage",
         ),
         (
             "driver=madeup,serial=whole",
             "7e6",
             "1e6",
             &["--bias-tee", "on"],
-            "has no --bias-tee",
+            "no switch for a voltage",
         ),
     ] {
         let from = format!("live:soapy={from}");

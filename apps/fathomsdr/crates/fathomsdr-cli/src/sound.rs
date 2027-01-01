@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use fathom_audio::{
     input_devices, input_rates, open_input_with, InputChannels, InputOptions, SpscRing,
 };
-use fathomsdr_core::{Datatype, Iq, LiveRead, LiveSource};
+use fathomsdr_core::{Iq, LiveRead, LiveSource, Native};
 
 use crate::dial::Dial;
 
@@ -180,8 +180,8 @@ impl LiveSource for SoundSource {
         Err("a sound input has no gain. Set the level at the radio or the system".into())
     }
 
-    fn datatype(&self) -> Datatype {
-        Datatype::Cf32Le
+    fn native(&self) -> Native {
+        Native::F32
     }
 }
 
@@ -209,8 +209,8 @@ fn list_sound() -> Result<(), String> {
 pub fn list() -> Result<(), String> {
     let sound = list_sound();
     #[cfg(feature = "soapy")]
-    for line in crate::soapy::list()? {
-        println!("{line}");
+    for (name, label) in fathom_receivers::soapy::list()? {
+        println!("live:soapy={name} | {label}");
     }
     sound
 }

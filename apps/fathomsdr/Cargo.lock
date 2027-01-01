@@ -233,7 +233,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=0368c438f9b4f8cf4af41625b28cfeb9af89bf33#0368c438f9b4f8cf4af41625b28cfeb9af89bf33"
+source = "git+https://github.com/fathomradio/fathom?rev=c2ee05ac8a4362323c11de7a507c21cfb862d98f#c2ee05ac8a4362323c11de7a507c21cfb862d98f"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -242,7 +242,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=0368c438f9b4f8cf4af41625b28cfeb9af89bf33#0368c438f9b4f8cf4af41625b28cfeb9af89bf33"
+source = "git+https://github.com/fathomradio/fathom?rev=c2ee05ac8a4362323c11de7a507c21cfb862d98f#c2ee05ac8a4362323c11de7a507c21cfb862d98f"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -250,7 +250,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=0368c438f9b4f8cf4af41625b28cfeb9af89bf33#0368c438f9b4f8cf4af41625b28cfeb9af89bf33"
+source = "git+https://github.com/fathomradio/fathom?rev=c2ee05ac8a4362323c11de7a507c21cfb862d98f#c2ee05ac8a4362323c11de7a507c21cfb862d98f"
 dependencies = [
  "serde",
  "serde_json",
@@ -258,9 +258,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-receivers"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=c2ee05ac8a4362323c11de7a507c21cfb862d98f#c2ee05ac8a4362323c11de7a507c21cfb862d98f"
+dependencies = [
+ "ctrlc",
+ "num-complex",
+ "soapysdr",
+ "tungstenite",
+]
+
+[[package]]
 name = "fathom-recordings"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=0368c438f9b4f8cf4af41625b28cfeb9af89bf33#0368c438f9b4f8cf4af41625b28cfeb9af89bf33"
+source = "git+https://github.com/fathomradio/fathom?rev=c2ee05ac8a4362323c11de7a507c21cfb862d98f#c2ee05ac8a4362323c11de7a507c21cfb862d98f"
 dependencies = [
  "serde",
  "serde_json",
@@ -269,7 +280,7 @@ dependencies = [
 [[package]]
 name = "fathom-stream"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=0368c438f9b4f8cf4af41625b28cfeb9af89bf33#0368c438f9b4f8cf4af41625b28cfeb9af89bf33"
+source = "git+https://github.com/fathomradio/fathom?rev=c2ee05ac8a4362323c11de7a507c21cfb862d98f#c2ee05ac8a4362323c11de7a507c21cfb862d98f"
 dependencies = [
  "serde",
  "serde_json",
@@ -279,18 +290,15 @@ dependencies = [
 name = "fathomsdr-cli"
 version = "0.1.0"
 dependencies = [
- "ctrlc",
  "fathom-audio",
  "fathom-dsp",
  "fathom-ipc",
+ "fathom-receivers",
  "fathom-recordings",
  "fathom-stream",
  "fathomsdr-core",
- "num-complex",
  "serde_json",
- "soapysdr",
  "tiny_http",
- "tungstenite",
 ]
 
 [[package]]
@@ -298,6 +306,7 @@ name = "fathomsdr-core"
 version = "0.1.0"
 dependencies = [
  "fathom-dsp",
+ "fathom-receivers",
  "fathom-stream",
  "serde_json",
 ]

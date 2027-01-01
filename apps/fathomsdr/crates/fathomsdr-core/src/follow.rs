@@ -7,10 +7,9 @@
 
 use std::time::Duration;
 
-use crate::live::{LiveRead, LiveSource};
-use crate::recording::Datatype;
 use crate::samples::Iq;
 use crate::ReceiverConfig;
+use fathom_receivers::{LiveRead, LiveSource, Native};
 
 /// The outer 5% on each side are left alone.
 const USED: f64 = 0.45;
@@ -84,8 +83,8 @@ impl LiveSource for Converter {
         self.inner.set_gain(gain_db)
     }
 
-    fn datatype(&self) -> Datatype {
-        self.inner.datatype()
+    fn native(&self) -> Native {
+        self.inner.native()
     }
 
     fn at_once(&self) -> usize {

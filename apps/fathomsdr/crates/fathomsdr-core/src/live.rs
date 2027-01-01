@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::recording::Datatype;
-use crate::samples::Iq;
+use fathom_receivers::{Iq, LiveRead, LiveSource, Native};
+
 use crate::stream::{Block, StreamError};
 
 /// Blocks a second.
@@ -35,66 +35,6 @@ const DRIFT_NS: i128 = 100_000_000;
 /// A component from here up counts as clipped. Drivers scale full scale to
 /// a little less than 1.
 const FULL: f32 = 0.99;
-
-/// What one read gave.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LiveRead {
-    /// This many samples, at the start of the buffer.
-    Samples(usize),
-    /// None within the time allowed.
-    Nothing,
-    /// The driver dropped samples since the last read.
-    Lost,
-}
-
-/// A receiver that has been opened and set up.
-pub trait LiveSource: Send {
-    /// Complex samples per second.
-    fn sample_rate(&self) -> f64;
-
-    /// RF centre, Hz. It may change by itself when a radio is tuned at its
-    /// own dial; that starts a new epoch as [`tune`](Self::tune) does.
-    fn center_hz(&self) -> f64;
-
-    /// Gain, dB, unless the receiver sets it itself.
-    fn gain_db(&self) -> Option<f64>;
-
-    /// Wait at most `timeout` for samples.
-    ///
-    /// # Errors
-    ///
-    /// The receiver failed or was removed.
-    fn read(&mut self, buf: &mut [Iq], timeout: Duration) -> Result<LiveRead, String>;
-
-    /// Change the centre.
-    ///
-    /// # Errors
-    ///
-    /// The receiver cannot tune there. It stays where it is and goes on.
-    fn tune(&mut self, center_hz: f64) -> Result<(), String>;
-
-    /// Change the gain, or let the receiver set it itself.
-    ///
-    /// # Errors
-    ///
-    /// The receiver cannot do that. It stays as it is and goes on.
-    fn set_gain(&mut self, gain_db: Option<f64>) -> Result<(), String>;
-
-    /// The smallest type that holds every value the receiver can give.
-    fn datatype(&self) -> Datatype;
-
-    /// How many samples a driver hands over at once, when that takes a good
-    /// part of the time a tuner settles in. So many may still be from before a change.
-    fn at_once(&self) -> usize {
-        0
-    }
-
-    /// Whether the receiver said, since this was last asked, that it was
-    /// overloaded. Only for one that says so beside its samples.
-    fn overloaded(&mut self) -> bool {
-        false
-    }
-}
 
 /// A change to a running receiver.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -555,8 +495,8 @@ impl LiveSource for TestSource {
         Ok(())
     }
 
-    fn datatype(&self) -> Datatype {
-        Datatype::Ci16Le
+    fn native(&self) -> Native {
+        Native::I16
     }
 }
 
@@ -741,8 +681,8 @@ mod tests {
         fn set_gain(&mut self, _: Option<f64>) -> Result<(), String> {
             Ok(())
         }
-        fn datatype(&self) -> Datatype {
-            Datatype::Ci8
+        fn native(&self) -> Native {
+            Native::I8
         }
     }
 

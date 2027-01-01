@@ -13,8 +13,8 @@
 
 use crate::rds::{RadioDataReceiver, StationData};
 use crate::receiver::{stage_factors, whole_rate, Oscillator, Stage};
-use crate::steady::Steady;
 use crate::{Block, Demod, Iq, ReceiverConfig, ReceiverError, VirtualReceiver};
+use fathom_receivers::Steady;
 
 /// Frequency deviation that gives full-scale audio.
 pub const DEVIATION_HZ: f64 = 75_000.0;

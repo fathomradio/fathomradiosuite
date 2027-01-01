@@ -18,11 +18,11 @@ use fathomsdr_core::{
 
 use crate::control::{self, Takes, Turn};
 use crate::dial::Dial;
-use crate::kiwi::{KiwiSource, PASSWORD};
 use crate::last::{self, Last};
 use crate::rtl::{self, Direct, RtlSetup, RtlSource};
 use crate::sound::{Center, SoundSource};
 use crate::{number, open_recording, split_flags, tell, write_new, Flag, USAGE};
+use fathom_receivers::kiwi::{KiwiSource, Visitor};
 
 /// Options of a receiver, which each take a value.
 pub const OPTIONS: [&str; 13] = [
@@ -337,7 +337,7 @@ impl Input {
     pub fn datatype(&self) -> Datatype {
         match self {
             Self::Recording { recording, .. } => recording.datatype,
-            Self::Live { source, .. } => source.datatype(),
+            Self::Live { source, .. } => source.native().into(),
         }
     }
 
@@ -499,6 +499,12 @@ fn receiver(name: &str, setup: &Setup<'_>) -> Result<Opened, String> {
     Ok((Box::new(source), None))
 }
 
+/// How a KiwiSDR sees this program.
+const VISITOR: Visitor<'_> = Visitor {
+    name: "FathomSDR",
+    password_in: "FATHOMSDR_KIWI_PASSWORD",
+};
+
 fn kiwi_at(addr: &str) -> Result<&str, String> {
     match addr {
         "" => Err("say where the KiwiSDR is: live:kiwi=HOST or live:kiwi=HOST:PORT".into()),
@@ -512,7 +518,7 @@ fn through_kiwi(addr: &str, setup: &Setup<'_>) -> Result<Opened, String> {
         return Err("--order is for live:sound".into());
     }
     let remembered = format!("kiwi={addr}");
-    let mut source = KiwiSource::open(addr)?;
+    let mut source = KiwiSource::open(addr, &VISITOR)?;
     let center_hz = setup.center_hz(&remembered, source.sample_rate())?;
     source.start(setup.tuned_hz(center_hz)?, setup.gain_db)?;
     let [name, ..] = source.about();
@@ -542,8 +548,8 @@ pub fn about(from: &str) -> Result<(), String> {
         }
         "kiwi" => {
             let addr = kiwi_at(wanted)?;
-            let mut lines = KiwiSource::open(addr)?.about().to_vec();
-            lines.push(format!("a password goes into {PASSWORD}"));
+            let mut lines = KiwiSource::open(addr, &VISITOR)?.about().to_vec();
+            lines.push(format!("a password goes into {}", VISITOR.password_in));
             (lines, format!("kiwi={addr}"))
         }
         "soapy" => about_soapy(wanted)?,
@@ -558,27 +564,42 @@ pub fn about(from: &str) -> Result<(), String> {
 }
 
 #[cfg(feature = "soapy")]
+use fathom_receivers::soapy::{SoapyDevice, SoapySetup};
+
+#[cfg(feature = "soapy")]
 fn about_soapy(wanted: &str) -> Result<(Vec<String>, String), String> {
-    let (name, args) = crate::soapy::one(wanted)?;
-    Ok((crate::soapy::about(args)?, format!("soapy={name}")))
+    let device = SoapyDevice::open(wanted)?;
+    let about = device.about()?;
+    let itself = if about.sets_gain_itself {
+        ", or automatic"
+    } else {
+        ""
+    };
+    let supplies = if about.supplies { "has" } else { "no" };
+    let lines = vec![
+        about.model,
+        format!("tunes {} Hz, says its driver", about.tunes),
+        format!("takes --rate-in {}", about.rates),
+        format!("gain {} dB{itself}", about.gain),
+        format!("--antenna {}", about.antennas.join(", ")),
+        format!("{supplies} --bias-tee"),
+    ];
+    Ok((lines, format!("soapy={}", device.name)))
 }
 
 #[cfg(feature = "soapy")]
 fn through_soapy(wanted: &str, setup: &Setup<'_>) -> Result<Opened, String> {
-    let (name, args) = crate::soapy::one(wanted)?;
-    let remembered = format!("soapy={name}");
+    let device = SoapyDevice::open(wanted)?;
+    let remembered = format!("soapy={}", device.name);
     let rate = setup.rate()?;
-    let source = crate::soapy::SoapySource::open(
-        args,
-        &crate::soapy::SoapySetup {
-            center_hz: setup.tuned_hz(setup.center_hz(&remembered, rate)?)?,
-            sample_rate: rate,
-            gain_db: setup.gain_db,
-            ppm: setup.ppm,
-            antenna: setup.antenna.clone(),
-            bias_tee: setup.bias_tee,
-        },
-    )?;
+    let source = device.start(&SoapySetup {
+        center_hz: setup.tuned_hz(setup.center_hz(&remembered, rate)?)?,
+        sample_rate: rate,
+        gain_db: setup.gain_db,
+        ppm: setup.ppm.map(f64::from),
+        antenna: setup.antenna.clone(),
+        bias_tee: setup.bias_tee,
+    })?;
     eprintln!("{} | {}", source.name(), gain_words(source.gain_db()));
     tell_supply(setup);
     Ok((setup.converted(Box::new(source)), Some(remembered)))
@@ -621,7 +642,7 @@ pub fn record(from: &str, args: &[String]) -> Result<(), String> {
     let Input::Live { source, .. } = &input else {
         return Err("record takes a live receiver, such as live:test".into());
     };
-    let (datatype, rate) = (source.datatype(), source.sample_rate());
+    let (datatype, rate) = (Datatype::from(source.native()), source.sample_rate());
     let data_path = format!("{base}.sigmf-data");
     if std::path::Path::new(out.as_str()).exists() {
         return Err(format!("{out}: File exists"));

@@ -13,17 +13,13 @@ mod dial;
 mod draft;
 mod help;
 mod hunt;
-mod kiwi;
 mod last;
 mod live;
 mod pipe;
 mod rtl;
 mod serve;
 mod simulate;
-#[cfg(feature = "soapy")]
-mod soapy;
 mod sound;
-mod supply;
 mod tell;
 mod window;
 

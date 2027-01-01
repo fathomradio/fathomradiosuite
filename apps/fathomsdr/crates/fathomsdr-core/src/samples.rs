@@ -2,8 +2,7 @@
 
 use crate::recording::Datatype;
 
-/// One complex sample, I then Q, scaled so full scale is about ±1.
-pub type Iq = [f32; 2];
+pub use fathom_receivers::Iq;
 
 /// Decode whole samples from `bytes`. Returns the samples and how many were
 /// clipped: a component at the integer full-scale code, or a float component
