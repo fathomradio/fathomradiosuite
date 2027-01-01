@@ -773,14 +773,6 @@ const CATALOG: &[ModeInfo] = &[
         "Wassilieff, IFKP",
     ),
     m(
-        "fsq",
-        ModeFamily::Keyboard,
-        "FSQ",
-        ModeStatus::Planned,
-        300.0,
-        "Wassilieff, FSQ",
-    ),
-    m(
         "sstv-martin",
         ModeFamily::Image,
         "SSTV Martin",

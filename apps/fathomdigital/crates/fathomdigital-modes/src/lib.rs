@@ -127,7 +127,6 @@ mod tests {
             "hell-smt",
             "hell-cmt",
             "ifkp",
-            "fsq",
             "sstv-martin",
             "sstv-scottie",
             "sstv-robot",

@@ -2,7 +2,7 @@
 
 ## Where things stand
 
-On 2026-12-31.
+On 2027-01-01.
 
 - **Built:** FathomDigital's part of [remote operation](https://github.com/fathomradio/fathom/issues/231), [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230) and [one suite](https://github.com/fathomradio/fathom/issues/233).
 - **Built since then:** the small additions in [#16](https://github.com/fathomradio/fathomdigital/issues/16): notices of its own mail, reading a received form, the multi-tone kinds of Hell, and FAX480 pictures. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
@@ -10,6 +10,7 @@ On 2026-12-31.
 - **Winlink, built on 2026-12-30:** messages with files, and position reports, over the internet, a packet TNC or FathomModem. The internet is off until the operator turns it on. No Winlink server and no radio was tried.
 - **Built on 2026-12-31:** the telemetry, messages and pictures of AMSAT-EA's HADES satellites (the rest of D031), read in recorded passes. AMSAT-EA made them after the GENESIS satellites, which are no longer in orbit.
 - **Waits for a published description:** the amateur parameters of HamDRM.
+- **Decided against on 2027-01-01:** FSQ, because its authors ask developers to contact them first.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
 

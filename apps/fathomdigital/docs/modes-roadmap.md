@@ -83,7 +83,7 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | MT63 | 64 carriers in 500, 1000 or 2000 Hz, each character spread over 32 or 64 symbols. The transmitter and its tables follow the program of the author, Pawel Jalocha (GPL version 2 or later, as in gMFSK); the receiver is our own. In tree: `tones`. Recordings of another program read | `mt63-500-short` … `mt63-2000-long` |
 | Feld-Hell | 17.5 columns a second of 14 half dots, on or off, 122.5 baud. From "Hellschreiber Modes - Technical Specifications" (Greenman, 1998). In tree: `hell`, with a font of its own. The multi-tone kinds are from the same document: `hell-smt` with one tone at a time, 30 dots a second and 30 Hz between rows, and `hell-cmt` with tones together, 20 columns a second and 20 Hz between rows. Slow, FM, Duplo and PSK Hell are not described there | `hell`, `hell-smt`, `hell-cmt` |
 | RSID | 15 tones that name a mode and its place. From "Technical aspects of RS ID and Call ID and use" (Lindecker, 2010); the code was worked out from a recording. In tree: `rsid.rs`. Found in every mode, and sent before a message on request | — |
-| IFKP, FSQ | Published keyboard modes from the same author as DominoEX and Thor | `ifkp`, `fsq` |
+| IFKP | Published keyboard mode from the same author as DominoEX and Thor. FSQ, from that author too, was decided against on 2027-01-01, because its authors ask developers to contact them first | `ifkp` |
 
 Keyboard transmit macros are built, on the command line and in the desktop window. A macro is a saved message. When the operator triggers it, station and contact fields are substituted, including callsign, report, name, grid, and time. A macro runs only on that operator action. Automatic sending and scheduled sending stay out. This is separate from the SSTV card field substitution already listed on the operating checklist.
 
@@ -161,7 +161,7 @@ The [operating checklist](operating-coverage.md) supplies the submode, signal an
 | 0 | This workspace: traits, rings, FFT, catalog, CRC, K=7 code, probe, docs | Probe round-trip, CRC `0x906E`, Viterbi hand vector |
 | 1 | Sound-card backends, GPU waterfall, rigctld or dynamic Hamlib, PSK31, RTTY 45.45/170 | Encoder WAVs for PSK31 and RTTY |
 | 2 | FT8, FT4, WSPR, many slots on one passband. Spot upload stays off by default | One clean vector per mode, then an AWGN set we generate |
-| 3 | Olivia, Contestia, MFSK16, DominoEX, Thor, MT63, Hell, IFKP, FSQ | One variant each, then the rest of the grid |
+| 3 | Olivia, Contestia, MFSK16, DominoEX, Thor, MT63, Hell, IFKP | One variant each, then the rest of the grid |
 | 4 | Analog SSTV families and HF WEFAX | One mode per family, image compared to the encoder's source image |
 | 5 | AX.25/KISS, NAVTEX, SITOR-B, POCSAG, ALE 2G | Frame bytes plus a WAV where the mode is audio |
 | 6 | Winlink B2F over packet and over FathomModem. Done, without a try on the air. External TNC bridges stay bridges | B2F fixture we write from the format description. No live CMS in CI |
