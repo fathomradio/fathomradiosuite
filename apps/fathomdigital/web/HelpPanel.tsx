@@ -17,7 +17,6 @@ const KEYS = [{
   ],
 }] as const
 
-const INTERNET = [{ app: "FathomDigital", feature: "Winlink messages", asks: "The Winlink servers", tells: "Your callsign, proof that you know your password, and the messages you wrote. Winlink messages are not encrypted" }] as const
 
 const START = [
   "Connect your radio's receive audio to this computer. In **Settings**, under **Audio**, choose that audio input. To try the app without a radio, choose **Test signals**.",
@@ -32,7 +31,7 @@ type Props = { open: HelpTab | null; onClose: () => void; version?: string; repo
 
 export const HelpPanel = ({ open, onClose, version, report, log }: Props) => (
   <HelpWindow
-    app="FathomDigital" version={version} start={START} keys={KEYS} desktop={windowZoom !== null} internet={INTERNET} open={open} onClose={onClose}
+    app="FathomDigital" version={version} start={START} keys={KEYS} desktop={windowZoom !== null} open={open} onClose={onClose}
     manual={<Manual articles={MANUAL} storageKey="fathomdigital.help.place" />}
     about={<><SupportReport {...report} name="fathomdigital-report" /><LogView {...log} /></>}
   />
