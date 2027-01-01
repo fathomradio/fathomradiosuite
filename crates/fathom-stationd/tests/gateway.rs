@@ -289,8 +289,12 @@ impl Bench {
         self.lan("/tune", cookie, Some(json!({ "hz": hz, "stamp": stamp })))
     }
 
+    /// Reading the transmit power, `l RFPOWER_METER_WATTS`, sets nothing.
     fn dial_was_set(&self) -> bool {
-        self.rig.state().commands.iter().any(|c| c.contains('F'))
+        let commands = &self.rig.state().commands;
+        commands
+            .iter()
+            .any(|c| c.starts_with('F') || c.contains("set_freq"))
     }
 
     /// The network never keyed, and never asked the radio whether it was.
@@ -729,7 +733,7 @@ fn nobody_tunes_a_transmitting_radio_from_the_network() {
     assert_eq!(refused.status, 409);
     assert!(refused.body.contains("transmitting"), "{}", refused.body);
     thread::sleep(Duration::from_millis(300));
-    assert!(!bench.dial_was_set());
+    assert!(!bench.dial_was_set(), "{:?}", bench.rig.state().commands);
 
     // Someone who only watches cannot stop it. The phone can, without any
     // permission of its own, and the app is told why.
