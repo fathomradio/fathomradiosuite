@@ -58,6 +58,8 @@ export interface WantedPass {
   mode: string | null
   listenOffsetHz: number
   uplink: WantedUplink | null
+  /** How much lower the radio is than what is on the air, Hz: receiving and transmitting. */
+  converter: readonly [number, number]
   rotator: boolean
   clockS: number | null
   record: WantedRecording | null

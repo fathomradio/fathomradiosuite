@@ -40,6 +40,16 @@ const FM_GRID_HZ: f64 = 1_000.0;
 /// UTC Unix seconds, and seconds of a clock that never jumps.
 pub type Now = Arc<dyn Fn() -> (f64, f64) + Send + Sync>;
 
+/// Frequency converters between the antenna and the radio. Each says how much
+/// lower the radio's dial is than what is on the air, Hz. That is the
+/// converter's own frequency, and 0 is none. Converters that turn the band
+/// around are not covered.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Converter {
+    pub receive_hz: f64,
+    pub transmit_hz: f64,
+}
+
 /// One pass to follow.
 #[derive(Debug, Clone)]
 pub struct Plan {
@@ -60,6 +70,8 @@ pub struct Plan {
     pub listen_offset_hz: f64,
     /// Set what the radio transmits on too. None leaves it alone.
     pub uplink: Option<Uplink>,
+    /// What is between the radio and the antennas.
+    pub converter: Converter,
     pub rotator: bool,
     /// How exact this computer's clock is, seconds, as the operator says.
     pub clock_s: Option<f64>,
@@ -83,11 +95,11 @@ impl Plan {
         self.mode.as_deref().is_some_and(|m| m.contains("FM"))
     }
 
-    /// Where the receiver may be tuned.
+    /// Where the receiver's dial may be tuned.
     fn band(&self) -> Option<Band> {
         let f = self.downlink_hz?;
         let (low, high) = self.passband.unwrap_or((f, f));
-        Some(room(low.min(f), high.max(f)))
+        Some(room(low.min(f), high.max(f), self.converter.receive_hz))
     }
 
     fn request(&self, now: f64) -> Result<TrackingRequest, String> {
@@ -105,6 +117,25 @@ impl Plan {
             .is_some_and(|f| !(1e6..=100e9).contains(&f))
         {
             return Err("This downlink is not a frequency a radio can be set to.".into());
+        }
+        let Converter {
+            receive_hz,
+            transmit_hz,
+        } = self.converter;
+        let ends = |(low, high): (f64, f64)| [low, high];
+        let passband = self.passband.filter(|_| self.downlink_hz.is_some());
+        let heard = self
+            .downlink_hz
+            .into_iter()
+            .chain(passband.into_iter().flat_map(ends));
+        let sent = self.uplink.iter().flat_map(|u| ends(u.band));
+        let dials = heard
+            .map(|f| f - receive_hz)
+            .chain(sent.map(|f| f - transmit_hz));
+        if (receive_hz != 0.0 || transmit_hz != 0.0)
+            && !dials.into_iter().all(|f| (1e6..=100e9).contains(&f))
+        {
+            return Err("With this converter the radio would not get a frequency it can be set to. Check the converters under Settings, Station.".into());
         }
         if let Some(uplink) = &self.uplink {
             if self.downlink_hz.is_none() {
@@ -126,7 +157,10 @@ impl Plan {
             hold_ms: (hold * 1000.0) as u64,
             receive: self.band(),
             rotator: self.rotator,
-            uplink: self.uplink.as_ref().map(|u| room(u.band.0, u.band.1)),
+            uplink: self
+                .uplink
+                .as_ref()
+                .map(|u| room(u.band.0, u.band.1, transmit_hz)),
             client: String::new(),
         };
         match request.problem() {
@@ -139,12 +173,13 @@ impl Plan {
     }
 }
 
-/// These frequencies with room for Doppler and for the operator to tune.
-fn room(low: f64, high: f64) -> Band {
+/// The dial for these frequencies, with room for Doppler and for the operator
+/// to tune. The dial is `shift` lower than what is on the air.
+fn room(low: f64, high: f64, shift: f64) -> Band {
     let room = high * DOPPLER + ROOM_HZ;
     Band {
-        low_hz: (low - room).max(1.0) as u64,
-        high_hz: (high + room) as u64,
+        low_hz: (low - shift - room).max(1.0) as u64,
+        high_hz: (high - shift + room) as u64,
     }
 }
 
@@ -309,7 +344,7 @@ impl Follower {
             dial: Dial::new(if plan.fm() { 5_000 } else { 0 }),
             up: plan.uplink.clone().map(|uplink| {
                 let grid = if plan.fm() { FM_GRID_HZ } else { 0.0 };
-                Sender::new(uplink, plan.passband, grid)
+                Sender::new(uplink, plan.passband, plan.converter.transmit_hz, grid)
             }),
             stale: true,
             keyed: false,
@@ -488,6 +523,7 @@ impl Run {
             min_elevation_deg: -90.0,
             tuning_step_hz: if plan.fm() { 1.0 } else { 20.0 },
             tuning_grid_hz: if plan.fm() { FM_GRID_HZ } else { 0.0 },
+            tuning_grid_from_hz: plan.converter.receive_hz,
             ..Limits::default()
         };
         config.lead_s = LEAD_S;
@@ -543,12 +579,12 @@ impl Run {
                 }
                 Ok(Said::Turned(hz)) => {
                     let utc = (self.now)().0;
+                    let air = hz as f64 + self.plan.converter.receive_hz;
                     let there = predictor
                         .look(&self.plan.observer, utc)
                         .ok()
                         .and_then(|look| {
-                            sent_hz(hz as f64 - self.plan.listen_offset_hz, look.range_rate_km_s)
-                                .ok()
+                            sent_hz(air - self.plan.listen_offset_hz, look.range_rate_km_s).ok()
                         });
                     if let Some(there) = there {
                         tracker.retune(there);
@@ -580,7 +616,8 @@ impl Run {
                             });
                     }
                     Request::TuneReceiver { downlink_hz } => {
-                        let hz = downlink_hz + self.plan.listen_offset_hz;
+                        let hz = downlink_hz + self.plan.listen_offset_hz
+                            - self.plan.converter.receive_hz;
                         self.dial.want(hz.round() as u64);
                     }
                     Request::Stop { reason } => {
@@ -776,7 +813,10 @@ impl Run {
             state: state.into(),
             text: format!("{what} {}", self.request.target),
             utc_ms: (utc * 1000.0) as i64,
-            freq_hz: self.dial.read(),
+            freq_hz: self
+                .dial
+                .read()
+                .map(|hz| (hz as f64 + self.plan.converter.receive_hz) as u64),
             source: "fathomsatellite".into(),
             ..ActivityNotice::default()
         };

@@ -1,6 +1,7 @@
 import { Button, RadioPicker } from "@fathom/ui"
 import { useEffect, useState } from "react"
 import { active, ASK_S, follows, listenOffset, loggedName, modeFor, noUplink, recorded, RADIO_MODES, transmitterAt, uplinkFor, uplinkModeFor, type Follow } from "./follow.ts"
+import { shiftFor, type Converters } from "./converter.ts"
 import { span, type Pass } from "./passes.ts"
 import { chooseRadio, inputs, radios, type Ask, type Inputs } from "./remote.ts"
 import type { Observer } from "./search.ts"
@@ -21,7 +22,7 @@ export function FollowBar({ follow, send }: { follow: Follow; send: Send }) {
 }
 
 /** Borrow the station's receiver and rotator for the selected pass. */
-export function FollowPass({ pass, follow, elements, home, downlink, list, clockS, now, field, onClock, send }: {
+export function FollowPass({ pass, follow, elements, home, downlink, list, converters, clockS, now, field, onClock, send }: {
   pass: Pass
   follow: Follow
   /** The elements in use, OMM JSON. */
@@ -29,6 +30,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
   home: Observer
   downlink: number | undefined
   list: readonly Transmitter[]
+  converters: Converters
   /** How exact the operator says this computer's clock is, seconds. */
   clockS: number | null
   now: number
@@ -60,6 +62,9 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
   const beside = listenOffset(from, down)
   const why = noUplink(from)
   const sends = radio && up && !why
+  const lower = downlink ? shiftFor(converters.receive, from?.downlink ?? [downlink, downlink]) : 0
+  const upLower = shiftFor(converters.transmit, from?.uplink)
+  const sending = downlink ? uplinkFor(from, downlink) : undefined
   const toneText = tone ?? toneIn(from?.description ?? "")?.toFixed(1) ?? ""
   const toneHz = toneText.trim() ? Number(toneText) : null
   const early = pass.start - now - ASK_S
@@ -70,6 +75,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
         downlinkHz: radio ? downlink ?? null : null, passband: radio ? from?.downlink ?? null : null,
         mode: radio ? down || null : null, listenOffsetHz: radio ? beside : 0, rotator, clockS,
         uplink: sends ? { band: from!.uplink!, inverting: from!.inverting, mode: (upMode ?? uplinkModeFor(from, down)) || null, toneHz, once } : null,
+        converter: [radio ? lower : 0, sends ? upLower : 0],
         record: tape ? { input, muteKeyed: mute, noiseAside: aside, decoder: (reader ?? reads?.name ?? "").trim() } : null,
         decoder: reads?.mode ?? null,
       },
@@ -88,6 +94,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
         <p className="text-xs text-muted">Follows Doppler with your receiver and points your antenna, once you press Allow on the Station page. It never keys the radio. You can turn the dial at any time, and tracking continues from there.</p>
         <RadioPicker field={field} look={radios} choose={chooseRadio} disabled={active(follow)} />
         <label className="flex items-center gap-1"><input type="checkbox" checked={radio} onChange={e => setRadio(e.target.checked)} /> Tune the receiver{downlink ? ` to ${(downlink / 1e6).toFixed(4)} MHz` : ""}</label>
+        {radio && downlink && lower !== 0 && <p className="text-xs text-muted">Through your converter, the radio tunes near {((downlink - lower) / 1e6).toFixed(4)} MHz.</p>}
         {radio && (
           <label className="flex flex-col gap-1 text-xs text-muted">Mode
             <select className={field} value={down} onChange={e => setMode(e.target.value)}>{modes}</select>
@@ -106,6 +113,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
                   <input className={`${field} w-20 font-mono`} inputMode="decimal" value={toneText} maxLength={5} placeholder="none" onChange={e => setTone(e.target.value)} />
                 </label>
                 <label className="flex items-center gap-1"><input type="checkbox" checked={once} onChange={e => setOnce(e.target.checked)} /> Set it once, and again when I press Recenter</label>
+                {sending !== undefined && upLower !== 0 && <p className="w-full text-xs text-muted">Through your converter, {(sending / 1e6).toFixed(4)} MHz is transmitted with the radio near {((sending - upLower) / 1e6).toFixed(4)} MHz. Check the drive power that the converter takes first.</p>}
                 <p className="w-full text-xs text-muted">You key the radio yourself. Nothing is changed while it transmits, and afterwards the split, mode and tone are set back. The station needs <code>--arm-tx</code> for this. Check the satellite's schedule and what your license allows first.</p>
               </fieldset>
             )}

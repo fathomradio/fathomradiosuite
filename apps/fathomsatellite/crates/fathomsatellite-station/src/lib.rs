@@ -21,7 +21,7 @@ use fathom_ipc::{open, ConnectOptions, Session, StationLink, SuitePeer};
 pub use fathom_ipc::{ChosenRadio, RadioChoices, StationAt, StationIdentity};
 
 pub use contact::log_contact;
-pub use follow::{Follower, Now, Phase, Plan, View};
+pub use follow::{Converter, Follower, Now, Phase, Plan, View};
 pub use record::{inputs, Recorded, Recording, Source};
 pub use uplink::Uplink;
 

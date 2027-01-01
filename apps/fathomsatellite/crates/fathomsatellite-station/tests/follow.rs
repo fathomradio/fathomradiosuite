@@ -16,7 +16,9 @@ use fathom_stream::{Block, Payload, StreamOffer, StreamServer};
 use fathomsatellite_core::{
     heard_hz, import_tle, sent_hz, ContactDraft, Observer, Predictor, SearchOptions,
 };
-use fathomsatellite_station::{log_contact, Follower, Phase, Plan, Recording, Source, Uplink};
+use fathomsatellite_station::{
+    log_contact, Converter, Follower, Phase, Plan, Recording, Source, Uplink,
+};
 
 const TLE: &str = include_str!("../../../examples/iss-2008.tle");
 const DOWN: f64 = 435_850_000.0;
@@ -147,6 +149,7 @@ fn plan() -> Plan {
         mode: Some("USB".into()),
         listen_offset_hz: 0.0,
         uplink: None,
+        converter: Converter::default(),
         rotator: true,
         clock_s: Some(0.2),
         record: None,
@@ -612,6 +615,72 @@ fn fm_is_set_in_whole_kilohertz_with_a_tone_and_once_stays() {
     assert_eq!(radio.tones[0], (0, false));
     let swaps = radio.commands.iter().filter(|c| c.starts_with('V')).count();
     assert_eq!(swaps, 2, "there and back");
+}
+
+#[test]
+fn behind_converters_the_radio_gets_its_own_frequencies() {
+    const S_BAND: f64 = 2_401_000_000.0;
+    const L_BAND: f64 = 1_267_350_000.0;
+    let shack = shack_that(0.0, true);
+    let through = Plan {
+        downlink_hz: Some(S_BAND),
+        passband: None,
+        mode: Some("FM".into()),
+        uplink: Some(Uplink {
+            band: (L_BAND, L_BAND),
+            inverting: false,
+            mode: Some("FM".into()),
+            tone_hz: None,
+            once: false,
+        }),
+        // The receiving one was measured, and is 300 Hz off.
+        converter: Converter {
+            receive_hz: 2_256_000_300.0,
+            transmit_hz: 1_239_000_000.0,
+        },
+        ..duplex()
+    };
+    let no = |converter: Converter| {
+        let plan = Plan {
+            converter,
+            ..through.clone()
+        };
+        shack.follower.follow(plan).unwrap_err()
+    };
+    assert!(no(Converter {
+        receive_hz: 2_545_000_000.0,
+        transmit_hz: 0.0
+    })
+    .contains("With this converter"));
+    shack.follower.follow(through.clone()).unwrap();
+    let asked = answer(&shack, "allow");
+    // The station lends what the radio covers, not what is on the air.
+    let low = |what: &str| asked[what]["low_hz"].as_u64().unwrap();
+    assert!((144_800_000..145_000_000).contains(&low("receive")));
+    assert!((28_200_000..28_350_000).contains(&low("uplink")));
+    until("both are set", || {
+        let radio = shack.radio.state();
+        radio.split && radio.frequency != BEFORE
+    });
+    for _ in 0..20 {
+        let radio = shack.radio.state();
+        let (rx, tx) = (radio.frequency, radio.tx_frequency);
+        drop(radio);
+        assert_eq!((rx % 1_000, tx % 1_000), (0, 0));
+        let off = rx as f64 - (heard(&shack, S_BAND) - 2_256_000_300.0);
+        assert!(off.abs() < 6_000.0, "{off} Hz off");
+        let off = tx as f64 - (send_on(&shack, L_BAND) - 1_239_000_000.0);
+        assert!(off.abs() < 4_000.0, "{off} Hz off");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let view = shack.follower.view();
+    assert_eq!(view.downlink_hz, Some(S_BAND));
+    // A turned dial is understood as what is on the air there.
+    shack.radio.state().frequency += 20_000;
+    until("it follows from there", || {
+        let there = shack.follower.view().downlink_hz.unwrap();
+        (there - S_BAND - 20_000.0).abs() < 6_000.0
+    });
 }
 
 #[test]

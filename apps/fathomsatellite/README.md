@@ -206,7 +206,17 @@ Start `fathom-stationd` with your radio, `--panel` and, for an antenna, `--rotct
 - It ends when the satellite sets, when you press **Stop** on either page, or when the station, radio, rotator or clock is lost. It never starts again by itself.
 - The station lends for at most 30 minutes, so a longer pass is tracked for that long.
 
-A station with a GPS clock tells how exact the time is, and that is used instead of what you typed. The clock must be right to within a second. A frequency converter between the antenna and the radio is not supported yet.
+A station with a GPS clock tells how exact the time is, and that is used instead of what you typed. The clock must be right to within a second.
+
+### Use a frequency converter
+
+For a band that the radio does not have, enter the converter or transverter between the antenna and the radio under **Settings > Station > Frequency converters**. `2400-2450: 2256` says that 2400 to 2450 MHz comes out 2256 MHz lower, so 2401 MHz is received with the radio on 145 MHz. Receiving and transmitting have a field each.
+
+- It is used for every downlink and uplink that lies in its range, and for no other. The page shows the radio's frequency before you start tracking.
+- Enter the converter's frequency as measured, such as `2400-2450: 2256.0123`, and the error of its oscillator is corrected.
+- Downlink, uplink, filters and logged contacts are always what is on the air. Only the radio, and other apps that read it from the station, show the lower frequency.
+- A converter that turns the band around, with its oscillator above the signal, is not supported.
+- A transverter often takes much less power than the radio gives. Set the power yourself: the app does not.
 
 ### Work both ways
 

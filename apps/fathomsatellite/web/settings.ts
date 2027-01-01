@@ -5,6 +5,7 @@ import { checkPartner, MAX_PARTNERS, type Partner, type Pick } from "./partners.
 import { ANY, parseWish, type Wish } from "./transmitters.ts"
 import { DEFAULT_PANELS, DEFAULT_ROWS, parsePanels, parseRows, type Panels, type Row } from "./layout.ts"
 import { DEFAULT_LINES, MAX_TRACK, parseLines, type Lines } from "./lines.ts"
+import { NO_CONVERTERS, parseStored, type Converters } from "./converter.ts"
 import { DEFAULT_ANNOUNCE, parseAnnounce, type Announce } from "./announce.ts"
 
 export interface Settings {
@@ -17,6 +18,8 @@ export interface Settings {
   onlyFavourites: boolean
   /** What a satellite must offer to be searched. */
   wish: Wish
+  /** What is between the antennas and the radio. */
+  converters: Converters
   localTime: boolean
   units: Units
   theme: ThemeName
@@ -52,7 +55,7 @@ export interface Settings {
 export const MAX_TRACKED = 50
 
 export const DEFAULTS: Settings = {
-  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, wish: ANY, localTime: false, units: "metric", theme: "system", clockS: null,
+  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, wish: ANY, converters: NO_CONVERTERS, localTime: false, units: "metric", theme: "system", clockS: null,
   downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
   call: "", partners: [], minShared: 1, pick: "next", stay: false,
   twilight: 6, onlyByEye: false, rows: DEFAULT_ROWS, panels: DEFAULT_PANELS,
@@ -82,6 +85,7 @@ export function parseSettings(text: string | null): Settings {
     favourites: Array.isArray(v.favourites) ? v.favourites.filter(Number.isSafeInteger) : [],
     onlyFavourites: v.onlyFavourites === true,
     wish: parseWish(v.wish),
+    converters: parseStored(v.converters),
     localTime: v.localTime === true,
     units: readUnits(v.units),
     theme: isThemeName(v.theme) ? v.theme : DEFAULTS.theme,

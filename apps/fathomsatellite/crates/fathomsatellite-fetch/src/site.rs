@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use fathom_pairing::http::{Listener, Reply, Request, Site};
 use fathomsatellite_core::{import_omm_json, ContactDraft, Observer};
-use fathomsatellite_station::{log_contact, Follower, Plan, Recording, Source, Uplink};
+use fathomsatellite_station::{log_contact, Converter, Follower, Plan, Recording, Source, Uplink};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -88,6 +88,10 @@ struct Wanted {
     mode: Option<String>,
     listen_offset_hz: f64,
     uplink: Option<WantedUplink>,
+    /// How much lower the radio is than what is on the air, Hz: receiving and
+    /// transmitting.
+    #[serde(default)]
+    converter: (f64, f64),
     rotator: bool,
     clock_s: Option<f64>,
     record: Option<WantedRecording>,
@@ -156,6 +160,10 @@ impl Wanted {
                 tone_hz: u.tone_hz,
                 once: u.once,
             }),
+            converter: Converter {
+                receive_hz: self.converter.0,
+                transmit_hz: self.converter.1,
+            },
             rotator: self.rotator,
             clock_s: self.clock_s,
             decoder: self.decoder,

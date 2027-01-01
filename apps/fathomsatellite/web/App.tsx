@@ -19,6 +19,7 @@ import {
 import { mapItems, times } from "./lines.ts"
 import { candidates, incomplete } from "./reach.ts"
 import { ReachList } from "./Reach.tsx"
+import { explain, parseConverters } from "./converter.ts"
 import { SatelliteCard } from "./SatelliteCard.tsx"
 import { Catalog, contents, FAR_DAYS, passesAhead, trackAt, openSources, planShared, openTransmitters, positionAt, search, type Found, type Observer } from "./search.ts"
 import { choose, NO_PLAN, picked } from "./partners.ts"
@@ -404,6 +405,23 @@ export function App() {
               <SettingsRow label="Height above sea level, m">{number("heightM", -500, 10000, "Height above sea level, m")}</SettingsRow>
               <SettingsRow label="Horizon mask, °" hint="How high trees, buildings or hills reach around you. A pass starts when the satellite climbs above it.">{number("maskDeg", 0, 60, "Horizon mask, °")}</SettingsRow>
             </SettingsGroup>
+            <SettingsGroup title="Frequency converters">
+              <p className="text-sm text-muted">For a converter or transverter between an antenna and the radio. Enter the range on the air, a colon, and how much lower the radio is, all in MHz. Write a minus sign if the radio is higher. Separate several with commas. Leave both empty if you have none.</p>
+              {(["receive", "transmit"] as const).map(key => {
+                const text = settings.converters[key]
+                const wrong = parseConverters(text) === null
+                const label = key === "receive" ? "Receive converter, MHz" : "Transmit converter, MHz"
+                return (
+                  <div key={key}>
+                    <SettingsRow label={label}>
+                      <input aria-label={label} className={`${FIELD} w-56 font-mono`} maxLength={200} value={text} placeholder={key === "receive" ? "2400-2450: 2256" : "1260-1270: 1239"} aria-invalid={wrong} spellCheck={false}
+                        onChange={e => set({ converters: { ...settings.converters, [key]: e.target.value } })} />
+                    </SettingsRow>
+                    {text.trim() && <p role="status" className={`text-xs ${wrong ? "text-amber" : "text-muted"}`}>{explain(text, key === "receive" ? "received" : "transmitted")}{wrong && " Until then, it is not used."}</p>}
+                  </div>
+                )
+              })}
+            </SettingsGroup>
             {home && <PointingCheck home={home} now={now} field={FIELD} />}
           </> : tab === "data" ? (exampleOn ? <p>Close the example to change your orbital data.</p> : <>
             <Downloads remote={remote} reports={byName} names={new Map(status?.feeds.map(f => [f.id, feedName(f, sources)]))} now={device} field={FIELD} />
@@ -619,7 +637,7 @@ export function App() {
                 )}
                 {status && !planned && selected && catalog && observer && (
                   <FollowPass key={`follow ${passKey(selected)}`} pass={selected} follow={status.follow} elements={() => catalog.record(selected.satellite)} home={observer} downlink={downlink}
-                    list={offered} clockS={settings.clockS} now={device} field={FIELD} onClock={clockS => set({ clockS })} send={remote.send} />
+                    list={offered} converters={settings.converters} clockS={settings.clockS} now={device} field={FIELD} onClock={clockS => set({ clockS })} send={remote.send} />
                 )}
                 {status && !planned && (
                   <LogContact key={`log ${shownId}`} id={shownId} name={shownName} call={settings.call} grid={settings.grid} downlink={downlink} list={offered} now={device} field={FIELD}

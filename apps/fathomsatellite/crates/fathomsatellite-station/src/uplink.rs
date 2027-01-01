@@ -70,6 +70,8 @@ impl Uplink {
 pub(crate) struct Sender {
     uplink: Uplink,
     passband: Option<(f64, f64)>,
+    /// How much lower the dial is than what leaves the antenna, Hz.
+    shift_hz: f64,
     dial: Dial,
     /// Set to whole steps of this, Hz.
     grid_hz: f64,
@@ -82,11 +84,17 @@ pub(crate) struct Sender {
 }
 
 impl Sender {
-    pub(crate) fn new(uplink: Uplink, passband: Option<(f64, f64)>, grid_hz: f64) -> Self {
+    pub(crate) fn new(
+        uplink: Uplink,
+        passband: Option<(f64, f64)>,
+        shift_hz: f64,
+        grid_hz: f64,
+    ) -> Self {
         let rounds = if grid_hz > 0.0 { 5_000 } else { 0 };
         Self {
             uplink,
             passband,
+            shift_hz,
             dial: Dial::unknown(rounds),
             grid_hz,
             offset_hz: 0.0,
@@ -111,13 +119,14 @@ impl Sender {
         self.due = true;
     }
 
-    /// What to transmit on now, before the operator's own offset.
+    /// Where the transmit dial belongs now, before the operator's own offset.
     fn ground(
         &self,
         downlink_hz: f64,
         sent: impl Fn(f64) -> Result<f64, TuningError>,
     ) -> Option<f64> {
-        sent(self.uplink.at(self.passband, downlink_hz)?).ok()
+        let air = sent(self.uplink.at(self.passband, downlink_hz)?).ok()?;
+        Some(air - self.shift_hz)
     }
 
     /// The station has read the transmit dial. `sent` turns a frequency at
@@ -235,7 +244,7 @@ mod tests {
     #[test]
     fn it_follows_the_receiver_and_keeps_the_operators_offset() {
         let t = Instant::now();
-        let mut send = Sender::new(linear(), Some(DOWN), 0.0);
+        let mut send = Sender::new(linear(), Some(DOWN), 0.0, 0.0);
         assert!(send.look(435_850_000.0, still));
         let first = send.next(t).unwrap();
         assert_eq!((first.from_hz, first.to_hz), (None, 145_950_000));
@@ -268,7 +277,7 @@ mod tests {
             once: true,
             ..linear()
         };
-        let mut send = Sender::new(once, Some(DOWN), 0.0);
+        let mut send = Sender::new(once, Some(DOWN), 0.0, 0.0);
         assert!(send.look(435_850_000.0, still));
         assert!(send.next(t).is_some());
         send.seen(145_950_000, 435_850_000.0, still);
@@ -284,5 +293,21 @@ mod tests {
         assert_eq!(on_grid(145_803_499.0, 1_000.0), 145_803_000);
         assert_eq!(on_grid(145_803_500.4, 1_000.0), 145_804_000);
         assert_eq!(on_grid(145_803_499.6, 0.0), 145_803_500);
+    }
+    #[test]
+    fn a_transverter_moves_the_dial_and_keeps_the_steps_whole() {
+        let fm = Uplink {
+            band: (1_267_350_000.0, 1_267_350_000.0),
+            ..linear()
+        };
+        // Its own frequency is not a whole kilohertz.
+        let mut send = Sender::new(fm, None, 1_239_000_300.0, 1_000.0);
+        let t = Instant::now();
+        assert!(send.look(1.0, still));
+        assert_eq!(send.next(t).unwrap().to_hz, 28_350_000);
+        send.seen(28_350_000, 1.0, still);
+        // The operator turns it, and it is kept as an offset.
+        send.seen(28_360_000, 1.0, still);
+        assert!((send.offset_hz() - 10_300.0).abs() < 1.0);
     }
 }

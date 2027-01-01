@@ -55,6 +55,9 @@ pub struct Limits {
     pub tuning_step_hz: f64,
     /// Tune in whole steps of this, Hz. Zero tunes to the hertz.
     pub tuning_grid_hz: f64,
+    /// Where the whole steps are counted from, Hz. Behind a converter it is the
+    /// converter's own frequency, so that the radio gets whole steps.
+    pub tuning_grid_from_hz: f64,
 }
 
 impl Default for Limits {
@@ -67,6 +70,7 @@ impl Default for Limits {
             pointing_step_deg: 1.0,
             tuning_step_hz: 10.0,
             tuning_grid_hz: 0.0,
+            tuning_grid_from_hz: 0.0,
         }
     }
 }
@@ -347,7 +351,9 @@ impl ReceiveTracker {
         };
         let limits = self.config.limits;
         if limits.tuning_grid_hz > 0.0 {
-            downlink_hz = (downlink_hz / limits.tuning_grid_hz).round() * limits.tuning_grid_hz;
+            let from = limits.tuning_grid_from_hz;
+            let steps = ((downlink_hz - from) / limits.tuning_grid_hz).round();
+            downlink_hz = from + steps * limits.tuning_grid_hz;
         }
         let mut requests = Vec::new();
         let reachable = self.config.rotator
