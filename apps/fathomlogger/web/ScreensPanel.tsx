@@ -115,7 +115,7 @@ export function ScreensPanel({ backend, setup, view, problem, video, field, onSe
         </select>
         <span className="text-xs text-muted">Views are saved on the map, under Map options. The bands, modes, lines and colors are the ones chosen there. The spots are the ones in the list here.</span>
       </label>
-      <VideoSection video={video} field={field} />
+      <VideoSection backend={backend} video={video} field={field} />
       <label className="flex flex-col gap-1 border-t border-line pt-4">On the station's page
         <select className={field} value={page ?? "nothing"} disabled={!page} onChange={(e) => void allow(e.target.value as PageLog)}>
           {Object.entries(PAGE_LOGS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}

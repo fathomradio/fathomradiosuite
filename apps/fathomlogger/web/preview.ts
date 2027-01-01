@@ -36,7 +36,7 @@ import type {
   LiveView,
   ScreenLine,
   ScreenShow,
-  PageLog, ScreensView, VideoShape, VideoView,
+  PageLog, ScreensView, VideoShape, VideoTv, VideoView,
   Logged,
   Problem,
   Profile,
@@ -1386,13 +1386,28 @@ function previewScreens() {
   let page: PageLog = "nothing"
   let looks = 0
   let video: VideoView | null = null
+  let tv: VideoTv | null = null
   return {
-    async videoStart(_setup: VideoShape, fresh: boolean) {
-      const at = `http://127.0.0.1:7350/${fresh ? "5a0c7714be92d3f8610ab4c9" : "3f9a2b7c5d1e8046aa93c27f"}`
+    async videoStart(_setup: VideoShape, address: string, fresh: boolean) {
+      tv = null
+      const at = `http://${address}:7350/${fresh ? "5a0c7714be92d3f8610ab4c9" : "3f9a2b7c5d1e8046aa93c27f"}`
       video = { stream: `${at}/map.ts`, list: `${at}/map.m3u8`, watching: 1, problem: null }
+    },
+    videoAddresses: async () => ["192.168.1.20"],
+    videoLook: async () => [
+      { id: "uuid:1", name: "Living room", model: "Example TV 55", address: "192.168.1.40" },
+      { id: "uuid:2", name: "Shack monitor", model: "", address: "192.168.1.41" },
+    ],
+    async videoPlay(id: string) {
+      tv = { id, name: id === "uuid:1" ? "Living room" : "Shack monitor", doing: "playing" }
+    },
+    videoTv: async () => tv,
+    async videoTvStop() {
+      tv = null
     },
     async videoStop() {
       video = null
+      tv = null
     },
     videoView: async () => video,
     async videoShow(picture: string) {

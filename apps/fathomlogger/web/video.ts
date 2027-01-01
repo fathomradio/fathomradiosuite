@@ -10,7 +10,10 @@ export const VIDEO_RATES = [1, 5, 10, 15, 25, 30] as const
 /** The list is drawn anew at most this often. */
 export const REDRAW_MS = 2_000
 
-export type VideoSetup = VideoShape & { on: boolean }
+/** This computer alone. A TV needs one of the private addresses. */
+export const HERE = "127.0.0.1"
+
+export type VideoSetup = VideoShape & { on: boolean; address: string }
 
 export function readVideo(store: Pick<Storage, "getItem"> = localStorage): VideoSetup {
   let saved: Partial<VideoSetup> | null = null
@@ -20,7 +23,8 @@ export function readVideo(store: Pick<Storage, "getItem"> = localStorage): Video
     // Off, below.
   }
   const rate = VIDEO_RATES.find((r) => r === saved?.rate)
-  return { on: saved?.on === true, lines: Object.hasOwn(VIDEO_SIZES, String(saved?.lines)) ? Number(saved!.lines) : 1080, rate: rate ?? 10 }
+  const address = typeof saved?.address === "string" && /^\d{1,3}(\.\d{1,3}){3}$/.test(saved.address) ? saved.address : HERE
+  return { on: saved?.on === true, address, lines: Object.hasOwn(VIDEO_SIZES, String(saved?.lines)) ? Number(saved!.lines) : 1080, rate: rate ?? 10 }
 }
 export const saveVideo = (setup: VideoSetup, store: Pick<Storage, "setItem"> = localStorage) => store.setItem(KEY, JSON.stringify(setup))
 

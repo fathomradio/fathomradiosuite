@@ -13,6 +13,10 @@ readme = "../../README.md"
 # Cisco's encoder (BSD-2-Clause), built from its source with the app.
 openh264 = "0.9"
 getrandom = "0.4"
+# For TVs: the search on one network, the requests without TLS, and the answers.
+socket2 = "0.6"
+ureq = { version = "3", default-features = false }
+roxmltree = "0.20"
 serde = { workspace = true }
 
 [lints]

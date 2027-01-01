@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::{lock, Inner};
+use crate::{dlna::FEATURES, lock, near, Inner};
 
 /// Connections at once.
 const MOST: usize = 24;
@@ -29,10 +29,13 @@ impl Drop for One<'_> {
 pub fn serve(inner: &Arc<Inner>, listener: &TcpListener) {
     let open = Arc::new(AtomicUsize::new(0));
     while !inner.over() {
-        let Ok((to, _)) = listener.accept() else {
+        let Ok((to, who)) = listener.accept() else {
             thread::sleep(Duration::from_millis(30));
             continue;
         };
+        if !near(who.ip()) {
+            continue;
+        }
         if open.fetch_add(1, Ordering::SeqCst) >= MOST {
             open.fetch_sub(1, Ordering::SeqCst);
             continue;
@@ -94,8 +97,14 @@ fn answer(inner: &Inner, mut to: TcpStream) -> std::io::Result<()> {
         return no(&mut to, "404 Not Found");
     };
     let (kind, body) = match file {
-        "map.ts" => {
-            write!(to, "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
+        // The same under the two names that players know it by.
+        "map.ts" | "map.mpg" => {
+            let kind = if file == "map.ts" {
+                "video/mp2t"
+            } else {
+                "video/mpeg"
+            };
+            write!(to, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\ntransferMode.dlna.org: Streaming\r\ncontentFeatures.dlna.org: {FEATURES}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
             return if only_head {
                 Ok(())
             } else {

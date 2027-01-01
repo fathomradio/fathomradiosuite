@@ -7,16 +7,19 @@
 //! and HTTP Live Streaming, a list of short pieces. While nobody does, nothing
 //! is encoded.
 //!
-//! It listens on loopback only. The address has a secret part, so that a page
-//! in a browser on this computer cannot guess it. It answers requests for the
-//! picture and for nothing else, and takes nothing in.
+//! It listens on loopback, or on one private address when the operator wants a
+//! TV to play it. There it is not encrypted, because a TV takes no certificate
+//! that this computer makes, and it answers private addresses only. The address
+//! has a secret part that cannot be guessed. It answers requests for the picture
+//! and for nothing else, and takes nothing in.
 
+pub mod dlna;
 mod http;
 mod ts;
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
-use std::net::{SocketAddr, TcpListener};
+use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -54,6 +57,14 @@ const WAITING: usize = 90;
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// This computer, or one on a private network.
+fn near(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_loopback(),
+    }
 }
 
 /// What the operator chose.
@@ -145,14 +156,14 @@ pub struct Video {
 }
 
 impl Video {
-    /// Listen at `listen` on loopback, with the secret part `key` in the address.
+    /// Listen at `listen`, on loopback or a private address, with the secret part `key` in the address.
     ///
     /// # Errors
     ///
     /// The text says why it cannot.
     pub fn start(listen: SocketAddr, key: &str, setup: Setup) -> Result<Self, String> {
-        if !listen.ip().is_loopback() {
-            return Err("the video is for programs on this computer only".into());
+        if !near(listen.ip()) {
+            return Err("the video is for this computer or a private address only".into());
         }
         let size = setup.size()?;
         if !is_key(key) {
@@ -160,6 +171,9 @@ impl Video {
         }
         let listener = TcpListener::bind(listen).map_err(|e| match e.kind() {
             std::io::ErrorKind::AddrInUse => format!("another program uses {listen}"),
+            std::io::ErrorKind::AddrNotAvailable => {
+                format!("this computer no longer has the address {}", listen.ip())
+            }
             _ => format!("{listen}: {e}"),
         })?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;

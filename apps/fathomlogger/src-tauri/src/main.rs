@@ -498,14 +498,45 @@ fn screens_view(wall: State<'_, screens::Wall>) -> Option<fathomlogger_screens::
     wall.view()
 }
 
-/// Streams the map on this computer. `fresh` gives the stream a new address.
+/// Streams the map at `address` of this computer. `fresh` gives the stream a new address.
 #[tauri::command(async)]
 fn video_start(
     video: State<'_, video::Stream>,
     setup: fathomlogger_video::Setup,
+    address: std::net::Ipv4Addr,
     fresh: bool,
 ) -> Result<(), String> {
-    video.start(setup, fresh)
+    video.start(setup, address, fresh)
+}
+
+#[tauri::command(async)]
+fn video_addresses() -> Vec<std::net::Ipv4Addr> {
+    video::addresses()
+}
+
+/// TVs that answer on the network of `address`. This takes some seconds.
+#[tauri::command(async)]
+fn video_look(
+    video: State<'_, video::Stream>,
+    address: std::net::Ipv4Addr,
+) -> Result<Vec<fathomlogger_video::dlna::Player>, String> {
+    video.look(address)
+}
+
+#[tauri::command(async)]
+fn video_play(video: State<'_, video::Stream>, id: String) -> Result<(), String> {
+    video.play(&id)
+}
+
+/// Null when no TV was told to play.
+#[tauri::command(async)]
+fn video_tv(video: State<'_, video::Stream>) -> Option<video::Tv> {
+    video.tv()
+}
+
+#[tauri::command(async)]
+fn video_tv_stop(video: State<'_, video::Stream>) -> Result<(), String> {
+    video.tv_stop()
 }
 
 #[tauri::command(async)]
@@ -2746,6 +2777,11 @@ fn main() {
             screens_start,
             screens_stop,
             video_start,
+            video_addresses,
+            video_look,
+            video_play,
+            video_tv,
+            video_tv_stop,
             video_stop,
             video_view,
             video_show,

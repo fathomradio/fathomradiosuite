@@ -1,12 +1,14 @@
 //! The map as a video stream while the window is open. Off until the operator
-//! turns it on. The stream itself is in `fathomlogger-video`.
+//! turns it on. The stream itself, and how a TV is told to play it, is in
+//! `fathomlogger-video`.
 
 use std::io::Cursor;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
+use fathomlogger_video::dlna::{self, Doing, Player};
 use fathomlogger_video::{is_key, new_key, Setup, Video, View, DEFAULT_PORT};
 
 const PICTURE: &str = "data:image/png;base64,";
@@ -16,6 +18,34 @@ pub struct Stream {
     /// once finds the stream again.
     file: PathBuf,
     running: Mutex<Option<Video>>,
+    /// Those that answered the last search.
+    found: Mutex<Vec<Player>>,
+    /// The one that was told to play, and the address it was told.
+    tv: Mutex<Option<(Player, String)>>,
+}
+
+/// The TV that was told to play.
+#[derive(Debug, serde::Serialize)]
+pub struct Tv {
+    id: String,
+    name: String,
+    /// Null when it does not answer.
+    doing: Option<Doing>,
+}
+
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The private addresses of this computer that a TV can reach.
+pub fn addresses() -> Vec<Ipv4Addr> {
+    fathomlogger_live::own_addresses()
+        .into_iter()
+        .filter_map(|ip| match ip {
+            IpAddr::V4(ip) if ip.is_private() => Some(ip),
+            _ => None,
+        })
+        .collect()
 }
 
 impl Stream {
@@ -23,11 +53,13 @@ impl Stream {
         Self {
             file: logbook.with_file_name("video-key"),
             running: Mutex::default(),
+            found: Mutex::default(),
+            tv: Mutex::default(),
         }
     }
 
     fn running(&self) -> MutexGuard<'_, Option<Video>> {
-        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.running)
     }
 
     fn key(&self, fresh: bool) -> Result<String, String> {
@@ -41,16 +73,66 @@ impl Stream {
     }
 
     /// Starts, or starts again with another setup. `fresh` makes the old address useless.
-    pub fn start(&self, setup: Setup, fresh: bool) -> Result<(), String> {
+    pub fn start(&self, setup: Setup, address: Ipv4Addr, fresh: bool) -> Result<(), String> {
+        self.let_go();
         let mut running = self.running();
         *running = None;
-        let at = SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
+        let at = SocketAddr::from((address, DEFAULT_PORT));
         let at = crate::screens::free_port(at);
         *running = Some(Video::start(at, &self.key(fresh)?, setup)?);
         Ok(())
     }
 
+    /// The TV stops too. Nobody waits for its answer.
+    fn let_go(&self) {
+        if let Some((tv, url)) = lock(&self.tv).take() {
+            std::thread::spawn(move || tv.stop(&url));
+        }
+    }
+
+    /// Ask the network of `address` for TVs. This takes some seconds.
+    pub fn look(&self, address: Ipv4Addr) -> Result<Vec<Player>, String> {
+        let found = dlna::find(address)?;
+        lock(&self.found).clone_from(&found);
+        Ok(found)
+    }
+
+    /// Tell one of those that were found to play.
+    pub fn play(&self, id: &str) -> Result<(), String> {
+        let tv = lock(&self.found).iter().find(|p| p.id == id).cloned();
+        let tv = tv.ok_or("Look for TVs again")?;
+        let url = self.view().ok_or("Turn the video on first")?.stream;
+        self.let_go();
+        let url = tv.play(&url)?;
+        *lock(&self.tv) = Some((tv, url));
+        Ok(())
+    }
+
+    /// Null when none was told to play, or when it plays something else by now.
+    pub fn tv(&self) -> Option<Tv> {
+        let (tv, url) = lock(&self.tv).clone()?;
+        let doing = tv.doing(&url).ok();
+        if doing == Some(Doing::Other) {
+            let mut now = lock(&self.tv);
+            if now.as_ref().is_some_and(|n| n.0.id == tv.id) {
+                *now = None;
+            }
+            return None;
+        }
+        Some(Tv {
+            id: tv.id,
+            name: tv.name,
+            doing,
+        })
+    }
+
+    pub fn tv_stop(&self) -> Result<(), String> {
+        let told = lock(&self.tv).take();
+        told.map_or(Ok(()), |(tv, url)| tv.stop(&url))
+    }
+
     pub fn stop(&self) {
+        self.let_go();
         *self.running() = None;
     }
 
@@ -133,6 +215,8 @@ mod tests {
         assert!(is_key(&stream.key(false).unwrap()));
         assert_eq!(stream.view(), None);
         stream.show("anything while it is off").unwrap();
+        assert!(stream.tv().is_none() && stream.tv_stop().is_ok());
+        assert!(stream.play("uuid:1").is_err());
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

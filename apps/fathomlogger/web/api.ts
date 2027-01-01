@@ -1040,6 +1040,14 @@ export type StreetEnd = { id: number; cut: number; stopped: boolean; problem: st
 export type StreetBounds = { south: number; north: number; west: number; east: number }
 export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
 
+export type VideoPlayer = { id: string; name: string; model: string; address: string }
+export type VideoTv = {
+  id: string
+  name: string
+  /** Null when it does not answer. */
+  doing: "starting" | "playing" | "paused" | "stopped" | null
+}
+
 /** Lines of the picture and pictures in a second. */
 export type VideoShape = { lines: number; rate: number }
 export type VideoView = {
@@ -1154,8 +1162,16 @@ export interface Backend {
   /** Null is the usual station. */
   radiosChoose(name: string | null): Promise<void>
   screensStop(): Promise<void>
-  /** Stream the map as video on this computer. `fresh` gives the stream a new address. */
-  videoStart(setup: VideoShape, fresh: boolean): Promise<void>
+  /** Stream the map as video at this address of this computer. `fresh` gives the stream a new address. */
+  videoStart(setup: VideoShape, address: string, fresh: boolean): Promise<void>
+  /** Private addresses of this computer that a TV can reach. */
+  videoAddresses(): Promise<string[]>
+  /** TVs on the network of this address. It takes some seconds. */
+  videoLook(address: string): Promise<VideoPlayer[]>
+  videoPlay(id: string): Promise<void>
+  /** Null when no TV was told to play. */
+  videoTv(): Promise<VideoTv | null>
+  videoTvStop(): Promise<void>
   videoStop(): Promise<void>
   /** Null while it is off. */
   videoView(): Promise<VideoView | null>
@@ -1573,7 +1589,12 @@ async function tauriBackend(): Promise<Backend> {
     radiosChoose: (name) => invoke("radios_choose", { name }),
     screensStop: () => invoke("screens_stop"),
     screensView: () => invoke("screens_view"),
-    videoStart: (setup, fresh) => invoke("video_start", { setup, fresh }),
+    videoStart: (setup, address, fresh) => invoke("video_start", { setup, address, fresh }),
+    videoAddresses: () => invoke("video_addresses"),
+    videoLook: (address) => invoke("video_look", { address }),
+    videoPlay: (id) => invoke("video_play", { id }),
+    videoTv: () => invoke("video_tv"),
+    videoTvStop: () => invoke("video_tv_stop"),
     videoStop: () => invoke("video_stop"),
     videoView: () => invoke("video_view"),
     videoShow: (picture) => invoke("video_show", { picture }),

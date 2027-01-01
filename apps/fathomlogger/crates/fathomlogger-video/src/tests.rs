@@ -89,6 +89,8 @@ fn nothing_else_is_answered() {
     let code = |method: &str, url: &str| ask(method, url, usize::MAX).0[9..12].to_string();
     assert_eq!(code("POST", &at), "405");
     assert_eq!(code("HEAD", &at), "200");
+    let (tv, _) = ask("HEAD", &at.replace(".ts", ".mpg"), usize::MAX);
+    assert!(tv.contains("video/mpeg") && tv.contains("DLNA.ORG_OP=00"));
     assert_eq!(code("GET", &at.replace(KEY, "0123")), "404");
     assert_eq!(code("GET", &at.replace("map.ts", "../x")), "404");
     assert_eq!(code("GET", &at.replace("map.ts", "99.ts")), "404");
@@ -96,10 +98,13 @@ fn nothing_else_is_answered() {
 }
 
 #[test]
-fn only_this_computer_and_only_what_is_offered() {
+fn only_near_addresses_and_only_what_is_offered() {
     let open = |at: &str, setup| Video::start(at.parse().unwrap(), KEY, setup).map(drop);
     assert!(open("0.0.0.0:0", SMALL).is_err());
-    assert!(open("192.168.1.20:0", SMALL).is_err());
+    assert!(open("203.0.113.5:0", SMALL).is_err());
+    // A private address is taken, but this one is none of this computer.
+    let said = open("10.255.255.254:0", SMALL).unwrap_err();
+    assert!(said.contains("no longer has"), "{said}");
     assert!(open(
         "127.0.0.1:0",
         Setup {
