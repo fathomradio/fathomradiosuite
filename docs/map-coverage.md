@@ -10,7 +10,7 @@ Decided on 2026-12-24: layers use public domain data only, such as the US Census
 
 ## Where the open rows stand
 
-Sorted on 2026-12-30. The rows below have the details.
+Sorted on 2027-01-01. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
@@ -22,7 +22,7 @@ Sorted on 2026-12-30. The rows below have the details.
 
 **To build**
 
-- M008: terrain, ocean depth and imagery, from a public domain source that is still to be found. Street maps are built.
+- M008: terrain, ocean depth and imagery, from public domain sources. NOAA's [ETOPO 2022](https://www.ncei.noaa.gov/products/etopo-global-relief-model) has land and sea floor heights under CC0. For imagery, check the terms of NASA's Blue Marble first. Street maps are built.
 
 **Waits for a document**
 

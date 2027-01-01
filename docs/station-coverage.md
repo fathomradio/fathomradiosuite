@@ -8,14 +8,14 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Where the open rows stand
 
-Sorted on 2026-12-30. The rows below have the details.
+Sorted on 2027-01-01. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F007, F009, F040, F050 | 4 |
 | Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034 | 33 |
-| To build | | 0 |
-| Waits for a document, data, a license or a decision | F001, F042, F015, F017, F027, F018, F019, F024, F025, F043, F016 | 11 |
+| To build | F016, F017, F018, F019, F024, F027, F043 | 7 |
+| Waits for a document, data, a license or a decision | F001, F042, F015, F025 | 4 |
 | Decided against for now | F008, F038, F041 | 3 |
 
 **Built**
@@ -25,14 +25,21 @@ Sorted on 2026-12-30. The rows below have the details.
 - F013, F014: nothing is left to build. Open the folder in a real file manager on each system, and look at the log after some days of use.
 - F033, F034: nothing is left to build. They need programs and devices of other makers, and F034 a computer with IPv6.
 
-**Waits for a document**
+**To build**
 
-- F001, F042: Windows and macOS computers and signing certificates.
+Sources were found on 2027-01-01 or before. Trying each with a real device stays a check.
+
+- F016, F017: screens that announce themselves. Roku publishes its [control protocol](https://developer.roku.com/dev/docs/external-control-api), and DLNA builds on the published UPnP documents. Cast and AirPlay were not looked into yet.
+- F018, F019: video streams. [x264](https://www.videolan.org/developers/x264.html) is under GPL-2.0-or-later, which fits since the change of license.
+- F024: Icom's network connection, with [kappanhang](https://github.com/nonoo/kappanhang) (MIT) as a source, and setting the width of the scope. A large piece of work. The scope over CI-V is built.
+- F027: positions over UDP. The manual of PstRotator describes its questions and answers.
+- F043: the settings files of other decoder programs, as their published source reads them.
+
+**Waits for a document, a computer or the maintainer**
+
+- F001, F042: Windows and macOS computers to try the packages on. They stay unsigned.
 - F015: the public key that the maintainer has to make. Installing is built, and [updates.md](updates.md) says how. After that, a try on Windows, macOS and with the RPM package.
-- F016, F017, F027: descriptions of the display protocols and of rotator positions over UDP.
-- F018, F019: a video encoder whose license fits.
-- F024, F025: descriptions of Icom's network connection and of the IC-9700's IF output. For the network connection, [kappanhang](https://github.com/nonoo/kappanhang) (MIT) can serve as a source. It would be a large piece of work and needs a radio to try. The scope over CI-V is built.
-- F043: a description of the other programs' settings files.
+- F025: a description of the IC-9700's IF output.
 
 **Decided against for now**
 
@@ -61,7 +68,7 @@ Sorted on 2026-12-30. The rows below have the details.
 
 - [ ] **F016** Cast either the map or the roster to multiple displays. Discover, rescan, pair, select individually, stop all and optionally reconnect remembered targets. Progress: FathomLogger shows the map, the spot list, both or nothing on each accepted screen, through the web browser of a TV, tablet or second monitor. One switch stops all, and remembered screens return by themselves. A web browser does not announce itself, so finding a screen waits for a display protocol (F017). Open: that, and real TVs.
 - [ ] **F017** Provide authenticated or explicitly trusted local display adapters for Cast, Roku, AirPlay and DLNA. Distinguish unsupported players and report preparation, connection errors, viewers and disconnects. Open: every adapter. Each needs a published protocol description, and a player to try it on.
-- [ ] **F018** Publish optional HLS and MPEG-TS streams through the approved local gateway. Copy URLs, open playback, configure name, port and announcements, and stop publication on shutdown. Open: all of it. It needs a video encoder with a license the suite can take.
+- [ ] **F018** Publish optional HLS and MPEG-TS streams through the approved local gateway. Copy URLs, open playback, configure name, port and announcements, and stop publication on shutdown. Open: all of it.
 - [ ] **F019** Preserve and restore window dimensions, support fixed 16:9 output, hardware or software encoding, 1–30 fps and software resolutions from 480p to 4K. Progress: the page in FathomLogger fits itself to a screen from 480p to 4K and draws the map without pixels. Open: video.
 
 ## Station, radio and motion
@@ -73,7 +80,7 @@ Sorted on 2026-12-30. The rows below have the details.
 - [ ] **F024** Request radio spectrum over CI-V or LAN with supported widths, rate checks and specific configuration guidance. Treat missing scope as recoverable. Progress: the scope of the IC-705, IC-7300, IC-7300MK2, IC-7610, IC-7760, IC-7850 and IC-9700 over CI-V on the panel ([band scope](station-api.md#band-scope)), with the width that the radio is set to, a check of the baud rate and the menu settings to look at when nothing comes; tested with a simulated radio. Open: network connections, setting the width, and a real radio (#7).
 - [ ] **F025** Route the IC-9700 12 kHz IF over USB or LAN as a named input. Maintain 10 kHz or 48 kHz processing as appropriate and restore audio on disable, disconnect or exit.
 - [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss. Progress: several radios on one computer take turns, or transmit together on separate bands with nothing shared when the operator allows it for both; a station lost while transmitting blocks the others. Two stations cannot use one port. Tested with simulated radios. The mode for digital signals and the line that keys are settings of each radio, and a line with other work cannot key. Contacts and other computers on the control lines of a serial port keep it from keying ([interlocks](station-api.md#interlocks)). Open: real radios and interlocks.
-- [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting. Progress: rotctld, and GS-232A/B, Easycomm II, SPID Rot1Prog, Rot2Prog and MD-01 on a serial port or a local bridge ([the rotator](station-api.md#tracking-lease)), with limits, tested with simulated controllers. Open: position over UDP, which waits for a description of what is sent, and a real rotator (#7).
+- [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting. Progress: rotctld, and GS-232A/B, Easycomm II, SPID Rot1Prog, Rot2Prog and MD-01 on a serial port or a local bridge ([the rotator](station-api.md#tracking-lease)), with limits, tested with simulated controllers. Open: position over UDP, and a real rotator (#7).
 - [ ] **F028** Aim from a roster, map or satellite track. Show measured and commanded angles, enforce mechanical limits and provide immediate operator stop. Progress: a pointing request from a map or roster is shown on the station panel with the angle now and the angle to turn to. The operator turns it once within the limits and can stop it. A satellite is followed under a lease. Open: a real rotator (#7).
 - [ ] **F029** Read serial GPS position and UTC offline. Distinguish no data, no fix and a valid fix. Show coordinates, locator, altitude, clock error and receiver status. Progress: the station reads a serial receiver without a network, reports the clock error, the satellites and what is missing, and gives the locator to apps when the operator turns that on (API 1.18). Apps, other devices and reports never get the coordinates. The station panel shows coordinates and altitude after a press of **Show position**. Open: a real receiver (#7).
 - [ ] **F030** Apply a stable GPS locator after boundary hysteresis, prevent decoder overrides while enabled and record position changes. Retain the last accepted location when disabled. Progress: the station holds a square until the receiver is ten seconds in another one and 50 m past the edge, and keeps the last one when the fix is lost. FathomLogger offers it for the station profile and keeps a record of the profile's grids with their time and source. Open: other apps, and a real receiver (#7).
