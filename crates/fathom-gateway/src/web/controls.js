@@ -35,11 +35,11 @@ async function post(path, body) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
     });
-    say(got.ok ? "" : ((await got.json()).error ?? "That did not work"));
+    say(got.ok ? "" : ((await got.json()).error ?? "That failed. Try again."));
     if (got.ok) await refresh();
     return got.ok;
   } catch {
-    say("The station did not answer");
+    say("The station is not responding");
     return false;
   }
 }
@@ -76,8 +76,8 @@ function people(d, operators) {
   const list = make("select");
   list.setAttribute("aria-label", `Operator of ${d.name}`);
   const gone = d.whose && !operators.some((o) => o.id === d.whose);
-  list.append(new Option("Nobody in particular", ""), ...operators.map((o) => new Option(o.name, o.id)));
-  if (gone) list.append(new Option("Removed, view only", d.whose));
+  list.append(new Option("No operator", ""), ...operators.map((o) => new Option(o.name, o.id)));
+  if (gone) list.append(new Option("Removed operator, view only", d.whose));
   list.value = d.whose ?? "";
   list.addEventListener("change", () => post("give", { id: d.id, operator: list.value || null }));
   return list;
@@ -89,9 +89,9 @@ function show(s) {
   set("address", s.address);
   $("problem").hidden = !s.problem && !s.fault;
   set("problem", [s.problem, s.fault].filter(Boolean).join(". "));
-  set("listen", s.on ? "Turn off" : "Turn on");
+  set("listen", s.on ? "Turn off network access" : "Turn on network access");
   $("listen").dataset.on = s.on;
-  set("print", s.fingerprint ?? "None yet");
+  set("print", s.fingerprint ?? "Not created yet");
 
   $("ask").hidden = !s.waiting.length;
   fill($("waiting"), s.waiting, (w) => {
@@ -99,7 +99,7 @@ function show(s) {
     li.append(
       make("strong", w.name), ` from ${w.from} `,
       button("Accept", `Accept ${w.name}`, () => post("decide", { id: w.id, yes: true })), " ",
-      button("Refuse", `Refuse ${w.name}`, () => post("decide", { id: w.id, yes: false })),
+      button("Reject", `Reject ${w.name}`, () => post("decide", { id: w.id, yes: false })),
     );
     return li;
   });
@@ -110,7 +110,7 @@ function show(s) {
   if (s.code) {
     if (code !== s.code.text) $("qr").src = `qr.svg?${Date.now()}`;
     set("code", `${s.code.text.slice(0, 4)}-${s.code.text.slice(4)}`);
-    set("left", `Works once, for ${Math.max(1, Math.ceil(s.code.left_s / 60))} more minutes`);
+    set("left", `Valid for one device, for ${Math.max(1, Math.ceil(s.code.left_s / 60))} min`);
   }
   code = s.code?.text ?? "";
 
@@ -120,12 +120,12 @@ function show(s) {
   for (const el of document.querySelectorAll(".hear")) el.hidden = !s.receive;
   for (const el of document.querySelectorAll(".reach")) el.hidden = !s.aerial;
   for (const el of document.querySelectorAll(".staff")) el.hidden = !s.operators.length;
-  const can = [["tune", "may tune"], s.receive && ["listen", "may listen"], s.aerial && ["aerial", "may use the antenna"], ["send", "may send"], ["log", "may use the log"]].filter(Boolean);
+  const can = [["tune", "may tune"], s.receive && ["listen", "may listen"], s.aerial && ["aerial", "may use the antenna"], ["send", "may transmit"], ["log", "may use the log"]].filter(Boolean);
   // What is offered changes the rows, too.
   const about = [can.length, s.receive, s.aerial, s.operators.map((o) => [o.id, o.name])];
   fill($("devices").tBodies[0], s.devices.map((d) => ({ ...d, about })), (d) => {
-    const now = [d.sending && "Armed to send", d.tuning && "Tuning", d.listening && "Listening"].filter(Boolean).join(", ");
-    return row([d.name, now || (d.here ? "Viewing" : "Away"), clock(d.seen),
+    const now = [d.sending && "Transmitting allowed", d.tuning && "Tuning", d.listening && "Listening"].filter(Boolean).join(", ");
+    return row([d.name, now || (d.here ? "Viewing" : "Offline"), clock(d.seen),
       ...can.map(([what, words]) => tick(`${d.name} ${words}`, d[what], (yes) => post("grant", { id: d.id, may: what, yes }))),
       ...(s.operators.length ? [people(d, s.operators)] : []),
       button("Remove", `Remove ${d.name}`, () => post("remove", { id: d.id }))]);
@@ -153,7 +153,7 @@ async function refresh() {
     show(state);
     set("link", state.on ? "On" : "Off");
   } catch {
-    set("link", "The station is not answering");
+    set("link", "The station is not responding");
   }
 }
 

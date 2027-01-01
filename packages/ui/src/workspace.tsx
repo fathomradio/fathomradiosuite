@@ -126,7 +126,7 @@ function PanelFrame<Id extends string>({ panel: p, set, all, onChange, size, pul
       className={cn("flex min-h-0 min-w-0 flex-col", floats ? "absolute z-[4] max-h-full max-w-full overflow-hidden rounded border border-line bg-panel shadow-lg" : "border-line [&:not(:first-child)]:border-t", !floats && !p.rolled && "flex-1", floats && !p.rolled && "resize", pulled && "opacity-60")}
       style={floats ? { left: p.x, top: p.y, width: p.w, height: p.rolled ? undefined : p.h } : undefined}>
       <header className="flex shrink-0 items-center gap-1 border-b border-line bg-wash px-2 text-xs">
-        <h2 tabIndex={floats ? 0 : undefined} title={floats ? "Pull it, or move it with the arrow keys" : "Pull it to another part of the workspace"}
+        <h2 tabIndex={floats ? 0 : undefined} title={floats ? "Drag, or move with the arrow keys" : "Drag to another part of the window"}
           className="min-w-0 flex-1 cursor-move touch-none select-none truncate py-1 font-medium" onKeyDown={nudge}
           onPointerDown={(e) => {
             if (e.button !== 0) return
@@ -166,13 +166,13 @@ export function ArrangePanels<Id extends string>({ set, all, onChange, without }
     <section className="@container text-sm">
       <label className="flex items-start gap-2">
         <input type="checkbox" role="switch" className="mt-1" aria-checked={all.on} checked={all.on} onChange={(e) => onChange({ ...all, on: e.target.checked })} />
-        <span>Several panels at once<span className="block text-xs text-muted">{without}</span></span>
+        <span>Show several panels at once<span className="block text-xs text-muted">{without}</span></span>
       </label>
       <ul className="mt-2">
         {all.panels.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-2 border-t border-line py-1">
             <label className="flex min-w-40 items-center gap-2 @max-[23rem]:w-full"><input type="checkbox" checked={p.shown} onChange={(e) => onChange(change(all, p.id, { shown: e.target.checked, rolled: false }))} />{set.name(p.id)}</label>
-            <PlaceChoice label={`Where ${set.name(p.id)} stands`} className="h-7 text-sm" value={p.place} onChange={(place) => onChange(change(all, p.id, { place }))} />
+            <PlaceChoice label={`Position of ${set.name(p.id)}`} className="h-7 text-sm" value={p.place} onChange={(place) => onChange(change(all, p.id, { place }))} />
             {([-1, 1] as const).map((by) => (
               <Button key={by} size="sm" variant="ghost" className="h-7" aria-label={`Move ${set.name(p.id)} ${by < 0 ? "earlier" : "later"}`} onClick={() => onChange(shift(all, p.id, by))}>{by < 0 ? "↑" : "↓"}</Button>
             ))}
@@ -180,7 +180,7 @@ export function ArrangePanels<Id extends string>({ set, all, onChange, without }
         ))}
       </ul>
       <Button size="sm" variant="outline" className="mt-2" onClick={() => onChange({ ...set.usual, on: all.on })}>Reset panel layout</Button>
-      <p className="mt-1 text-xs text-muted">Pull the heading of a panel to another part, or choose the part here. Pull the border between two parts to change their size. A panel in its own window can stand on another screen.</p>
+      <p className="mt-1 text-xs text-muted">Drag a panel by its heading, or choose its position here. Drag the border between panels to resize them. "Own window" lets you put a panel on another screen.</p>
     </section>
   )
 }

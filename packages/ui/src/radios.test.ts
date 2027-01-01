@@ -15,7 +15,7 @@ test("one radio is no choice", () => {
 
 test("each radio is offered with its dial, and only while it runs", () => {
   assert.deepEqual(of(null, main, second), [
-    { value: "", text: "The usual station", off: false },
+    { value: "", text: "Default station", off: false },
     { value: "Main", text: "Main, 14.025 MHz CW", off: false },
     { value: "Second", text: "Second, not running", off: true },
   ])

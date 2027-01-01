@@ -20,7 +20,7 @@ export interface PointButtonProps {
  */
 export function PointButton({ row, onRequest, newRequestId = () => crypto.randomUUID(), className }: PointButtonProps) {
   const id = useId()
-  const probe = row ? pointRequest(row, { requestId: "probe" }) : { unavailable: "Select an item first" }
+  const probe = row ? pointRequest(row, { requestId: "probe" }) : { unavailable: "Select a station first" }
   const reason = "unavailable" in probe ? probe.unavailable : undefined
   const press = (longPath: boolean) => {
     if (!row) return
@@ -39,7 +39,7 @@ export function PointButton({ row, onRequest, newRequestId = () => crypto.random
         Long path{row?.longPathBearing !== undefined && !reason ? ` ${formatBearing(row.longPathBearing)}` : ""}
       </button>
       <p id={`${id}-note`} className="text-xs text-muted">
-        {reason ?? "Asks the station owner. Nothing moves until their rotator controller acts."}
+        {reason ?? "Sends a request to the station. The antenna turns only after someone approves it there."}
       </p>
     </div>
   )

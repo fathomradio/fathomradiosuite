@@ -62,7 +62,7 @@ cargo run -p fathom-suitecheck -- \
   --logger ../fathomlogger/target/debug/fathomlogger \
   --cw ../fathomcw/target/release/fathom \
   --modem ../fathommodem/target/release/fathommodem \
-  --digital ../fathomdigital/target/debug/fathomdigital-cli
+  --digital ../fathomdigital/target/debug/fathomdigital
 ```
 
 Run this check separately from the Modem workspace tests, which need the default station port free.
@@ -129,7 +129,7 @@ unshare -rn sh -c 'ip link set lo up && target/debug/fathom-suitecheck --portabl
   --logger ../fathomlogger/target/debug/fathomlogger \
   --cw ../fathomcw/target/release/fathom \
   --modem ../fathommodem/target/release/fathommodem \
-  --digital ../fathomdigital/target/debug/fathomdigital-cli \
+  --digital ../fathomdigital/target/debug/fathomdigital \
   --satellite ../fathomsatellite/target/debug/fathomsatellite \
   --sdr ../fathomsdr/target/debug/fathomsdr'
 ```

@@ -31,8 +31,8 @@ export const sizeText = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.ro
 export function updateText(view: UpdateView): string {
   const mine = `This is version ${view.current}.`
   if (view.problem) return `${mine} ${view.problem}`
-  if (view.newer) return `${mine} ${view.newer.version}${view.newer.test ? ", made for testing," : ""} is out.`
-  return view.checked_ms === null ? mine : `${mine} There is no newer one.`
+  if (view.newer) return `${mine} ${view.newer.version}${view.newer.test ? " (test version)" : ""} is available.`
+  return view.checked_ms === null ? mine : `${mine} You are up to date.`
 }
 
 /** What can be done about the newer version: get it, wait for it, or install it. */

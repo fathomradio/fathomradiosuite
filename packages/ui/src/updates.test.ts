@@ -8,9 +8,9 @@ const newer = { version: "1.3.0", test: false, page: "", published: "", notes: "
 
 test("the line says what is known, and no more", () => {
   assert.equal(updateText(view), "This is version 1.2.0.")
-  assert.equal(updateText({ ...view, checked_ms: 1 }), "This is version 1.2.0. There is no newer one.")
-  assert.equal(updateText({ ...view, checked_ms: 1, newer }), "This is version 1.2.0. 1.3.0 is out.")
-  assert.equal(updateText({ ...view, newer: { ...newer, test: true } }), "This is version 1.2.0. 1.3.0, made for testing, is out.")
+  assert.equal(updateText({ ...view, checked_ms: 1 }), "This is version 1.2.0. You are up to date.")
+  assert.equal(updateText({ ...view, checked_ms: 1, newer }), "This is version 1.2.0. 1.3.0 is available.")
+  assert.equal(updateText({ ...view, newer: { ...newer, test: true } }), "This is version 1.2.0. 1.3.0 (test version) is available.")
   assert.equal(updateText({ ...view, checked_ms: 1, problem: "No network." }), "This is version 1.2.0. No network.")
 })
 

@@ -60,7 +60,7 @@ The maintainer decided on 2026-12-25 that a device the operator authorized may s
 | Limit | How |
 |---|---|
 | A device paired by a code | A session with the shared password never sends |
-| A permission that starts off | **May send**, for the device and for its operator |
+| A permission that starts off | **May transmit**, for the device and for its operator |
 | Arming each time | A button on the device's page. Not kept, and ended by 3 seconds of silence or 10 minutes without a text |
 | One owner of the transmitter | One armed device, one text at a time, and the station's lease above it |
 | The watchdog | The station's own, for every app |

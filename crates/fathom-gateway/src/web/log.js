@@ -21,7 +21,7 @@ async function askLog(ask) {
       signal: AbortSignal.timeout(6000),
     });
     const answer = await got.json();
-    return got.ok ? answer : { problem: answer.error ?? "That did not work" };
+    return got.ok ? answer : { problem: answer.error ?? "That failed. Try again." };
   } catch {
     return { problem: "" };
   }
@@ -76,7 +76,7 @@ async function readLog() {
     if (mine !== logAsked) return;
     if (got.problem === undefined || got.lines) drawLog(got);
     else {
-      $("logsaid").textContent = got.problem || "The log did not answer";
+      $("logsaid").textContent = got.problem || "The logbook is not responding";
       $("entry").hidden = true;
     }
   }
@@ -106,7 +106,7 @@ async function logContact(again) {
   const call = $("logcall").value.trim();
   if (!call) return $("logcall").focus();
   const hz = hertz($("logmhz").value);
-  if (!hz) return ($("wrote").textContent = "Type a frequency in MHz, such as 14.025");
+  if (!hz) return ($("wrote").textContent = "Enter a frequency in MHz, such as 14.025");
   // One key for one contact. When no answer came, the same one is asked for again.
   logKey ||= Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("");
   const value = (id) => $(id).value.trim();
@@ -121,7 +121,7 @@ async function logContact(again) {
   const done = got.added;
   $("logagain").hidden = done?.kind !== "dupe";
   if (!done) {
-    $("wrote").textContent = got.problem || "No answer. Press Log it once more. It is not added twice.";
+    $("wrote").textContent = got.problem || "No response. Select Log contact again. The contact is not added twice.";
     return;
   }
   $("wrote").textContent = ({ saved: "Logged: ", dupe: "Already in the log: " }[done.kind] ?? "") + done.text;

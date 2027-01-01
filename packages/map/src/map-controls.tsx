@@ -31,7 +31,7 @@ export function MapControls({ children, onClose, className }: MapControlsProps) 
     >
       <div className="flex items-center gap-2 text-xs">
         <label className="flex flex-1 items-center gap-2">
-          See through
+          Transparent
           <input type="range" className="min-w-0 flex-1" min={0} max={100 - CLEAREST} step={5} value={100 - solid} onChange={(e) => setSolid(100 - Number(e.currentTarget.value))} />
         </label>
         <button type="button" className="rounded border border-line px-2 py-0.5" onClick={onClose}>Close</button>

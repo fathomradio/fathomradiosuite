@@ -13,15 +13,15 @@ import type { ViewState } from "./view.ts"
 /** The kinds of line that are styled each on their own. */
 export const LINE_LABELS = {
   coast: "Coastlines",
-  countries: "Borders of countries",
-  states: "Borders of states and provinces",
+  countries: "Country borders",
+  states: "State and province borders",
   meridians: "Meridians and parallels",
   parallels: "Equator, tropics and polar circles",
   grid: "Grid squares",
   rings: "Range rings from home",
-  path: "Path to the chosen station",
-  own: "Stations that call you",
-  others: "Stations that call each other",
+  path: "Path to the selected station",
+  own: "Stations calling you",
+  others: "Stations calling each other",
   heard: "Stations heard here",
 } as const
 export type LineKind = keyof typeof LINE_LABELS

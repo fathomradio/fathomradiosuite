@@ -479,7 +479,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
                 return;
             }
             if armed.client != arm.client {
-                self.problem = "another app has VOX armed".into();
+                self.problem = "another app uses VOX".into();
                 return;
             }
         }
@@ -679,7 +679,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             .as_ref()
             .is_some_and(|a| now.saturating_duration_since(a.renewed) >= ARMED_FOR)
         {
-            self.disarm("the app that armed VOX went quiet, so it is off");
+            self.disarm("the app that started VOX does not answer, so VOX is off");
         }
         self.listen(now);
         self.send(now);
@@ -1429,7 +1429,7 @@ mod tests {
         b.run(14_000, 0.0);
         assert_eq!(b.voice.state().vox, VoxState::Armed);
         b.run(1_500, 0.0);
-        off(&mut b, "went quiet");
+        off(&mut b, "does not answer");
         let mut b = armed("moved");
         b.hear(rig(7_200_000, "LSB"));
         off(&mut b, "changed band");

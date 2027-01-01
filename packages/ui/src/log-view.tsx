@@ -21,17 +21,17 @@ export function LogView({ look, openFolder, known }: Props) {
   useEffect(() => void read(), [read])
   const attempt = (work: Promise<unknown>, done: string) => work.then(() => setSaid(done), (e) => setSaid(String(e)))
   return (
-    <section aria-label="Log for diagnosis" className="flex flex-col gap-3 text-sm">
-      <h3 className="font-medium">Log for diagnosis</h3>
-      <p className="text-muted">What the app met since it started. It stays on this computer. A copy leaves out calls, grids, addresses and files, as far as patterns can tell, so read it before you give it to someone.</p>
+    <section aria-label="App log" className="flex flex-col gap-3 text-sm">
+      <h3 className="font-medium">App log</h3>
+      <p className="text-muted">What the app has done and any errors since it started. It stays on this computer. Copy leaves out callsigns, grids, addresses and file names where it recognizes them. Check the text before you share it.</p>
       {log?.problem && <p role="alert" className="text-xs text-amber">{log.problem}</p>}
-      <pre aria-label="Newest lines" tabIndex={0} className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-panel p-2 font-mono text-xs [overflow-wrap:anywhere]">{log?.lines.length ? log.lines.join("\n") : "Nothing yet"}</pre>
+      <pre aria-label="Latest log entries" tabIndex={0} className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-panel p-2 font-mono text-xs [overflow-wrap:anywhere]">{log?.lines.length ? log.lines.join("\n") : "No entries yet"}</pre>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!log?.lines.length} onClick={() => log && void attempt((async () => navigator.clipboard.writeText(logText(log, known)))(), "Copied")}>Copy</Button>
-        <Button size="sm" variant="ghost" onClick={() => void read()}>Refresh log</Button>
-        {openFolder && <Button size="sm" variant="ghost" onClick={() => void attempt(openFolder(), "")}>Open the data folder</Button>}
+        <Button size="sm" variant="ghost" onClick={() => void read()}>Refresh</Button>
+        {openFolder && <Button size="sm" variant="ghost" onClick={() => void attempt(openFolder(), "")}>Open data folder</Button>}
       </div>
-      {log && <p className="text-xs text-muted">The whole log is <code className="font-mono [overflow-wrap:anywhere]">{log.file}</code></p>}
+      {log && <p className="text-xs text-muted">Full log: <code className="font-mono [overflow-wrap:anywhere]">{log.file}</code></p>}
       {said && <p role="status" className="text-xs text-muted">{said}</p>}
     </section>
   )

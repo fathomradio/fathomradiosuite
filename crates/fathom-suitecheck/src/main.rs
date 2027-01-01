@@ -15,25 +15,36 @@ use std::process::ExitCode;
 
 use fathom_suitecheck::{apps, core_scenarios, hold_key, Report};
 
-const HELP: &str = "\
-fathom-suitecheck runs fathom-stationd over a fake rigctld and checks
-passive receive, keying, the watchdog, an owner crash, a stalled radio and
-a CAT disconnect. Nothing touches a real radio.
+const HELP: &str = concat!(
+    "fathom-suitecheck ",
+    env!("CARGO_PKG_VERSION"),
+    "\n",
+    "\
+Tests fathom-stationd and the apps with a simulated radio. No real radio is
+used. The tests cover receive only, transmitting, the time limit, a crashed
+app, a radio that stops answering and a lost connection.
 
-  --logger BIN         Also run the fathomlogger binary
-  --cw BIN             Also run the FathomCW listener (fathom)
-  --modem BIN          Also run the fathommodem binary
-  --digital BIN        Also run the FathomDigital command line
-  --portable           Run the given apps with no radio, station or account,
-                       and fail when one tries to reach another computer.
-                       Linux, in a network namespace with only loopback
-  --satellite BIN      The fathomsatellite binary, for --portable
-  --sdr BIN            The fathomsdr binary, for --portable
-  --note NAME=VALUE    Add a line to the report header (revisions, OS)
-  --help
+Usage:
+  fathom-suitecheck [OPTIONS]
+  fathom-suitecheck hold-key --station ADDR
 
-  hold-key --station ADDR   Helper: lease, key, print keyed, wait to be killed
-";
+Options:
+  --logger BIN         Also test this fathomlogger program
+  --cw BIN             Also test this FathomCW listener (fathom)
+  --modem BIN          Also test this fathommodem program
+  --digital BIN        Also test this FathomDigital command line program
+  --portable           Test that the given apps run without a radio, station or
+                       account and contact no other computer. Linux only
+  --satellite BIN      The fathomsatellite program, for --portable
+  --sdr BIN            The fathomsdr program, for --portable
+  --note NAME=VALUE    Add a line to the report header
+  -h, --help           Show this help
+  -V, --version        Show the version
+
+hold-key is used by the tests: it transmits on the simulated radio, prints
+\"keyed\" and waits to be stopped.
+"
+);
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -53,6 +64,27 @@ fn main() -> ExitCode {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print!("{HELP}");
         return ExitCode::SUCCESS;
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("fathom-suitecheck {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    let mut left = args.iter();
+    while let Some(arg) = left.next() {
+        let known = match arg.as_str() {
+            "--portable" => true,
+            "--logger" | "--cw" | "--modem" | "--digital" | "--satellite" | "--sdr" | "--note" => {
+                left.next().is_some()
+            }
+            _ => {
+                eprintln!("fathom-suitecheck: unknown option {arg}. See fathom-suitecheck --help");
+                return ExitCode::from(2);
+            }
+        };
+        if !known {
+            eprintln!("fathom-suitecheck: {arg} needs a value");
+            return ExitCode::from(2);
+        }
     }
     let helper = match std::env::current_exe() {
         Ok(path) => path,

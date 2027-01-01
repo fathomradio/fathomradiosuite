@@ -38,7 +38,7 @@ export function StationOffer({ ask, own, onUse, className }: Props) {
   return (
     <div className={cn("flex flex-wrap items-center gap-2 text-sm", className)}>
       <span role="status" className="text-muted">
-        {same ? `The same as on the station panel: ${offer.text}` : `The station panel has ${offer.text}`}
+        {same ? `Same as on the Station page: ${offer.text}` : `The Station page has ${offer.text}`}
       </span>
       {!same && (
         <Button size="sm" variant="outline" onClick={() => onUse(offer.take)}>

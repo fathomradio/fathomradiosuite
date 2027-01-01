@@ -65,7 +65,7 @@ export function Manual({ articles, storageKey }: { articles: readonly Article[];
           </li>
         ))}
       </ul>
-      {!hits.length && <p className="text-muted">No article has all of these words.</p>}
+      {!hits.length && <p className="text-muted">No article matches.</p>}
     </div>
   )
 }

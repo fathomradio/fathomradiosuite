@@ -53,11 +53,11 @@ function radio({ cat, rig, radio_reason }) {
   $("mode").textContent = none ? "" : rig.mode;
   $("freq").parentElement.classList.toggle("old", cat.stale);
   rows($("radio"), [
-    [none ? "Reason" : "Through", none ? radio_reason : cat.radio],
-    !none && ["Link", cat.answering ? "Answering" : "Not answering", !cat.answering],
-    !none && cat.stale && ["Dial", "Too old to use for a contact", true],
-    !none && cat.last_answer_ms !== null && !cat.answering && ["Last answer", `${span(cat.last_answer_ms)} ago`],
-    !none && cat.last_answer_ms === null && ["Last answer", "Never", true],
+    [none ? "Reason" : "Connection", none ? radio_reason : cat.radio],
+    !none && ["Status", cat.answering ? "Connected" : "Not answering", !cat.answering],
+    !none && cat.stale && ["Frequency", "Out of date. Do not log it", true],
+    !none && cat.last_answer_ms !== null && !cat.answering && ["Last reading", `${span(cat.last_answer_ms)} ago`],
+    !none && cat.last_answer_ms === null && ["Last reading", "Never", true],
     !none && rig.split && ["Split", `Transmits on ${dial(rig.tx_freq_hz)}`],
   ]);
 }
@@ -67,10 +67,10 @@ function transmit({ armed, lease, max_key_ms, watchdog_trips, tx_stopped }) {
   $("tx-stop").hidden = !!tx_stopped;
   $("tx-allow").hidden = !tx_stopped;
   rows($("transmit"), [
-    ["State", !armed ? "Receive only" : tx_stopped ? "Stopped. Every app is refused" : lease?.keyed ? "Transmitting" : "Allowed, not transmitting", tx_stopped || lease?.keyed],
+    ["State", !armed ? "Receive only" : tx_stopped ? "Stopped. No app can transmit" : lease?.keyed ? "Transmitting" : "Ready. Not transmitting", tx_stopped || lease?.keyed],
     lease && ["In use by", lease.client],
     armed && ["Time limit", span(max_key_ms)],
-    watchdog_trips > 0 && ["Cut off by the time limit", `${watchdog_trips} times`, true],
+    watchdog_trips > 0 && ["Stopped by the time limit", watchdog_trips === 1 ? "once" : `${watchdog_trips} times`, true],
   ]);
 }
 
@@ -81,20 +81,20 @@ function audio({ audio, audio_fault }) {
       `${a.device}, ${a.sample_rate_hz} Hz, ${a.channels === 1 ? "1 channel" : `${a.channels} channels`}`,
     ]),
     audio_fault && ["Problem", audio_fault, true],
-    !audio.length && !audio_fault && ["Devices", "The station has no audio open"],
+    !audio.length && !audio_fault && ["Devices", "No sound device is open"],
   ]);
 }
 
 function clock({ clock }) {
   $("place-box").hidden = clock?.source !== "gps";
-  if (!clock) return rows($("clock"), [["Reference", "None. Uses this computer's clock"]]);
+  if (!clock) return rows($("clock"), [["Reference", "This computer's clock"]]);
   const off = clock.offset_ms;
   const late = off > 0 ? "behind" : "ahead";
   rows($("clock"), [
-    ["Reference", clock.broadcast ?? { gps: "GPS", manual: "Set by hand" }[clock.source] ?? "This computer"],
-    ["This computer", off === null ? "Not compared yet" : off === 0 ? "On time" : `${Math.abs(off)} ms ${late}`, clock.stale || Math.abs(off) >= 1000],
-    clock.uncertainty_ms != null && ["Sure within", `${clock.uncertainty_ms} ms`],
-    clock.stale && clock.age_ms != null && ["Last time", `${span(clock.age_ms)} ago`, true],
+    ["Reference", clock.broadcast ?? { gps: "GPS", manual: "Set manually" }[clock.source] ?? "This computer"],
+    ["This computer", off === null ? "Not checked yet" : off === 0 ? "On time" : `${Math.abs(off)} ms ${late}`, clock.stale || Math.abs(off) >= 1000],
+    clock.uncertainty_ms != null && ["Accuracy", `±${clock.uncertainty_ms} ms`],
+    clock.stale && clock.age_ms != null && ["Last reading", `${span(clock.age_ms)} ago`, true],
     clock.satellites != null && ["Satellites", String(clock.satellites)],
     clock.note && ["Note", clock.note],
   ]);
@@ -108,12 +108,12 @@ function correction({ can, why, waiting, late_ms, done }, { clock }) {
   $("correct").disabled = !can;
   const serial = clock.source === "gps" && can ? ` A receiver's times come late by up to half a second${clock.uncertainty_ms === 500 ? "" : "; its known delay is counted in"}.` : "";
   const text = waiting
-    ? "Answer the password prompt of this system."
+    ? "Enter your password in the system prompt."
     : can
-      ? `Moves this computer's clock by ${clock.offset_ms} ms, once, after the system's password prompt.${serial}`
+      ? `Moves this computer's clock by ${clock.offset_ms} ms once. Your system asks for a password first.${serial}`
       : late_ms !== null
         ? `The network keeps this clock right, so the receiver's times come ${late_ms} ms late. Start the station with --gps-delay-ms ${late_ms} to count that in elsewhere.`
-        : why && `Not offered: ${why}.`;
+        : why && `Not available: ${why}.`;
   const all = [correctSaid, text].filter(Boolean).join(" ");
   if ($("correct-why").textContent !== all) $("correct-why").textContent = all;
   $("correct-done").replaceChildren(
@@ -133,9 +133,9 @@ $("correct").addEventListener("click", async () => {
       body: JSON.stringify({ do: "correct" }),
       signal: AbortSignal.timeout(3000),
     });
-    correctSaid = got.ok ? "" : `Not corrected: ${(await got.text()).trim()}.`;
+    correctSaid = got.ok ? "" : `Clock not set: ${(await got.text()).trim()}.`;
   } catch {
-    correctSaid = "The station is not answering.";
+    correctSaid = "The station is not responding.";
   }
 });
 
@@ -159,11 +159,11 @@ function tracking({ tracking: t, clients }) {
   if ($("tracking-what").textContent !== what) $("tracking-what").textContent = what;
   rows($("tracking-list"), [
     t.receive && ["Receiver", `${mhz(t.receive.low_hz)} to ${mhz(t.receive.high_hz)} MHz`],
-    t.rotator && ["Antenna", "Turns with it. Make sure nobody is near it"],
+    t.rotator && ["Antenna", "Follows the satellite. Make sure nobody is near the antenna"],
     t.uplink
-      ? ["Transmitter", `Sets split to ${mhz(t.uplink.low_hz)} to ${mhz(t.uplink.high_hz)} MHz. Never keys, and puts back what you had`]
-      : ["Transmitter", "Not part of this"],
-    [t.granted ? "Ends in" : "Waits for", span(t.left_ms)],
+      ? ["Transmitter", `Sets split to ${mhz(t.uplink.low_hz)} to ${mhz(t.uplink.high_hz)} MHz. It never transmits, and restores your settings afterwards`]
+      : ["Transmitter", "Not used"],
+    [t.granted ? "Ends in" : "Request ends in", span(t.left_ms)],
   ]);
   $("allow").hidden = $("refuse").hidden = t.granted;
   $("stop").hidden = !t.granted;
@@ -179,9 +179,9 @@ async function post(path, body, problem) {
       signal: AbortSignal.timeout(3000),
     });
     // 409 comes with the reason.
-    $(problem).textContent = got.ok ? "" : got.status === 409 ? `Not done: ${await got.text()}.` : "The station did not take that. Try again.";
+    $(problem).textContent = got.ok ? "" : got.status === 409 ? `Not done: ${await got.text()}.` : "The station rejected that. Try again.";
   } catch {
-    $(problem).textContent = "The station is not answering.";
+    $(problem).textContent = "The station is not responding.";
   }
 }
 for (const what of ["allow", "refuse", "stop"]) $(what).addEventListener("click", () => shown !== null && post("tracking", { do: what, lease: shown }, "tracking-problem"));
@@ -207,11 +207,11 @@ function pointing({ pointing: p, rotator: r, clients }) {
   const way = p.to && r ? p.to.azimuth_deg - r.azimuth_deg : 0;
   rows($("pointing-list"), [
     ["Bearing", `${degrees(p.azimuth_deg)}${p.long_path ? ", long path" : ""}`],
-    r && ["Antenna is at", degrees(r.azimuth_deg)],
+    r && ["Current direction", degrees(r.azimuth_deg)],
     p.to && [p.turning ? "Turning to" : "Would turn to", `${degrees(p.to.azimuth_deg)}, ${degrees(Math.abs(way))} ${way < 0 ? "counterclockwise" : "clockwise"}`],
-    p.to && !p.turning && ["Before you press", "Make sure nobody is near the antenna"],
+    p.to && !p.turning && ["Before you turn it", "Make sure nobody is near the antenna"],
     !p.over && p.note && ["Problem", p.note, true],
-    !p.over && !p.turning && ["Waits for", span(p.left_ms)],
+    !p.over && !p.turning && ["Request ends in", span(p.left_ms)],
   ]);
   $("point-turn").hidden = p.over || p.turning;
   // One that has just replaced another must not take the press meant for it.
@@ -227,7 +227,7 @@ function rotator({ rotator: r }) {
   rows($("rotator"), [
     ["Azimuth", `${r.azimuth_deg.toFixed(1)}°`],
     ["Elevation", `${r.elevation_deg.toFixed(1)}°`],
-    r.stale && ["Link", "Not answering. This is the last position", true],
+    r.stale && ["Status", "Not answering. Showing the last position", true],
   ]);
 }
 
@@ -236,7 +236,7 @@ function decoders({ decoders: list = [] }) {
   $("decoders-box").hidden = !list.length;
   rows($("decoders"), list.map((d) => {
     const quiet = d.heard_ms > 30_000;
-    const doing = quiet ? `Not heard for ${span(d.heard_ms)}` : d.transmitting ? "Transmitting" : d.tx_enabled ? "Will transmit" : d.decoded_ms == null ? "No message yet" : `Last message ${span(d.decoded_ms)} ago`;
+    const doing = quiet ? `No data for ${span(d.heard_ms)}` : d.transmitting ? "Transmitting" : d.tx_enabled ? "Transmit enabled" : d.decoded_ms == null ? "No decodes yet" : `Last decode ${span(d.decoded_ms)} ago`;
     return [APPS[d.program] ?? d.program, [d.dial_hz && dial(d.dial_hz), d.mode, doing].filter(Boolean).join(", "), quiet || d.transmitting];
   }));
 }
@@ -252,26 +252,26 @@ function streams(list) {
 
 const EVENTS = {
   app_joined: (who) => `${who} connected`,
-  app_left: (who) => `${who} went away`,
+  app_left: (who) => `${who} disconnected`,
   radio_lost: () => "The radio stopped answering",
-  radio_back: () => "The radio answers",
-  transmit_began: (who) => `${who} was given the transmitter`,
-  transmit_ended: (who) => `${who} is done with the transmitter`,
+  radio_back: () => "The radio is answering again",
+  transmit_began: (who) => `${who} started using the transmitter`,
+  transmit_ended: (who) => `${who} stopped using the transmitter`,
   watchdog: () => "The time limit ended a transmission",
-  transmit_stopped: (_, by) => (by ? `Everything was stopped from ${by}` : "You stopped transmitting"),
-  transmit_allowed: () => "You let apps transmit again",
-  decoder_found: (who) => `${who} was heard`,
+  transmit_stopped: (_, by) => (by ? `Transmitting was stopped from ${by}` : "You stopped transmitting"),
+  transmit_allowed: () => "You allowed transmitting",
+  decoder_found: (who) => `${who} found`,
   decoder_gone: (who) => `${who} closed`,
-  audio_fault: () => "The audio failed",
-  clock_lost: () => "The clock reference is too old",
-  clock_back: () => "The clock reference is there",
-  copies_failed: (who) => `Copies for ${who} cannot be sent`,
-  tracking_began: (who) => `${who} follows a target`,
-  tracking_ended: (who) => `${who} stopped following`,
+  audio_fault: () => "Audio failed",
+  clock_lost: () => "Clock reference lost",
+  clock_back: () => "Clock reference is back",
+  copies_failed: (who) => `Reports cannot be forwarded to ${who}`,
+  tracking_began: (who) => `${who} started tracking`,
+  tracking_ended: (who) => `${who} stopped tracking`,
   radio_in_the_way: (_, why) => `Did not transmit: ${why}`,
-  antenna_turns: () => "The antenna turns",
-  antenna_stopped: () => "The antenna stopped",
-  rule_done: (_, what) => `Rule ${what}`,
+  antenna_turns: () => "Antenna started turning",
+  antenna_stopped: () => "Antenna stopped",
+  rule_done: (_, what) => `Rule applied: ${what}`,
   rule_stopped: (_, what) => `Stopped transmitting by rule ${what}`,
   activity: (who, line) => `${who}: ${line}`,
   activity_failed: (who, line) => `${who}: ${line}`,
@@ -331,7 +331,7 @@ function events({ events: all = [] }) {
   const only = $("events-bad").checked;
   const list = only ? all.filter((e) => BAD.includes(e.kind)) : all;
   $("no-events").hidden = list.length > 0;
-  $("no-events").textContent = only && all.length ? "No problems among the last changes." : "Nothing has changed since the station started.";
+  $("no-events").textContent = only && all.length ? "No recent problems." : "No events since the station started.";
   // Rebuilt only when there is something new, so that it can be read and copied.
   const mark = JSON.stringify([only, list.map((e) => [e.kind, e.name, e.peer])]);
   if (mark === told) return;
@@ -353,17 +353,17 @@ function forwards({ forwards: list = [] }) {
   $("forwards-box").hidden = !list.length;
   rows($("forwards"), list.map((f) => [
     f.name,
-    f.problem ? `Not sent: ${f.problem}` : f.last_ms == null ? "Nothing to send yet" : `${f.sent} sent, last ${span(f.last_ms)} ago`,
+    f.problem ? `Not sent: ${f.problem}` : f.last_ms == null ? "Nothing sent yet" : `${f.sent} sent, last ${span(f.last_ms)} ago`,
     !!f.problem,
   ]));
 }
 
 const DOES = {
   off: "Not running",
-  quiet: "Radio does not answer",
-  receives: "Receives",
+  quiet: "Radio is not answering",
+  receives: "Receiving",
   transmits: "Transmitting",
-  unsure: "May still transmit. Its station ended while it did, so no other radio may transmit",
+  unsure: "May still be transmitting. Its station ended during a transmission, so other radios are blocked",
 };
 let radiosShown = "";
 
@@ -395,10 +395,10 @@ function radios({ radios: list = [] }) {
       does.append([r.freq_hz && dial(r.freq_hz), r.mode, DOES[r.state] ?? "Unknown"].filter(Boolean).join(", "));
       const more = [
         r.state !== "off" && !r.armed && r.state !== "unsure" && "Receive only",
-        r.together && "May transmit beside another radio",
+        r.together && "May transmit at the same time as another radio",
         r.shares?.length && `Shares ${r.shares.join(", ")}`,
-        r.follows && (r.paused ? `Does not follow ${r.follows}: ${r.paused}` : `Follows ${r.follows}`),
-        r.decoders > 0 && (r.decoded_ms == null ? "Decoder: no message yet" : `Decoder: last message ${span(r.decoded_ms)} ago`),
+        r.follows && (r.paused ? `Not following ${r.follows}: ${r.paused}` : `Follows ${r.follows}`),
+        r.decoders > 0 && (r.decoded_ms == null ? "Decoder: no decodes yet" : `Decoder: last decode ${span(r.decoded_ms)} ago`),
       ].filter(Boolean);
       if (more.length) does.append(make("small", more.join(". ")));
       const buttons = make("p", "", "buttons");
@@ -411,10 +411,10 @@ function radios({ radios: list = [] }) {
         buttons.append(b);
       };
       const of = (what) => ({ do: what, name: r.name });
-      if (r.state === "unsure") button("I looked: it does not transmit", `I looked: ${r.name} does not transmit`, "radios", of("clear"));
+      if (r.state === "unsure") button("Confirm it is not transmitting", `Confirm that ${r.name} is not transmitting`, "radios", of("clear"));
       if (r.this && r.follows) {
         if (r.paused) button("Follow", `Follow ${r.follows}`, "follow", { do: "follow" });
-        else button("Pause", `Stop following ${r.follows}`, "follow", { do: "pause" });
+        else button("Stop following", `Stop following ${r.follows}`, "follow", { do: "pause" });
       }
       if (at > 0) button("↑", `Move ${r.name} up`, "radios", of("up"));
       if (at < list.length - 1) button("↓", `Move ${r.name} down`, "radios", of("down"));
@@ -432,7 +432,7 @@ function second({ second: s, lease }) {
   if (!s) return;
   $("second").textContent = s.freq_hz ? `${dial(s.freq_hz)} ${s.mode ?? ""}`.trim() : "—";
   const old = s.age_ms != null && s.age_ms > 10000 ? `read ${span(s.age_ms)} ago` : "";
-  $("second-more").textContent = [`Second dial, ${s.vfo}`, s.selected ? "selected on the radio now" : old].filter(Boolean).join(", ");
+  $("second-more").textContent = [`Second VFO, ${s.vfo}`, s.selected ? "selected on the radio" : old].filter(Boolean).join(", ");
   $("swap").disabled = !!lease || !s.freq_hz || !!s.selected;
   $("second-problem").textContent = s.problem ?? "";
 }
@@ -500,7 +500,7 @@ const lastOn = {};
 const MODES = ["LSB", "USB", "CW", "CWR", "AM", "FM", "WFM", "RTTY", "RTTYR", "PKTLSB", "PKTUSB", "DATA"];
 const bandOf = (hz) => BANDS.find(([, low, high]) => hz >= low * 1000 && hz <= high * 1000)?.[0] ?? "";
 const option = (value, text) => Object.assign(document.createElement("option"), { value, textContent: text });
-$("tune-band").append(option("", "Outside them"), ...BANDS.map(([name]) => option(name, name)));
+$("tune-band").append(option("", "Out of band"), ...BANDS.map(([name]) => option(name, name)));
 
 /** The dial with its digits, and what can turn it. */
 function turning(rig) {
@@ -550,7 +550,7 @@ function digits() {
   $("freq").setAttribute("aria-valuenow", String(hz));
   const step = 10 ** digit;
   const said = step >= 1e6 ? `${step / 1e6} MHz` : step >= 1e3 ? `${step / 1e3} kHz` : `${step} Hz`;
-  $("freq").setAttribute("aria-valuetext", `${text}, turns by ${said}`);
+  $("freq").setAttribute("aria-valuetext", `${text}, step ${said}`);
   $("tune-down").textContent = `− ${said}`;
   $("tune-up").textContent = `+ ${said}`;
 }
@@ -604,7 +604,7 @@ $("tune-form").addEventListener("submit", (e) => {
   // `14.025.300`, as the dial shows it, or megahertz.
   const mhz = /^\d+(\.\d{3}){2}$/.test(text) ? Number(text.replaceAll(".", "")) / 1e6 : /^\d+(\.\d*)?$/.test(text) ? Number(text) : NaN;
   const hz = Math.round(mhz * 1e6);
-  if (!(hz >= 1000 && hz <= 3e11)) return void ($("radio-problem").textContent = "Write the frequency in megahertz, such as 14.025.");
+  if (!(hz >= 1000 && hz <= 3e11)) return void ($("radio-problem").textContent = "Enter the frequency in MHz, such as 14.025.");
   $("tune-to").value = "";
   void goTo(hz);
 });
@@ -621,9 +621,9 @@ $("tune-mode").addEventListener("change", (e) => {
 
 /** What the station does beside its report. Its words are only shown when they are new. */
 function beside({ scan, held, said }) {
-  $("scan").textContent = scan ? "Stop" : "Step through them";
+  $("scan").textContent = scan ? "Stop scan" : "Scan memories";
   $("scan").dataset.on = scan ? "1" : "";
-  const at = scan ? (held ? `Waits at ${scan}, where a signal is` : `At ${scan}`) : "";
+  const at = scan ? (held ? `Signal found on ${scan}` : `Listening on ${scan}`) : "";
   if ($("scan-at").textContent !== at) $("scan-at").textContent = at;
   if (said !== radioSaid) {
     radioSaid = said;
@@ -649,12 +649,12 @@ async function memories(wants) {
       signal: AbortSignal.timeout(3000),
     });
     if (!got.ok) {
-      $("memories-problem").textContent = got.status === 409 ? `Not done: ${await got.text()}.` : "The station did not take that. Try again.";
+      $("memories-problem").textContent = got.status === 409 ? `Not done: ${await got.text()}.` : "The station rejected that. Try again.";
       return false;
     }
     list = await got.json();
   } catch {
-    $("memories-problem").textContent = "The station is not answering.";
+    $("memories-problem").textContent = "The station is not responding.";
     return false;
   }
   $("memories-problem").textContent = "";
@@ -678,7 +678,7 @@ async function memories(wants) {
         b.addEventListener("click", click);
         buttons.append(b);
       };
-      button("Tune to", () => post("radio", { do: "go", name }, "memories-problem"));
+      button("Tune", () => post("radio", { do: "go", name }, "memories-problem"));
       button("Remove", () => memories({ do: "remove", name }));
       item.append(what, buttons);
       return item;
@@ -708,7 +708,7 @@ async function recordings(wants = { do: "list" }) {
     $("recordings-problem").textContent = "";
     showRecordings();
   } catch {
-    $("recordings-problem").textContent = "The station is not answering.";
+    $("recordings-problem").textContent = "The station is not responding.";
   }
 }
 function showRecordings() {
@@ -720,14 +720,14 @@ function showRecordings() {
     return { r, file, lines: [when, what, r.file], text: [file, r.call, r.note, when, what].join(" ").toLowerCase() };
   });
   const fits = told.filter((t) => words.every((w) => t.text.includes(w)));
-  $("recordings-none").textContent = !recorded.length ? "Nothing is recorded yet." : !fits.length ? "None has all of these words." : fits.length > 50 ? `The newest 50 of ${fits.length}.` : "";
+  $("recordings-none").textContent = !recorded.length ? "No recordings yet." : !fits.length ? "No recording matches." : fits.length > 50 ? `Showing the newest 50 of ${fits.length}.` : "";
   $("recordings").replaceChildren(
     ...fits.slice(0, 50).map(({ r, file, lines }) => {
       const item = document.createElement("li");
       const what = document.createElement("p");
       what.className = "name";
       what.textContent = r.call || r.note || file;
-      for (const line of [...lines, r.bytes === null && "The file cannot be reached now."].filter(Boolean)) {
+      for (const line of [...lines, r.bytes === null && "File not found."].filter(Boolean)) {
         const small = document.createElement("small");
         small.textContent = line;
         what.append(small);
@@ -749,9 +749,9 @@ $("recordings-find").addEventListener("input", showRecordings);
 const ABILITIES = {
   STRENGTH: "signal", SWR: "SWR", RFPOWER_METER_WATTS: "power in watts", VD_METER: "supply", TEMP_METER: "temperature", ALC: "ALC", ID_METER: "current",
   RFPOWER: "power", AF: "volume", RF: "RF gain", SQL: "squelch", MICGAIN: "microphone gain", KEYSPD: "keyer speed", CWPITCH: "CW pitch", PREAMP: "preamplifier", ATT: "attenuator", AGC: "AGC", COMP: "compressor", NR: "noise reduction", NB: "noise blanker", MONITOR_GAIN: "monitor",
-  TUNER: "tuner", VOX: "VOX", FBKIN: "full break-in", SBKIN: "semi break-in", ANF: "automatic notch", MN: "manual notch", TONE: "tone", TSQL: "tone squelch", LOCK: "dial lock", RIT: "clarifier", XIT: "transmit clarifier", SATMODE: "satellite mode",
+  TUNER: "tuner", VOX: "VOX", FBKIN: "full break-in", SBKIN: "semi break-in", ANF: "automatic notch", MN: "manual notch", TONE: "tone", TSQL: "tone squelch", LOCK: "dial lock", RIT: "RIT", XIT: "XIT", SATMODE: "satellite mode",
 };
-const AMPLIFIER = { off: "Off", on: "On", standby: "Standby", operate: "Operates", unknown: "It does not say" };
+const AMPLIFIER = { off: "Off", on: "On", standby: "Standby", operate: "Operate", unknown: "Not reported" };
 /** The amplifier on ampctld, and the radio's own tuner. */
 function amplifier({ amplifier: a, extras: x, lease }) {
   $("tuner-box").hidden = x?.tuner == null;
@@ -765,7 +765,7 @@ function amplifier({ amplifier: a, extras: x, lease }) {
     ["State", AMPLIFIER[a.state] ?? "Not answering", !a.state],
     a.power_w != null && ["Power", `${a.power_w} W`],
     a.swr_hundredths != null && ["SWR", (a.swr_hundredths / 100).toFixed(1)],
-    a.fault && ["It says", a.fault],
+    a.fault && ["Fault", a.fault],
     a.problem && ["Problem", a.problem, true],
   ]);
   for (const b of document.querySelectorAll("[data-amplifier]")) b.setAttribute("aria-pressed", String(b.dataset.amplifier === a.state));
@@ -780,7 +780,7 @@ function abilities({ extras }) {
   if (mark === canShown) return;
   canShown = mark;
   const known = (list = []) => list.map((w) => ABILITIES[w]).filter(Boolean).join(", ");
-  const all = can ? [["Tells", known(can.tells)], ["Can be set", known(can.sets)], ["Switches", known(can.switches)], ["Modes", (can.modes ?? []).join(", ")]].filter(([, what]) => what) : [];
+  const all = can ? [["Reads", known(can.tells)], ["Levels", known(can.sets)], ["Switches", known(can.switches)], ["Modes", (can.modes ?? []).join(", ")]].filter(([, what]) => what) : [];
   $("can-box").hidden = !all.length;
   rows($("can"), all);
 }
@@ -809,7 +809,7 @@ function ruleText({ when, then }) {
   const modes = RULE_MODES.filter(([id]) => when.modes?.includes(id)).map(([, name]) => name);
   const at = when.is === "dial" ? `${some(when.bands, "Any band")}, ${some(modes, "any mode")}` : `${name} ${when.above ? "above" : "below"} ${when.limit}${unit && ` ${unit}`}`;
   const does = [then.antenna && `antenna ${then.antenna}`, then.power != null && `power ${then.power}%`, then.stop && "stop transmitting"].filter(Boolean);
-  return `${at}: ${does.join(", ") || "only tell me"}`;
+  return `${at}: ${does.join(", ") || "log an event only"}`;
 }
 
 async function changeRules(wants) {
@@ -821,12 +821,12 @@ async function changeRules(wants) {
       signal: AbortSignal.timeout(6000),
     });
     if (!got.ok) {
-      $("rules-problem").textContent = got.status === 409 ? `Not done: ${await got.text()}.` : "The station did not take that. Look at the numbers.";
+      $("rules-problem").textContent = got.status === 409 ? `Not done: ${await got.text()}.` : "The station rejected that. Check the numbers.";
       return false;
     }
     rulesNow(await got.json());
   } catch {
-    $("rules-problem").textContent = "The station is not answering.";
+    $("rules-problem").textContent = "The station is not responding.";
     return false;
   }
   $("rules-problem").textContent = "";
@@ -866,7 +866,7 @@ function rulesNow(list = []) {
       };
       const { name } = rule;
       button(rule.on ? "Turn off" : "Turn on", () => changeRules({ do: "switch", name, on: !rule.on }));
-      button("Change", () => openRule(rule));
+      button("Edit", () => openRule(rule));
       if (at > 0) button("↑", () => changeRules({ do: "up", name }));
       button("Remove", () => changeRules({ do: "remove", name }));
       item.append(what, buttons);
@@ -914,7 +914,7 @@ function openRule(rule) {
   $("rule-limit").value = when.limit ?? "";
   // One that a rule names stays in the list, also when the radio is away.
   const names = [...new Set([...JSON.parse(antennasShown || "[]"), then.antenna].filter(Boolean))];
-  $("rule-antenna").replaceChildren(option("", names.length ? "Leave it" : "None is named (--antennas)"), ...names.map((n) => option(n, n)));
+  $("rule-antenna").replaceChildren(option("", names.length ? "No change" : "None named (see --antennas)"), ...names.map((n) => option(n, n)));
   $("rule-antenna").value = then.antenna ?? "";
   $("rule-power").value = then.power ?? "";
   $("rule-stop").checked = !!then.stop;
@@ -1026,7 +1026,7 @@ async function choices() {
           $("connect-port").value = f.port;
           $("connect-baud").value = "";
           $("connect-name").value ||= f.name.slice(0, 32);
-          $("tried").textContent = "Press Try it to ask the radio.";
+          $("tried").textContent = "Select Test connection to read the frequency.";
           $("try").focus();
         });
         return b;
@@ -1035,7 +1035,7 @@ async function choices() {
     kinds();
     $("connect-problem").textContent = c.problem ?? c.no_models ?? "";
   } catch {
-    $("connect-problem").textContent = "The station is not answering.";
+    $("connect-problem").textContent = "The station is not responding.";
   }
 }
 
@@ -1074,14 +1074,14 @@ async function tryRadio() {
   const say = (text) => ($("tried").textContent = text);
   if (typeof radio === "string") return void say(`${radio}.`);
   trying = true;
-  $("try").textContent = "Stop trying";
+  $("try").textContent = "Stop test";
   const speeds = [...$("connect-baud").options].map((o) => Number(o.value) || null);
   // A radio on the network has no speed.
   const one = radio.baud || !radio.port || /^[^/]+:\d+$/.test(radio.port);
   const wants = one ? [radio.baud] : [null, ...speeds.filter(Boolean).reverse()];
   let why = "";
   for (const baud of wants) {
-    say(baud ? `Trying ${baud} baud…` : "Trying…");
+    say(baud ? `Testing at ${baud} baud…` : "Testing…");
     try {
       const got = await fetch("try", {
         method: "POST",
@@ -1092,15 +1092,15 @@ async function tryRadio() {
       if (got.ok) {
         const { freq_hz, mode } = await got.json();
         if (trying) $("connect-baud").value = baud ?? "";
-        say(`It answers: ${(freq_hz / 1e6).toFixed(5)} MHz, ${mode}. Is that what the radio shows? Then save it. If not, look at the model.`);
+        say(`The radio reports ${(freq_hz / 1e6).toFixed(5)} MHz, ${mode}. If the radio shows the same, save the setup. If not, check the model.`);
         why = "";
         break;
       }
-      why = got.status === 409 ? await got.text() : "the station did not take that";
+      why = got.status === 409 ? await got.text() : "the station rejected that";
       // Another speed does not help with these.
       if (/ now$|still runs|cannot/.test(why)) break;
     } catch {
-      why = "the station is not answering";
+      why = "the station is not responding";
       break;
     }
     if (!trying) {
@@ -1108,9 +1108,9 @@ async function tryRadio() {
       break;
     }
   }
-  if (why) say(why === "stopped" ? "Stopped." : `No radio: ${why.slice(0, 200)}. Look at the cable, the model, the port and the CI-V address.`);
+  if (why) say(why === "stopped" ? "Stopped." : `No radio: ${why.slice(0, 200)}. Check the cable, model, port and CI-V address.`);
   trying = false;
-  $("try").textContent = "Try it";
+  $("try").textContent = "Test connection";
 }
 $("try").addEventListener("click", () => void tryRadio());
 
@@ -1127,7 +1127,7 @@ $("connect").addEventListener("submit", async (event) => {
   $("connect").hidden = true;
   $("connect-open").setAttribute("aria-expanded", "false");
   $("connect-open").focus();
-  $("connect-problem").textContent = "Starting again…";
+  $("connect-problem").textContent = "Restarting…";
   // Long enough to unkey, let go of the port and start.
   setTimeout(() => {
     $("connect-problem").textContent = "";
@@ -1158,7 +1158,7 @@ function interlocks({ interlocks: all = [] }) {
   $("interlocks-box").hidden = !all.length;
   rows(
     $("interlocks"),
-    all.map((wire) => [wire.name, wire.ready ? "Lets the radio transmit" : `Keeps the radio from transmitting: ${wire.why}`]),
+    all.map((wire) => [wire.name, wire.ready ? "Transmitting allowed" : `Transmitting blocked: ${wire.why}`]),
   );
 }
 
@@ -1178,7 +1178,7 @@ function health({ clients }) {
           h.problem,
           h.waiting > 0 && `${h.waiting} waiting`,
           h.review > 0 && `${h.review} to review`,
-          age === null ? h.kind === "backup" && "never made" : `last worked ${span(age)} ago`,
+          age === null ? h.kind === "backup" && "never made" : `last success ${span(age)} ago`,
         ].filter(Boolean);
         return [`${APPS[c.peer] ?? c.peer}, ${HEALTH[h.kind] ?? h.kind.replaceAll("_", " ")}`, says.join(", ") || "OK", !!h.problem || h.review > 0 || old];
       }),
@@ -1248,7 +1248,7 @@ function where({ lat, lon, altitude_m, grid, age_ms }) {
     ["Longitude", side(lon, "E", "W")],
     ["Altitude", altitude_m === null ? "Not given" : `${Math.round(altitude_m)} m`],
     ["Grid square", grid],
-    age_ms > 5000 && ["Last heard", `${span(age_ms)} ago`, true],
+    age_ms > 5000 && ["Last reading", `${span(age_ms)} ago`, true],
   ]);
 }
 
@@ -1264,9 +1264,9 @@ async function place() {
       signal: AbortSignal.timeout(3000),
     });
     const at = got.ok ? await got.json() : null;
-    show(() => (at ? where(at) : rows($("place"), [["Position", "The receiver has no position now", true]])));
+    show(() => (at ? where(at) : rows($("place"), [["Position", "No GPS position", true]])));
   } catch {
-    show(() => rows($("place"), [["Position", "The station is not answering", true]]));
+    show(() => rows($("place"), [["Position", "The station is not responding", true]]));
   }
 }
 
@@ -1292,7 +1292,7 @@ async function owner(keep, said) {
       signal: AbortSignal.timeout(3000),
     });
     if (!got.ok) {
-      $("owner-said").textContent = got.status === 409 ? `Not saved: ${await got.text()}.` : "The station did not take that. Try again.";
+      $("owner-said").textContent = got.status === 409 ? `Not saved: ${await got.text()}.` : "The station rejected that. Try again.";
       return;
     }
     const kept = await got.json();
@@ -1307,7 +1307,7 @@ async function owner(keep, said) {
     $("owner-save").disabled = false;
     $("owner-forget").disabled = false;
   } catch {
-    $("owner-said").textContent = "The station is not answering.";
+    $("owner-said").textContent = "The station is not responding.";
   } finally {
     ownerAsking = false;
   }
@@ -1315,7 +1315,7 @@ async function owner(keep, said) {
 $("owner-save").addEventListener("click", () => {
   const height = $("owner-height");
   if (!height.validity.valid) {
-    $("owner-said").textContent = "Enter a height between −450 and 9,000 meters.";
+    $("owner-said").textContent = "Enter an elevation between −450 and 9,000 meters.";
     return;
   }
   const height_m = height.value === "" ? null : Number(height.value);
@@ -1356,7 +1356,7 @@ function drawScope({ low_hz, high_hz, top, levels, problem = "" }) {
   const { width, height } = canvas;
   const pen = canvas.getContext("2d");
   pen.clearRect(0, 0, width, height);
-  const says = problem || (levels && !levels.length ? "The radio has no scope at this frequency." : "");
+  const says = problem || (levels && !levels.length ? "No band scope at this frequency." : "");
   if ($("scope-says").textContent !== says) $("scope-says").textContent = says;
   $("scope-low").textContent = sweep ? dial(Math.max(0, low_hz)) : "";
   $("scope-high").textContent = sweep ? dial(high_hz) : "";
@@ -1381,6 +1381,10 @@ $("scope").addEventListener("click", (e) => {
   if (hz >= 1000) void goTo(Math.round(hz / 100) * 100);
 });
 
+const showUtc = () => ($("utc").textContent = `${new Date().toISOString().slice(11, 19)} UTC`);
+showUtc();
+setInterval(showUtc, 1000);
+
 async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
@@ -1395,11 +1399,11 @@ async function refresh() {
     [tracking, pointing, radios, stations, radio, extras, amplifier, abilities, meters, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
-    if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);
+    if (age_ms > OLD_MS) say("The station has stopped updating. These values are out of date.", true);
     else say("Connected", false);
     if (!ownerKnown && !ownerAsking) void owner(null, "");
   } catch {
-    say($("panel").hidden ? "The station is not answering." : "The station is not answering. These values are old.", true);
+    say($("panel").hidden ? "The station is not responding." : "The station is not responding. These values are out of date.", true);
   }
   setTimeout(refresh, 1000);
 }

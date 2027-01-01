@@ -2,13 +2,13 @@
 
 /** The themes as a list to choose from shows them. No DOM here. */
 export const THEME_GROUPS = [
-  { label: "Usual", themes: ["system", "deep", "daylight", "slate", "harbour", "forest", "plum", "copper"] },
+  { label: "Standard", themes: ["system", "deep", "daylight", "slate", "harbour", "forest", "plum", "copper"] },
   { label: "Light", themes: ["paper", "rose", "quiet-light"] },
-  { label: "At night", themes: ["night", "night-amber", "night-green", "oled"] },
-  { label: "Easier to see", themes: ["contrast", "contrast-light", "safe", "safe-light"] },
-  { label: "Few colours", themes: ["quiet", "mono", "mono-light"] },
+  { label: "Night", themes: ["night", "night-amber", "night-green", "oled"] },
+  { label: "Accessible", themes: ["contrast", "contrast-light", "safe", "safe-light"] },
+  { label: "Few colors", themes: ["quiet", "mono", "mono-light"] },
   { label: "Seasons", themes: ["spring", "summer", "autumn", "winter"] },
-  { label: "Old equipment", themes: ["tube-green", "tube-amber", "cassette", "blueprint"] },
+  { label: "Retro", themes: ["tube-green", "tube-amber", "cassette", "blueprint"] },
 ] as const
 
 export type ThemeName = (typeof THEME_GROUPS)[number]["themes"][number]
@@ -17,20 +17,21 @@ export type ThemeName = (typeof THEME_GROUPS)[number]["themes"][number]
 export const THEMES: readonly ThemeName[] = THEME_GROUPS.flatMap((group): readonly ThemeName[] => group.themes)
 
 const LABELS: Partial<Record<ThemeName, string>> = {
+  harbour: "Harbor",
   night: "Night, red",
   "night-amber": "Night, amber",
   "night-green": "Night, green",
   oled: "Black, for OLED",
   contrast: "High contrast, dark",
   "contrast-light": "High contrast, light",
-  safe: "Colour-safe, dark",
-  "safe-light": "Colour-safe, light",
+  safe: "Color-blind safe, dark",
+  "safe-light": "Color-blind safe, light",
   quiet: "Quiet, dark",
   "quiet-light": "Quiet, light",
-  mono: "Grey, dark",
-  "mono-light": "Grey, light",
-  "tube-green": "Green tube",
-  "tube-amber": "Amber tube",
+  mono: "Gray, dark",
+  "mono-light": "Gray, light",
+  "tube-green": "Green phosphor",
+  "tube-amber": "Amber phosphor",
 }
 
 export const themeLabel = (name: ThemeName) => LABELS[name] ?? name[0]!.toUpperCase() + name.slice(1)

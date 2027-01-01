@@ -244,6 +244,6 @@ export function localTime(zone: PlaceZone, now: Date): LocalTime | undefined {
 /** One line for a card: `Thu 2026-12-24 14:05, UTC−5, as in New York`. */
 export function describeLocalTime(zone: PlaceZone, now: Date): string {
   const t = localTime(zone, now)
-  if (!t) return "This computer does not know the time there"
+  if (!t) return "Local time not known"
   return `${t.day} ${t.date} ${t.time}, ${t.offset}, ${zone.kind === "sea" ? "ship's time by longitude" : `as in ${zone.name}`}`
 }

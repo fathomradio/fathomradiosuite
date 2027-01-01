@@ -324,7 +324,7 @@ export function projectionChoices(home: LatLon | undefined): ProjectionChoice[] 
     { id: "mercator", label: "Mercator", projection: { kind: "mercator" } },
     {
       id: "mercator-home",
-      label: "Mercator centred on home",
+      label: "Mercator centered on home",
       projection: valid ? { kind: "mercator", centerLon: normalizeLon(home.lon) } : undefined,
       ...(need ? { unavailable: need } : {}),
     },

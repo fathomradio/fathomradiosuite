@@ -109,7 +109,7 @@ fn build(args: Vec<String>) -> Result<Option<Config>, String> {
 /// prompt.
 fn step_clock(args: &[String]) -> ExitCode {
     let [ms] = args else {
-        eprintln!("usage: fathom-stationd step-clock MS\nMoves this computer's clock by MS milliseconds, and needs the rights to do so.");
+        eprintln!("Usage: fathom-stationd step-clock MS\nMoves this computer's clock by MS milliseconds. Needs administrator rights.");
         return ExitCode::from(2);
     };
     let done = ms
@@ -133,7 +133,7 @@ fn nearby(args: Vec<String>) -> ExitCode {
         _ => None,
     };
     let Some(own) = own else {
-        eprintln!("usage: fathom-stationd nearby ADDRESS\nADDRESS is this computer's own, such as 192.168.1.30");
+        eprintln!("Usage: fathom-stationd nearby ADDRESS\nADDRESS is this computer's address on the network, such as 192.168.1.30");
         return ExitCode::from(2);
     };
     match find(Service::Station, own, Duration::from_secs(3)) {
@@ -199,7 +199,7 @@ fn expand(args: Vec<String>) -> Result<Vec<String>, String> {
 
 /// `fathom-stationd setup list|save|remove`.
 fn setup(mut args: Vec<String>) -> ExitCode {
-    const USAGE: &str = "usage: fathom-stationd setup list
+    const USAGE: &str = "Usage: fathom-stationd setup list
        fathom-stationd setup save NAME OPTIONS
        fathom-stationd setup remove NAME
 Add --setups FILE after setup to keep them in another file.";
@@ -275,7 +275,7 @@ fn radios(mut args: Vec<String>) -> ExitCode {
         ["forget", name] => change_radio(&dir, name, RadiosChange::Forget),
         _ => {
             eprintln!(
-                "usage: fathom-stationd radios list
+                "Usage: fathom-stationd radios list
        fathom-stationd radios clear NAME    you looked: it does not transmit
        fathom-stationd radios forget NAME
 Add --radios-dir DIR after radios when they are kept in another folder."
@@ -298,7 +298,7 @@ fn gateway_link(args: Vec<String>) -> ExitCode {
         [] => fathom_gateway::default_dir(),
         [flag, dir] if flag == "--gateway-dir" => Some(dir.into()),
         _ => {
-            eprintln!("usage: fathom-stationd gateway-link [--gateway-dir DIR]");
+            eprintln!("Usage: fathom-stationd gateway-link [--gateway-dir DIR]");
             return ExitCode::from(2);
         }
     };
@@ -480,6 +480,10 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         match arg {
             "--help" | "-h" => {
                 print_help();
+                return Ok(None);
+            }
+            "--version" | "-V" => {
+                println!("fathom-stationd {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
             "--list-native" => {
@@ -681,7 +685,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 let to = ForwardTo::parse(&value(&args, &mut index, arg)?)?;
                 config.forward.push(to);
             }
-            other => return Err(format!("unknown argument {other}")),
+            other => {
+                return Err(format!(
+                    "unknown option {other}. See fathom-stationd --help"
+                ))
+            }
         }
         index += 1;
     }
@@ -1033,136 +1041,168 @@ fn parse_limits(text: &str) -> Result<RotatorLimits, String> {
 }
 
 fn print_help() {
-    println!(
-        "\
-fathom-stationd
+    println!("{HELP}");
+}
 
-One process owns CAT, PTT, and audio for the suite.
-It listens on 127.0.0.1 only, unless --gateway is given. Passive receive is the default:
-PTT is not sent, and the rigctl t command is not sent.
+const HELP: &str = concat!(
+    "fathom-stationd ",
+    env!("CARGO_PKG_VERSION"),
+    "\n",
+    "\
+Connects one radio, its sound card and its accessories to all Fathom apps.
 
-  --listen ADDR        Loopback address. Default 127.0.0.1:7311
+The station only receives unless --arm-tx is given. It accepts connections from
+this computer only, unless --gateway is given.
+
+Usage:
+  fathom-stationd [OPTIONS]
+  fathom-stationd COMMAND
+
+Examples:
+  fathom-stationd --panel
+      Start without a radio and open http://127.0.0.1:7310 to set one up
+  fathom-stationd --panel --rigctld 127.0.0.1:4532
+      Use a radio through a rigctld that is already running
+  fathom-stationd --panel --manage-rigctld --model 3073 --device /dev/ttyUSB0
+      Start rigctld for a radio on a serial port
+
+Commands:
+  setup list | save NAME OPTIONS | remove NAME
+                       Saved setups. --arm-tx is never saved
+  radios list | clear NAME | forget NAME
+                       Radios on this computer. clear confirms that a radio is
+                       not transmitting, forget removes it from the list
+  gateway-link         Print a link to the page where you accept devices
+  nearby ADDRESS       List gateways on the network of this computer's ADDRESS
+  check-native OPTIONS Read frequency and mode from a --native radio once
+
+Radio:
   --rigctld ADDR       Use a rigctld that is already running
   --rigctld-password-file FILE
-                       The first line is the password that this rigctld asks for
-  --manage-rigctld     Start rigctld. Off unless this flag is set
-  --cat LINK           One radio link: rigctld:HOST:PORT, kenwood:HOST:PORT,
-                       kenwood:/dev/ttyUSB0,9600, xmlrpc:HOST:PORT or
-                       hamlib:MODEL[@DEVICE[,BAUD]]. Hosts stay on loopback
-  --model N            Hamlib model when starting rigctld
-  check-native         First argument. Read dial and mode once, then exit
-  --list-native        List experimental FathomRig profiles
-  --native PROFILE     Native receive-only CAT, incompatible with --arm-tx
-  --device PATH        Serial device for native CAT or managed rigctld
-  --baud N             Speed of the serial port. Required with --native --device
-  --cat-bridge ADDR    Local TCP bridge instead of serial for native CAT
-  --scope              Show the band scope of a native Icom radio on the panel
-                       while somebody looks at it. Needs 115200 baud
-  --civ-address HEX    Address of an Icom radio, such as 94
-  --line SETTINGS      The serial port of --manage-rigctld, for example
-                       stop=2,handshake=None,rts=OFF,dtr=OFF. Also data= and
-                       parity=. What is not named stays as Hamlib has it
-  --key-by HOW         How --manage-rigctld keys the radio: CAT, RTS or DTR,
-                       or RTS:PORT or DTR:PORT for a port of its own. Default
-                       is Hamlib's for the model. Keys only with --arm-tx
-  --data-mode MODE     What DATA means on this radio. Default PKTUSB. Bands can
-                       have their own: PKTUSB,80=PKTLSB,40=PKTLSB
-  --arm-tx             Allow PTT. Default is passive receive
-  --gps DEVICE[,BAUD]  Report clock offset from GPS NMEA time. Baud 9600 by
-                       default. Only time and fix are read, never position
-  --clock-audio NAME   Report the clock offset from the time code of WWV or
-                       WWVH, heard on this input. `default` takes the default
-                       one. You tune the receiver yourself
-  --gps-grid           Also tell the apps on this computer the six-character
-                       grid square. Needs --gps. Coordinates are not passed on
-  --gps-delay-ms N     How long after the second the receiver's times arrive.
-                       The station panel tells it while the network keeps
-                       this computer's clock right
-  --clock-offset-ms N  Report an offset entered by hand instead
-  --max-key-ms N       PTT watchdog in milliseconds. Default 120000
-  --panel [ADDR]       Show the station in a browser on this computer.
-                       Default 127.0.0.1:7310. Off unless this flag is set.
-                       You allow or stop an app that follows a satellite there
-  --app NAME=PATH      Where logger, cw or digital is, when the panel does
-                       not find it, such as an AppImage. Repeat for each
+                       File with the rigctld password on its first line
+  --manage-rigctld     Start rigctld for the radio set by --model and --device
+  --rigctld-port N     Port for the rigctld that --manage-rigctld starts
+  --model N            Hamlib model number of the radio
+  --device PATH        Serial port of the radio
+  --baud N             Baud rate of the serial port. Required with --native
+  --line SETTINGS      Serial settings for --manage-rigctld, such as
+                       data=8,stop=2,parity=None,handshake=None,rts=OFF,dtr=OFF.
+                       Settings you leave out use the Hamlib default
+  --cat LINK           Connect by a link instead: rigctld:HOST:PORT,
+                       kenwood:HOST:PORT, kenwood:/dev/ttyUSB0,9600,
+                       xmlrpc:HOST:PORT or hamlib:MODEL[@DEVICE[,BAUD]].
+                       HOST must be this computer
+  --data-mode MODE     Radio mode to use for data. Default PKTUSB. Add bands
+                       that differ: PKTUSB,80=PKTLSB,40=PKTLSB
+  --second-vfo VFO     Also read the second VFO, and allow swapping the two:
+                       VFOA, VFOB, Main or Sub. With rigctld it needs --arm-tx,
+                       because the station first checks that the radio is not
+                       transmitting
+  --antennas LIST      Antenna inputs you can select on the panel, such as
+                       1=Vertical,2=Beam. Needs rigctld
+
+Radio without Hamlib (experimental, receive only):
+  --list-native        List the supported radios
+  --native PROFILE     Use one of them. Cannot be combined with --arm-tx
+  --cat-bridge ADDR    Connect through a TCP bridge on this computer instead of
+                       a serial port
+  --civ-address HEX    CI-V address of an Icom radio, such as 94
+  --scope              Show the band scope of an Icom radio on the panel. Needs
+                       115200 baud
+
+Transmitting:
+  --arm-tx             Allow apps to transmit. Off by default
+  --max-key-ms N       Longest transmission in milliseconds. Default 120000
+  --key-by HOW         How --manage-rigctld switches to transmit: CAT, RTS or
+                       DTR, or RTS:PORT or DTR:PORT for a separate serial port.
+                       Default is the Hamlib setting for the model
+  --interlock WIRE     Transmit only while a serial input line is on, such as
+                       Amplifier=CTS:/dev/ttyUSB1. Also DSR: and DCD:. Can be
+                       repeated
+  --other-computer P   Take turns transmitting with a station on another
+                       computer, connected by a null modem cable at serial port
+                       P, or NAME=P. Both stations need this option
+
+Audio:
+  --audio              Use the default sound input and output
+  --audio-input NAME   Use this sound input
+  --audio-output NAME  Use this sound output
+
+Antenna rotator and amplifier:
   --rotctld ADDR       Use a rotctld that is already running, such as
-                       127.0.0.1:4533. It turns only for an app you allow
+                       127.0.0.1:4533. The antenna turns only for an app you
+                       allow
   --rotator P:PORT,BAUD
-                       Use a rotator controller on a serial port instead,
-                       such as gs232b:/dev/ttyUSB1,9600. P is gs232a, gs232b,
+                       Use a rotator controller on a serial port, such as
+                       gs232b:/dev/ttyUSB1,9600. P is gs232a, gs232b,
                        easycomm2, rot1prog, rot2prog or md01
+  --rotator-limits L   Allowed azimuth and elevation. Default 0-360,0-90. Use
+                       -180-180,0-90 for a rotator with its stop in the south
+  --uplink-vfo VFO     VFO that a satellite app may set for transmit: VFOA,
+                       VFOB, Main or Sub. Default VFOB. Needs --arm-tx and
+                       rigctld. The app cannot start a transmission with it
   --ampctld ADDR       Use an ampctld that is already running, such as
-                       127.0.0.1:4531. The amplifier follows the band, and
-                       only you put it in the line, on the panel
-  --rotator-limits L   Azimuth and elevation it may use. Default 0-360,0-90.
-                       -180-180,0-90 for one that counts from south
-  --uplink-vfo VFO     What an app you allow may set to transmit: VFOA, VFOB,
-                       Main or Sub. Default VFOB. Needs --arm-tx and a
-                       rigctld radio. The app never keys
-  --antennas LIST      Let the panel choose the radio's antenna, for example
-                       1=Vertical,2=Beam. Needs a radio through rigctld
-  --second-vfo VFO     Read the radio's other dial too, and let you swap the
-                       two: VFOA, VFOB, Main or Sub. Through rigctld it needs
-                       --arm-tx, since the station asks the radio first
-                       whether it transmits. It is never read then
-  --gateway ADDR       Let devices you accept see the station from one private
-                       address of this computer, such as 192.168.1.20:7320.
-                       Off unless this flag is set. Devices never key
-  --gateway-controls A Where you accept devices, on this computer only.
+                       127.0.0.1:4531. The amplifier follows the band. Only you
+                       can switch it to operate, on the panel
+
+Clock:
+  --gps DEVICE[,BAUD]  Compare the computer clock with a GPS receiver. Default
+                       9600 baud
+  --gps-grid           Give the GPS grid square to the apps on this computer
+  --gps-delay-ms N     Delay of the times that the receiver sends. The panel
+                       shows it while the network keeps the clock right
+  --clock-audio NAME   Compare with the WWV or WWVH time signal on this sound
+                       input, or on `default`. Tune the receiver yourself
+  --clock-offset-ms N  Enter the clock error by hand
+
+Panel and saved setups:
+  --panel [ADDR]       Show the station in a browser on this computer. Default
+                       127.0.0.1:7310
+  --name NAME          Name of this station on the panel
+  --antenna NAME       Name of the antenna on the panel. For information only
+  --amplifier NAME     Name of the amplifier on the panel. For information only
+  --app NAME=PATH      Where to find logger, cw or digital if the panel cannot,
+                       such as an AppImage. Can be repeated
+  --setup NAME         Start with a saved setup. Other options are added to it
+  --setups FILE        File that holds the saved setups
+
+Several radios on one computer:
+  --radio NAME         Name of this radio. Each radio has its own station and
+                       --listen address. Only one transmits at a time. Always
+                       on with --arm-tx
+  --shares NAME        Something this radio shares with another, such as an
+                       antenna. Can be repeated
+  --tx-together        Allow transmitting at the same time as another radio
+                       that has this option, on another band and with nothing
+                       shared. Never saved in a setup
+  --follow NAME        Follow the frequency and mode of another radio, until you
+                       tune this one yourself
+  --radios-dir DIR     Folder where the stations find each other
+
+Other devices on your network:
+  --gateway ADDR       Let devices you accept see the station at this private
+                       address, such as 192.168.1.20:7320. Off by default
+  --gateway-controls A Page where you accept devices, on this computer only.
                        Default 127.0.0.1:7321
-  --gateway-announce   Let computers on that network find the gateway. It gives
-                       its address and port, and no name or callsign
-  --gateway-receive A  Let devices you choose hear a receiver and see its
-                       waterfall. A is its receive stream on this computer,
-                       such as 127.0.0.1:7312 for FathomSDR
-  --gateway-dir DIR    Where paired devices are kept
-  gateway-link         First argument. Print the link to those controls
-  nearby ADDRESS       First argument. List the gateways that answer on the
-                       network of this computer's ADDRESS
-  --interlock WIRE     Key only while a line of a serial port is up, such as
-                       Amplifier=CTS:/dev/ttyUSB1. Also DSR: or DCD:. Repeat
-                       it for more. Used only with --arm-tx
-  --other-computer P   Take turns with the station of another computer, over a
-                       null modem cable at serial port P, or NAME=P. Both
-                       stations need it. Used only with --arm-tx
-  --radio NAME         Take part in the radios of this computer under this
-                       name. Each radio has a station of its own, with its own
-                       --listen address. Only one transmits at a time. A
-                       station with --arm-tx always takes part
-  --shares NAME        An antenna, amplifier or other thing that this radio
-                       shares. Repeat it for more
-  --tx-together        This radio may transmit while another one does that has
-                       this flag too, on another band and with nothing shared.
-                       It is never saved in a setup
-  --follow NAME        Set this radio to the dial and mode of that one, until
-                       you tune this one yourself
-  --radios-dir DIR     Where the radios find each other
-  --rigctld-port N     The port of the rigctld that --manage-rigctld starts
-  radios               First argument. list, clear NAME or forget NAME
-  --audio              Open the default capture and playback devices
-  --audio-input NAME   Open this capture device instead
-  --audio-output NAME  Open this playback device instead
-  --name NAME          What the panel calls this station
-  --antenna NAME       The antenna, shown on the panel. Nothing acts on it
-  --amplifier NAME     The amplifier, shown the same way
-  --setup NAME         Start with the options saved under this name. Options
-                       you add are used as well
-  --setups FILE        Keep the saved setups in this file
-  setup                First argument. list, save NAME OPTIONS or remove NAME.
-                       --arm-tx is never saved
-  --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237.
-                       A group such as 239.255.0.1:2237 lets other programs on
-                       this computer listen too
-                       Off unless this flag is set. Datagrams never key
+  --gateway-announce   Let computers on the network find the gateway. Sends its
+                       address and port, but no name or callsign
+  --gateway-receive A  Receive stream that devices you choose can hear, such as
+                       127.0.0.1:7312 for FathomSDR
+  --gateway-dir DIR    Folder for the accepted devices
+
+Other programs:
+  --listen ADDR        Address for the Fathom apps. Default 127.0.0.1:7311
+  --wsjtx-udp [ADDR]   Receive WSJT-X UDP messages. Default 127.0.0.1:2237. Use
+                       a group such as 239.255.0.1:2237 if another program on
+                       this computer listens too
   --wsjtx-forward [NAME=]ADDR:PORT
-                       The address can be the name of a computer.
-                       Send copies of what the decoders report to a clock or
-                       display on this computer or a private network. Repeat it
-                       for more. Contacts and requests are not passed on
-  --help
-"
-    );
-}
+                       Forward decoder reports to a clock or display on this
+                       computer or a private network. Contacts and requests are
+                       not forwarded. Can be repeated
+
+  -h, --help           Show this help
+  -V, --version        Show the version"
+);
 
 #[cfg(test)]
 mod tests {

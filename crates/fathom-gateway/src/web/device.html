@@ -10,29 +10,29 @@
   </head>
   <body>
     <header>
-      <h1>Fathom Station</h1>
+      <h1><svg viewBox="0 0 48 48" width="24" height="24" aria-hidden="true"><rect width="48" height="48" rx="9" fill="#080F18" /><path fill="#F0A202" d="M3 8 16 3v34L3 44zm17-5h25l-6 10H20zm0 15h16l-6 10H20z" /></svg> Fathom Station</h1>
       <p id="link" role="status">Connecting</p>
     </header>
-    <noscript><p>This page needs JavaScript.</p></noscript>
+    <noscript><p>This page needs JavaScript to work.</p></noscript>
     <main id="out" class="narrow" hidden>
       <form id="join">
         <h2>Add this device</h2>
-        <p>Before you go on, compare the certificate your browser shows for this page with the fingerprint on the station computer. If they differ, stop: this may not be your station.</p>
+        <p>First compare the certificate that your browser shows for this page with the fingerprint on the station computer. If they differ, do not continue: this may not be your station.</p>
         <label>Name for this device <input id="name" maxlength="40" autocomplete="off" required /></label>
         <label>Code from the station <input id="code" class="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required /></label>
-        <button>Join</button>
+        <button>Add device</button>
       </form>
       <details>
-        <summary>Watch with the shared password</summary>
+        <summary>View with the shared password</summary>
         <form id="watch">
           <label>Password <input id="password" type="password" autocomplete="current-password" required /></label>
-          <button>Watch</button>
+          <button>View station</button>
         </form>
       </details>
     </main>
     <main id="waiting" class="narrow" hidden>
       <section>
-        <h2>Waiting for the station</h2>
+        <h2>Waiting for approval</h2>
         <p>Accept this device on the station computer.</p>
       </section>
     </main>
@@ -44,14 +44,14 @@
         <p id="state"></p>
         <p id="split" class="muted"></p>
         <p id="filter" class="muted"></p>
-        <p id="stopped" class="warn" hidden>Stopped. The operator lets apps transmit again on the panel of the station computer.</p>
-        <button id="stop" type="button" class="stop" hidden>Stop the station</button>
-        <p id="stops" class="muted" hidden>It ends a transmission, a turning antenna and tracking at once. Only the station computer can allow transmitting again.</p>
+        <p id="stopped" class="warn" hidden>Transmitting is stopped. Allow it again on the panel of the station computer.</p>
+        <button id="stop" type="button" class="stop" hidden>Stop transmitting</button>
+        <p id="stops" class="muted" hidden>Stops any transmission, antenna rotation and satellite tracking at once. Transmitting can only be allowed again on the station computer.</p>
       </section>
       <section id="receiver" hidden>
         <h2>Receiver</h2>
         <div class="row">
-          <button id="listen" type="button" aria-pressed="false">Listen</button>
+          <button id="listen" type="button" aria-pressed="false">Play audio</button>
           <button id="watchband" type="button" aria-pressed="false">Waterfall</button>
         </div>
         <label id="loud" hidden>Volume <input id="volume" type="range" min="0" max="100" value="70" /></label>
@@ -62,15 +62,15 @@
         </figure>
       </section>
       <section id="read" hidden>
-        <h2>Read off the air</h2>
+        <h2>Decoded text</h2>
         <ul id="heard" class="log"></ul>
       </section>
       <section id="sender" hidden>
-        <h2>Send</h2>
-        <p class="muted">The app that sends has to run and be armed on the station computer. Whoever sends here is responsible for the transmission.</p>
-        <button id="arm" type="button">Turn on sending</button>
+        <h2>Transmit</h2>
+        <p class="muted">The app that transmits must be running and enabled on the station computer. You are responsible for what you transmit.</p>
+        <button id="arm" type="button">Allow transmitting</button>
         <form id="send" hidden>
-          <label>Send as
+          <label>Mode
             <select id="kind">
               <option value="cw">CW, with FathomCW</option>
               <option value="digital">Digital mode, with FathomDigital</option>
@@ -78,37 +78,37 @@
             </select>
           </label>
           <label><span id="what">Text</span> <input id="text" maxlength="200" autocomplete="off" /></label>
-          <div class="row"><button id="go">Send</button><button id="hush" type="button" class="stop">Stop sending</button></div>
-          <button id="disarm" type="button">Turn off sending</button>
+          <div class="row"><button id="go">Transmit</button><button id="hush" type="button" class="stop">Stop this message</button></div>
+          <button id="disarm" type="button">Turn off transmitting</button>
         </form>
         <div id="voice" hidden>
-          <button id="mic" type="button" aria-pressed="false">Use this device's microphone</button>
+          <button id="mic" type="button" aria-pressed="false">Turn on microphone</button>
           <button id="talk" type="button" class="talk" aria-pressed="false" hidden>Hold to talk</button>
-          <p class="muted">You are on the air while you hold the button, a little late. Letting go, leaving this page or a lost connection ends it.</p>
+          <p class="muted">You transmit while you hold the button, with a short delay. Transmitting ends when you release it, leave this page or lose the connection.</p>
         </div>
         <p id="became" role="status"></p>
       </section>
       <section id="aerial" hidden>
         <h2>Antenna</h2>
-        <label id="sockets" hidden>In use <select id="socket"></select></label>
+        <label id="sockets" hidden>Selected antenna <select id="socket"></select></label>
         <div id="rotator" hidden>
           <p><span id="points" class="dial"></span> <span id="turning" role="status"></span></p>
           <form id="turn">
-            <label>Turn to, degrees from north <input id="bearing" inputmode="numeric" autocomplete="off" /></label>
+            <label>Turn to, degrees <input id="bearing" inputmode="numeric" autocomplete="off" /></label>
             <div class="steps" role="group" aria-label="Turn to">
               <button type="button" data-bearing="0">North</button><button type="button" data-bearing="90">East</button>
               <button type="button" data-bearing="180">South</button><button type="button" data-bearing="270">West</button>
             </div>
-            <div class="row"><button>Turn</button><button id="halt" type="button">Stop turning</button></div>
+            <div class="row"><button>Turn antenna</button><button id="halt" type="button">Stop antenna</button></div>
           </form>
         </div>
         <p id="aerialsaid" class="muted" role="status"></p>
       </section>
       <section id="tuner" hidden>
         <h2>Tune</h2>
-        <button id="on" type="button">Turn on tuning</button>
+        <button id="on" type="button">Allow tuning</button>
         <form id="set" hidden>
-          <div class="steps" role="group" aria-label="Move the dial">
+          <div class="steps" role="group" aria-label="Tune by one step">
             <button type="button" data-step="-1000">−1 kHz</button>
             <button type="button" data-step="-100">−100 Hz</button>
             <button type="button" data-step="100">+100 Hz</button>
@@ -117,7 +117,7 @@
           <label>Frequency, MHz <input id="mhz" inputmode="decimal" autocomplete="off" /></label>
           <label>Mode
             <select id="to">
-              <option value="">Keep the mode</option>
+              <option value="">No change</option>
               <option>USB</option><option>LSB</option><option>CW</option><option>CWR</option><option>AM</option><option>FM</option>
               <option>PKTUSB</option><option>PKTLSB</option><option>RTTY</option><option>RTTYR</option><option>DATA</option>
             </select>
@@ -125,7 +125,7 @@
           <label id="width">Filter
             <select id="wide"></select>
           </label>
-          <div class="row"><button>Set</button><button id="off" type="button">Turn off tuning</button></div>
+          <div class="row"><button>Tune</button><button id="off" type="button">Turn off tuning</button></div>
         </form>
       </section>
       <section id="logbook" hidden>
@@ -140,12 +140,12 @@
                 <option>RTTY</option><option>FT8</option><option>FT4</option>
               </select>
             </label>
-            <label>Sent <input id="logsent" maxlength="10" autocomplete="off" /></label>
-            <label>Received <input id="logrcvd" maxlength="10" autocomplete="off" /></label>
+            <label>Report sent <input id="logsent" maxlength="10" autocomplete="off" /></label>
+            <label>Report received <input id="logrcvd" maxlength="10" autocomplete="off" /></label>
           </div>
-          <label>Their park or summit <input id="logplace" maxlength="40" autocomplete="off" autocapitalize="characters" /></label>
-          <label>Note <input id="lognote" maxlength="80" autocomplete="off" /></label>
-          <div class="row"><button id="logit">Log it</button><button id="logagain" type="button" hidden>Log it again</button></div>
+          <label>Their park or summit reference <input id="logplace" maxlength="40" autocomplete="off" autocapitalize="characters" /></label>
+          <label>Comment <input id="lognote" maxlength="80" autocomplete="off" /></label>
+          <div class="row"><button id="logit">Log contact</button><button id="logagain" type="button" hidden>Log duplicate</button></div>
         </form>
         <p id="wrote" role="status"></p>
         <label>Search <input id="logfind" type="search" maxlength="80" autocomplete="off" /></label>
@@ -153,7 +153,7 @@
         <p id="logsaid" class="muted" role="status"></p>
         <button id="older" type="button" hidden>Show more</button>
       </section>
-      <p><button id="leave" type="button" class="plain">Leave the station</button></p>
+      <p><button id="leave" type="button" class="plain">Remove this device from the station</button></p>
     </main>
     <p id="said" role="alert"></p>
   </body>

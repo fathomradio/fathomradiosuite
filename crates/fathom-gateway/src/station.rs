@@ -605,7 +605,7 @@ fn serve(session: &mut Session, inbox: &Receiver<Queued>, board: &Board, stop: &
             } else if waits && asked.elapsed() > UNANSWERED {
                 Some((
                     Phase::Refused,
-                    "No app took it. The app that sends has to run and be armed at the station",
+                    "No app took it. The app that sends has to run at the station, and transmitting has to be allowed in it",
                 ))
             } else {
                 None

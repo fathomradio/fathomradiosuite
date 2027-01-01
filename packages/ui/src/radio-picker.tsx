@@ -46,12 +46,12 @@ export function RadioPicker({ look, choose, disabled, className, field, onChosen
   const problem = said || choices?.problem
   return (
     <div className={cn("flex flex-col gap-1 text-sm", className)}>
-      <label className="flex flex-col gap-1">Which radio
+      <label className="flex flex-col gap-1">Radio
         <select className={field ?? "rounded-md border border-line bg-panel p-2"} value={choices?.chosen ?? ""} disabled={disabled || busy} onChange={(e) => void change(e.target.value)}>
           {options.map((o) => <option key={o.value} value={o.value} disabled={o.off}>{o.text}</option>)}
         </select>
       </label>
-      {problem && <p role="alert" className="text-xs text-amber">{problem}. This app uses no other radio instead.</p>}
+      {problem && <p role="alert" className="text-xs text-amber">{problem}. The app does not switch to another radio by itself.</p>}
     </div>
   )
 }

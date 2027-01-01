@@ -26,8 +26,8 @@ export function SupportReport({ make, known, save, name, disabled }: Props) {
   const [said, setSaid] = useState("")
   const attempt = (work: Promise<unknown>, done: string) => work.then((r) => r !== null && setSaid(done), (e) => setSaid(String(e)))
   return (
-    <section aria-label="Report for support" className="flex flex-col gap-3 text-sm">
-      <h3 className="font-medium">Report for support</h3>
+    <section aria-label="Support report" className="flex flex-col gap-3 text-sm">
+      <h3 className="font-medium">Support report</h3>
       <p className="text-muted">The report summarizes app settings and errors. Calls, names, grids, addresses, files and accounts are left out. Review the report before sharing. The app does not send it automatically.</p>
       <div>
         <Button size="sm" variant="outline" disabled={disabled} onClick={() => void attempt((async () => setReport(await make()))(), "")}>{report === null ? "Create report" : "Regenerate report"}</Button>
@@ -38,7 +38,7 @@ export function SupportReport({ make, known, save, name, disabled }: Props) {
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => (save ? void attempt(save(report), "Saved") : download(report, name))}>Save…</Button>
             <Button size="sm" variant="outline" onClick={() => void attempt((async () => navigator.clipboard.writeText(report))(), "Copied")}>Copy</Button>
-            <Button size="sm" variant="ghost" onClick={() => setReport(redact(report, known))}>Redact personal details</Button>
+            <Button size="sm" variant="ghost" onClick={() => setReport(redact(report, known))}>Remove personal details</Button>
           </div>
         </>
       )}

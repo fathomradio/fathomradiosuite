@@ -918,14 +918,14 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 
 **Operators** are for a station with several people. Add each by name, tick what they may do, and say who uses a device. A device can then do only what is ticked for both, and its page and the history name the person. A new operator can only view, and so can the devices of one you remove, until you give them to somebody else.
 
-**May send** lets a device ask the apps of the station computer to transmit a text: FathomCW for CW, FathomDigital for a digital mode, `fathom-voice` for a recorded message. All of these have to hold:
+**May transmit** lets a device ask the apps of the station computer to transmit a text: FathomCW for CW, FathomDigital for a digital mode, `fathom-voice` for a recorded message. All of these have to hold:
 
 - The station runs with `--arm-tx`, and the app that sends runs and is armed there. `fathom-voice` has no arming of its own: it plays what is asked for while it runs.
-- You ticked **May send**, and for the operator of the device, too.
-- **Turn on sending** was pressed on the device. Only one is armed at a time. It ends when the device is not heard for 3 seconds or sends nothing for 10 minutes.
+- You ticked **May transmit**, and for the operator of the device, too.
+- **Allow transmitting** was pressed on the device. Only one device may transmit at a time. It ends when the device is not heard for 3 seconds or sends nothing for 10 minutes.
 - The radio does not transmit, and the text before is over.
 
-What goes out is stopped when the device is not heard for 3 seconds, when it is disarmed or loses the permission, and by **Stop sending**. Nothing is sent again by itself. When no app takes a text within 4 seconds it is called back, so that it cannot go out later. The device also shows the last 30 texts that the apps read off the air. Allow it only to someone who may operate your station.
+What goes out is stopped when the device is not heard for 3 seconds, when it is disarmed or loses the permission, and by **Stop this message**. Nothing is sent again by itself. When no app takes a text within 4 seconds it is called back, so that it cannot go out later. The device also shows the last 30 texts that the apps read off the air. Allow it only to someone who may operate your station.
 
 **May use the log** shows the newest contacts of FathomLogger on the device, finds one, and can add a contact. FathomLogger has to be open, and its operator turns this on there, too: **Settings**, **TV or second screen…**, **On the station's page**. The frequency and the mode follow the radio until they are typed. Correct and delete contacts in FathomLogger.
 

@@ -61,7 +61,7 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
     const name = LINE_LABELS[kind]
     return (
       <div key={kind} className="flex flex-wrap items-center gap-2">
-        <span className="min-w-36 flex-1">{check(name, style.on, (on) => change({ on }), kind === "rings" && !home ? "Set a home locator first" : undefined)}</span>
+        <span className="min-w-36 flex-1">{check(name, style.on, (on) => change({ on }), kind === "rings" && !home ? "Set your grid square first" : undefined)}</span>
         {style.on ? (
           <>
             {extra}
@@ -107,14 +107,14 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
         {line("own")}
         {line("others")}
         {line("heard")}
-        {check("Name the grid squares", display.gridLabels, (gridLabels) => set({ gridLabels }))}
+        {check("Label grid squares", display.gridLabels, (gridLabels) => set({ gridLabels }))}
       </fieldset>
       <fieldset className="flex flex-col gap-1">
         <legend className="font-semibold">Stations</legend>
         <label className="flex items-center gap-2">
           Color by
           <select className={box} value={display.pins.color} onChange={(e) => pins({ color: e.currentTarget.value as PinColoring })}>
-            <option value="layer">Kind of station</option>
+            <option value="layer">Station type</option>
             <option value="band">Band</option>
             <option value="mode">Mode</option>
           </select>
@@ -141,7 +141,7 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
                   </span>
                 ))}
         </div>
-        {check("Outline the grid square around each point", display.pins.squares, (squares) => pins({ squares }))}
+        {check("Outline the grid square of each station", display.pins.squares, (squares) => pins({ squares }))}
       </fieldset>
       <fieldset className="flex flex-col gap-1">
         <legend className="font-semibold">Sky</legend>
@@ -149,19 +149,19 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
           <span className="min-w-36 flex-1">{check("Night", display.night.on, (on) => night({ on }))}</span>
           {display.night.on ? (
             <>
-              <select aria-label="Night starts at" className={box} value={display.night.from} onChange={(e) => night({ from: Number(e.currentTarget.value) as NightFrom })}>
+              <select aria-label="Night begins at" className={box} value={display.night.from} onChange={(e) => night({ from: Number(e.currentTarget.value) as NightFrom })}>
                 {NIGHTS.map((from) => <option key={from} value={from}>{NIGHT_LABELS[from]}</option>)}
               </select>
               {slider("Night: strength", display.night.opacity, (opacity) => night({ opacity }))}
             </>
           ) : null}
         </div>
-        {check("Where the sun is overhead", display.sun, (sun) => set({ sun }))}
-        {check("Where the moon is overhead", display.moon, (moon) => set({ moon }))}
+        {check("Point where the sun is overhead", display.sun, (sun) => set({ sun }))}
+        {check("Point where the moon is overhead", display.moon, (moon) => set({ moon }))}
       </fieldset>
       <fieldset className="flex flex-col gap-1">
         <legend className="font-semibold">Grid cells</legend>
-        {check("Color the grids of stations", display.cells.on, (on) => cells({ on }))}
+        {check("Color grid squares with stations", display.cells.on, (on) => cells({ on }))}
         {display.cells.on ? (
           <>
             <div className="flex flex-wrap items-center gap-2">

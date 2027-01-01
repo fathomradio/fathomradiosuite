@@ -42,11 +42,11 @@ export function ZoomControl({ zoom, className }: { zoom: Zoom | null; className?
   if (!zoom) return null
   const { percent, step } = zoom
   return (
-    <div role="group" aria-label="Size of this window's contents" className={cn("flex items-center gap-2 text-sm", className)}>
-      <Button variant="outline" size="sm" aria-label="Smaller" title="Ctrl and -" disabled={percent === ZOOMS[0]} onClick={() => step(-1)}>−</Button>
+    <div role="group" aria-label="Zoom of this window" className={cn("flex items-center gap-2 text-sm", className)}>
+      <Button variant="outline" size="sm" aria-label="Zoom out" title="Zoom out (Ctrl+−)" disabled={percent === ZOOMS[0]} onClick={() => step(-1)}>−</Button>
       <span className="w-12 text-center font-mono" aria-live="polite">{percent} %</span>
-      <Button variant="outline" size="sm" aria-label="Larger" title="Ctrl and +" disabled={percent === ZOOMS.at(-1)} onClick={() => step(1)}>+</Button>
-      <Button variant="outline" size="sm" title="Ctrl and 0" disabled={percent === 100} onClick={() => step(0)}>Reset</Button>
+      <Button variant="outline" size="sm" aria-label="Zoom in" title="Zoom in (Ctrl++)" disabled={percent === ZOOMS.at(-1)} onClick={() => step(1)}>+</Button>
+      <Button variant="outline" size="sm" title="Back to 100 % (Ctrl+0)" disabled={percent === 100} onClick={() => step(0)}>Reset</Button>
     </div>
   )
 }

@@ -29,5 +29,5 @@ export function radioOptions(choices: RadioChoices | null): RadioOption[] {
   const { chosen } = choices
   // One that is gone stays in the list, so that the choice is seen.
   if (chosen && !options.some((o) => o.value === chosen)) options.push({ value: chosen, text: `${chosen}, not running`, off: true })
-  return [{ value: "", text: "The usual station", off: false }, ...options]
+  return [{ value: "", text: "Default station", off: false }, ...options]
 }

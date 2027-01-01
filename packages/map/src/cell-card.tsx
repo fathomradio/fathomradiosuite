@@ -56,7 +56,7 @@ export function CellCard({ inspection, distanceUnit = "km", now, onLookup, onDet
         </span>
       </header>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-xs tabular-nums">
-        <dt className="text-muted">Centre</dt>
+        <dt className="text-muted">Center</dt>
         <dd>
           {inspection.center.lat.toFixed(3)}, {inspection.center.lon.toFixed(3)}
         </dd>
@@ -82,7 +82,7 @@ export function CellCard({ inspection, distanceUnit = "km", now, onLookup, onDet
           </>
         ) : null}
         <dt className="text-muted">Status</dt>
-        <dd>{status.length ? status.join(", ") : "nothing logged or heard"}</dd>
+        <dd>{status.length ? status.join(", ") : "not worked or heard"}</dd>
       </dl>
       {coarser ? (
         <p className="text-xs text-muted">
@@ -104,7 +104,7 @@ export function CellCard({ inspection, distanceUnit = "km", now, onLookup, onDet
               <span className="text-muted">{formatAge(s.ageSeconds)}</span>
               <span className="text-muted">{describePrecision(s.precision)}</span>
               {s.predicted ? <span className="text-muted">predicted</span> : null}
-              {s.estimated ? <span className="text-muted">estimated position</span> : null}
+              {s.estimated ? <span className="text-muted">approximate position</span> : null}
               {s.source ? <span className="text-muted">from {s.source}</span> : null}
             </li>
           ))}

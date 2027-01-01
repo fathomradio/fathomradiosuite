@@ -21,65 +21,79 @@ use fathom_netaudio::vban;
 use fathom_netaudio::{Coding, Format, LAW_RATE};
 use fathom_stream::{find_stream, named_streams, streams_dir, Listing};
 
-const HELP: &str = "\
-fathom-netaudio carries audio over a private network. It cannot key or tune a
-radio. Nothing it sends or hears is encrypted, and anyone on the network
-can listen or send in its place, so use it only on a network you trust.
+const HELP: &str = concat!(
+    "fathom-netaudio ",
+    env!("CARGO_PKG_VERSION"),
+    "\n",
+    "\
+Carries receiver and transmitter audio over a private network.
 
-  fathom-netaudio receive --own ADDRESS:PORT --rate HZ [--channels N]
-      [--coding NAME] [--channel N] [--type N] [--group ADDRESS]
-      [--from ADDRESS]
-  fathom-netaudio receive --own ADDRESS --description FILE [--from ADDRESS]
-      Offer RTP audio from the network to the apps on this computer.
-  fathom-netaudio send --own ADDRESS --to ADDRESS:PORT [--name TEXT]
-      [--coding NAME] [--description FILE] [--announce]
-      Send a receive stream as RTP to one computer, or to a group.
-  fathom-netaudio streams
-      List the receive streams on this computer that have a name.
-  fathom-netaudio sessions --own ADDRESS
-      List the audio that others announce. This can take some minutes.
-  fathom-netaudio tcp-receive --at ADDRESS:PORT --rate HZ --channels N
-      [--channel N] [--big-endian] [--wait]
-  fathom-netaudio tcp-send --at ADDRESS:PORT [--big-endian] [--wait]
-      Read from or write to a sound server that takes plain 16-bit samples.
-      With --wait the server connects here, and --at is this computer's address.
+Nothing is encrypted, and anyone on the network can listen or send. Use it only
+on a network you trust. This program cannot tune the radio or start a
+transmission.
 
-  fathom-netaudio vban-receive --own ADDRESS[:PORT] --name STREAM --rate HZ
-      [--channel N] [--from ADDRESS]
-  fathom-netaudio vban-send --own ADDRESS --to ADDRESS[:PORT] --name STREAM
-      [--coding NAME]
-      Receive or send a VBAN stream, which is known by its name. The port is
-      6980 when none is given.
-  fathom-netaudio vban-streams --own ADDRESS[:PORT]
-      List the VBAN streams that come to a port of this computer.
+Usage: fathom-netaudio COMMAND [OPTIONS]
 
-  fathom-netaudio transmit --input NAME --own ADDRESS --to ADDRESS:PORT
-      [--rate HZ] [--coding NAME] [--type N] [--station ADDRESS]
-  fathom-netaudio tcp-transmit --input NAME --at ADDRESS:PORT [--rate HZ]
-      [--big-endian] [--wait] [--station ADDRESS]
-      Send a sound input to a radio on the network, only while the station on
-      this computer has it keyed. Choose the monitor of a virtual sound card
-      that your app plays to, and never a microphone in the room.
-  fathom-netaudio channels --input NAME [--left-as NAME] [--right-as NAME]
-      [--rate HZ]
-      Offer the left and the right channel of a sound input to the apps, each
-      under its own name, for a radio with a receiver on each.
-  fathom-netaudio inputs
-      List the sound inputs.
+RTP audio:
+  receive --own ADDRESS:PORT --rate HZ [--channels N] [--coding NAME]
+          [--channel N] [--type N] [--group ADDRESS] [--from ADDRESS]
+  receive --own ADDRESS --description FILE [--from ADDRESS]
+      Receive audio from the network and offer it to the apps here
+  send --own ADDRESS --to ADDRESS:PORT [--name TEXT] [--coding NAME]
+       [--description FILE] [--announce]
+      Send a receive stream to one computer or a group
+  sessions --own ADDRESS
+      List audio that others announce. This can take a few minutes
 
-  --own ADDRESS      this computer's address on the network to use. With IPv6,
-                     %2 after it names the network, for groups and fe80
-  --stream ADDRESS   the receive stream here (127.0.0.1:7312). To read one, its
-                     name works too
-  --as NAME          the name of the stream that is offered to the apps. Each
-                     needs its own, and then the port is chosen by itself
-  --coding NAME      L8, L16 or L24, for samples of 8, 16 or 24 bits (L16), or
-                     PCMU or PCMA, the two laws of G.711. Those are sent at
-                     8000 Hz, and VBAN does not have them
-  --channel N        the channel to take, from 1 (1)
-  --type N           the RTP payload type of the audio (96; 0 for PCMU and 8
-                     for PCMA at 8000 Hz with one channel)
-";
+VBAN audio:
+  vban-receive --own ADDRESS[:PORT] --name STREAM --rate HZ [--channel N]
+               [--from ADDRESS]
+  vban-send --own ADDRESS --to ADDRESS[:PORT] --name STREAM [--coding NAME]
+      Receive or send a VBAN stream. Default port 6980
+  vban-streams --own ADDRESS[:PORT]
+      List the VBAN streams arriving at this computer
+
+Plain 16-bit samples over TCP:
+  tcp-receive --at ADDRESS:PORT --rate HZ --channels N [--channel N]
+              [--big-endian] [--wait]
+  tcp-send --at ADDRESS:PORT [--big-endian] [--wait]
+      Read from or write to a sound server. With --wait the server connects
+      here, and --at is this computer's address
+
+Transmit audio:
+  transmit --input NAME --own ADDRESS --to ADDRESS:PORT [--rate HZ]
+           [--coding NAME] [--type N] [--station ADDRESS]
+  tcp-transmit --input NAME --at ADDRESS:PORT [--rate HZ] [--big-endian]
+               [--wait] [--station ADDRESS]
+      Send a sound input to a radio on the network, only while the station here
+      is transmitting. Choose the monitor of the virtual sound card that your
+      app plays to, never a microphone in the room
+
+Lists and channels:
+  streams
+      List the receive streams on this computer
+  inputs
+      List the sound inputs
+  channels --input NAME [--left-as NAME] [--right-as NAME] [--rate HZ]
+      Offer the left and right channel of a sound input as separate streams,
+      for a radio with a receiver on each
+
+Options:
+  --own ADDRESS      This computer's address on the network. For IPv6 groups and
+                     fe80 addresses add the interface, such as %2
+  --stream ADDRESS   Receive stream to send, by address or name. Default
+                     127.0.0.1:7312
+  --as NAME          Name of the stream offered to the apps. Each stream needs
+                     its own name. The port is then chosen automatically
+  --coding NAME      L8, L16 or L24 for 8, 16 or 24-bit samples, or PCMU or PCMA
+                     (G.711, 8000 Hz, not for VBAN). Default L16
+  --channel N        Channel to use, counted from 1. Default 1
+  --type N           RTP payload type. Default 96, or 0 for PCMU and 8 for PCMA
+                     at 8000 Hz with one channel
+  -h, --help         Show this help
+  -V, --version      Show the version
+"
+);
 
 /// The options that stand alone.
 const SWITCHES: [&str; 3] = ["announce", "big-endian", "wait"];
@@ -273,8 +287,16 @@ fn main() -> ExitCode {
             print!("{HELP}");
             return ExitCode::SUCCESS;
         }
-        _ => {
+        "--version" | "-V" => {
+            println!("fathom-netaudio {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        "" => {
             eprint!("{HELP}");
+            return ExitCode::from(2);
+        }
+        other => {
+            eprintln!("fathom-netaudio: unknown command {other}. See fathom-netaudio --help");
             return ExitCode::from(2);
         }
     };

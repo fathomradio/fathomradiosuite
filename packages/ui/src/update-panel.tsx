@@ -68,16 +68,16 @@ export function UpdatePanel({ look, check, set, skip, open, get, install, classN
     </Button>
   )
   return (
-    <section aria-label="New versions" className={cn("flex flex-col items-start gap-2 text-sm", className)}>
+    <section aria-label="Updates" className={cn("flex flex-col items-start gap-2 text-sm", className)}>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={view.on} disabled={busy} onChange={(e) => void run(() => set(e.target.checked, view.test))} />
-        Look for a new version once a day
+        Check for updates once a day
       </label>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={view.test} disabled={busy} onChange={(e) => void run(() => set(view.on, e.target.checked))} />
-        Versions made for testing, too
+        Include test versions
       </label>
-      <p className="text-xs text-muted">This asks fathomradio.com for the list of versions. Nothing is downloaded or installed until you do it.</p>
+      <p className="text-xs text-muted">The check contacts fathomradio.com. Nothing is downloaded or installed until you choose to.</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(check)}>Check for updates</Button>
         <span role="status" className={view.problem || said ? "text-amber" : "text-muted"}>{said || updateText(view)}</span>
@@ -101,9 +101,9 @@ export function UpdatePanel({ look, check, set, skip, open, get, install, classN
             </label>
           )}
           {step === "install" && (
-            <p>{view.newer.version} is downloaded, and its signature is right. To install it, the app closes and opens again. Finish what you are entering or sending first, and close other windows of this app. Your system may ask for your password.</p>
+            <p>{view.newer.version} is downloaded and its signature is valid. The app closes and reopens to install it. First finish anything you are entering or sending, and close other windows of this app. Your system may ask for your password.</p>
           )}
-          {step === "by hand" && <p className="text-xs text-muted">This copy cannot install it by itself. Download it from the page of the release.</p>}
+          {step === "by hand" && <p className="text-xs text-muted">This copy cannot update itself. Download the new version from its release page.</p>}
           <div className="flex flex-wrap gap-2">
             {step === "get" && <Button size="sm" disabled={busy} onClick={() => void fetchNewer(view.newer!.version)}>Download {view.newer.version}</Button>}
             {step === "install" && <Button size="sm" disabled={busy} onClick={() => void run(() => install!(view.newer!.version))}>Install and restart</Button>}
@@ -114,7 +114,7 @@ export function UpdatePanel({ look, check, set, skip, open, get, install, classN
       )}
       {view.older.length > 0 && (
         <details>
-          <summary>Go back to an older version</summary>
+          <summary>Older versions</summary>
           <div className="flex flex-wrap gap-2 py-2">{view.older.map((r) => <span key={r.version}>{page(r)}</span>)}</div>
         </details>
       )}

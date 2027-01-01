@@ -110,7 +110,7 @@ export function StationList({
             <span className="truncate font-mono">
               {o.label}
               {o.predicted ? <span className="ml-1 text-xs uppercase">pred</span> : null}
-              {o.estimated && row.location.kind !== "unknown" ? <span className="ml-1 text-xs uppercase" title="Estimated position">est</span> : null}
+              {o.estimated && row.location.kind !== "unknown" ? <span className="ml-1 text-xs uppercase" title="Approximate position">est</span> : null}
             </span>
             <span className="truncate font-mono text-xs">{where}</span>
             <span className="text-right tabular-nums">{formatDistance(row.distanceKm, distanceUnit)}</span>

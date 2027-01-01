@@ -9,84 +9,46 @@
   </head>
   <body>
     <header>
-      <h1>Fathom Station</h1>
+      <h1><svg viewBox="0 0 48 48" width="24" height="24" aria-hidden="true"><rect width="48" height="48" rx="9" fill="#080F18" /><path fill="#F0A202" d="M3 8 16 3v34L3 44zm17-5h25l-6 10H20zm0 15h16l-6 10H20z" /></svg> Fathom Station</h1>
+      <span id="utc" aria-label="Clock"></span>
       <p id="link" role="status">Connecting</p>
     </header>
     <noscript><p class="note">This page needs JavaScript to show the station.</p></noscript>
     <main id="panel" hidden>
       <section id="tracking" class="wide" aria-labelledby="tracking-title" hidden>
-        <h2 id="tracking-title">Tracking</h2>
+        <h2 id="tracking-title">Satellite tracking request</h2>
         <p id="tracking-what" role="status"></p>
         <dl id="tracking-list"></dl>
         <p class="buttons">
           <button id="allow" type="button">Allow</button>
           <button id="refuse" type="button">Refuse</button>
-          <button id="stop" type="button">Stop now</button>
+          <button id="stop" type="button">Stop tracking</button>
         </p>
         <p id="tracking-problem" role="alert"></p>
       </section>
       <section id="pointing" class="wide" aria-labelledby="pointing-title" hidden>
-        <h2 id="pointing-title">Antenna</h2>
+        <h2 id="pointing-title">Antenna rotator request</h2>
         <p id="pointing-what" role="status"></p>
         <dl id="pointing-list"></dl>
         <p class="buttons">
-          <button id="point-turn" type="button">Turn</button>
+          <button id="point-turn" type="button">Turn antenna</button>
           <button id="point-ignore" type="button">Ignore</button>
-          <button id="point-stop" type="button">Stop</button>
+          <button id="point-stop" type="button">Stop antenna</button>
         </p>
         <p id="pointing-problem" role="alert"></p>
-      </section>
-      <section id="radios-box" class="wide" aria-labelledby="radios-title" hidden>
-        <h2 id="radios-title">Radios on this computer</h2>
-        <ul id="radios"></ul>
-        <p id="radios-problem" role="alert"></p>
-      </section>
-      <section id="stations-box" class="wide" aria-labelledby="stations-title">
-        <h2 id="stations-title">Start and stop</h2>
-        <ul id="setups"></ul>
-        <p class="buttons">
-          <button id="quit" type="button">Stop this station</button>
-          <button id="quit-no" type="button" hidden>Keep station running</button>
-          <button id="quit-yes" type="button" hidden>Confirm shutdown</button>
-        </p>
-        <p id="stations-problem" role="alert"></p>
-      </section>
-      <section aria-labelledby="owner-title">
-        <h2 id="owner-title">Your station</h2>
-        <p id="owner-why">These settings stay on this computer. Other Fathom apps here can use them.</p>
-        <div class="fields">
-          <label>Callsign <input id="owner-call" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" /></label>
-          <label>Grid square <input id="owner-grid" autocomplete="off" spellcheck="false" maxlength="6" placeholder="FN31pr" /></label>
-          <label>Height above sea level, m <input id="owner-height" type="number" min="-450" max="9000" step="any" /></label>
-          <label>Units <select id="owner-units"><option value="">Use app settings</option><option value="metric">Kilometers, Celsius</option><option value="imperial">Miles, Fahrenheit</option></select></label>
-          <label>App theme <select id="owner-theme"><option value="">Use app settings</option><optgroup label="Usual"><option value="system">System</option><option value="deep">Deep</option><option value="daylight">Daylight</option><option value="slate">Slate</option><option value="harbour">Harbour</option><option value="forest">Forest</option><option value="plum">Plum</option><option value="copper">Copper</option></optgroup><optgroup label="Light"><option value="paper">Paper</option><option value="rose">Rose</option><option value="quiet-light">Quiet, light</option></optgroup><optgroup label="At night"><option value="night">Night, red</option><option value="night-amber">Night, amber</option><option value="night-green">Night, green</option><option value="oled">Black, for OLED</option></optgroup><optgroup label="Easier to see"><option value="contrast">High contrast, dark</option><option value="contrast-light">High contrast, light</option><option value="safe">Colour-safe, dark</option><option value="safe-light">Colour-safe, light</option></optgroup><optgroup label="Few colours"><option value="quiet">Quiet, dark</option><option value="mono">Grey, dark</option><option value="mono-light">Grey, light</option></optgroup><optgroup label="Seasons"><option value="spring">Spring</option><option value="summer">Summer</option><option value="autumn">Autumn</option><option value="winter">Winter</option></optgroup><optgroup label="Old equipment"><option value="tube-green">Green tube</option><option value="tube-amber">Amber tube</option><option value="cassette">Cassette</option><option value="blueprint">Blueprint</option></optgroup></select></label>
-        </div>
-        <p class="buttons">
-          <button id="owner-save" type="button" disabled>Save</button>
-          <button id="owner-forget" type="button" disabled>Clear station settings</button>
-        </p>
-        <p id="owner-said" role="status"></p>
-      </section>
-      <section id="setup-box" aria-labelledby="setup-title" hidden>
-        <h2 id="setup-title">Setup</h2>
-        <dl id="setup"></dl>
-      </section>
-      <section id="interlocks-box" aria-labelledby="interlocks-title" hidden>
-        <h2 id="interlocks-title">Interlocks</h2>
-        <dl id="interlocks"></dl>
       </section>
       <section id="radio-box" aria-labelledby="radio-title">
         <h2 id="radio-title">Radio</h2>
         <p class="dial"><span id="freq" role="spinbutton" aria-label="Frequency"></span> <span id="mode"></span></p>
         <dl id="radio"></dl>
         <div id="tune-box" hidden>
-          <p class="buttons" role="group" aria-label="Turn the dial">
+          <p class="buttons" role="group" aria-label="Tune by one step">
             <button id="tune-down" type="button">−</button>
             <button id="tune-up" type="button">+</button>
           </p>
-          <p id="tune-how">Choose a digit of the frequency, then press − or +, turn the wheel over it, or use the arrow keys.</p>
+          <p id="tune-how">To tune, select a digit of the frequency. Then use − and +, the mouse wheel or the arrow keys.</p>
           <form id="tune-form" class="fields">
-            <label>Go to, MHz <input id="tune-to" inputmode="decimal" autocomplete="off" placeholder="14.025" /></label>
+            <label>Tune to, MHz <input id="tune-to" inputmode="decimal" autocomplete="off" placeholder="14.025" /></label>
             <label>Band <select id="tune-band"></select></label>
             <label>Mode <select id="tune-mode"></select></label>
           </form>
@@ -101,7 +63,7 @@
         </div>
         <dl id="meters"></dl>
         <div id="rit-box" hidden>
-          <p class="line" id="rit-title">Clarifier <span id="rit"></span></p>
+          <p class="line" id="rit-title">RIT (clarifier) <span id="rit"></span></p>
           <p class="buttons" role="group" aria-labelledby="rit-title">
             <button type="button" data-rit="-100" aria-label="100 hertz lower">−100</button>
             <button type="button" data-rit="-10" aria-label="10 hertz lower">−10</button>
@@ -115,25 +77,25 @@
           <p id="antennas" class="buttons" role="group" aria-labelledby="antenna-title"></p>
         </div>
         <div id="tuner-box" hidden>
-          <p class="line" id="tuner-title">Antenna tuner of the radio</p>
+          <p class="line" id="tuner-title">Antenna tuner in the radio</p>
           <p id="tuner" class="buttons" role="group" aria-labelledby="tuner-title">
-            <button type="button" data-tuner="in">In the line</button>
-            <button type="button" data-tuner="out">Out</button>
+            <button type="button" data-tuner="in">On</button>
+            <button type="button" data-tuner="out">Bypass</button>
           </p>
         </div>
         <details id="can-box" hidden>
-          <summary>What this radio can do</summary>
+          <summary>What the station can control on this radio</summary>
           <dl id="can"></dl>
         </details>
         <p id="radio-problem" role="alert"></p>
-        <p class="buttons"><button id="connect-open" type="button" aria-expanded="false" aria-controls="connect">Choose the radio…</button></p>
+        <p class="buttons"><button id="connect-open" type="button" aria-expanded="false" aria-controls="connect">Radio connection…</button></p>
         <form id="connect" hidden>
           <div class="fields">
-            <label>Radio is
+            <label>Connect through
               <select id="connect-kind">
-                <option value="managed">connected here, by Hamlib</option>
-                <option value="rigctld">on a rigctld that already runs</option>
-                <option value="none">not connected</option>
+                <option value="managed">a cable or network address (Hamlib)</option>
+                <option value="rigctld">a rigctld that is already running</option>
+                <option value="none">nothing, no radio</option>
               </select>
             </label>
           </div>
@@ -142,126 +104,81 @@
             <p id="found" class="buttons" role="group" aria-labelledby="found-title"></p>
           </div>
           <div id="connect-managed" class="fields">
-            <label>Model <input id="connect-model" list="models" autocomplete="off" placeholder="Type a maker or a model" /></label>
+            <label>Model <input id="connect-model" list="models" autocomplete="off" placeholder="Search by brand or model" /></label>
             <datalist id="models"></datalist>
             <label>Port <input id="connect-port" list="ports" autocomplete="off" spellcheck="false" placeholder="Serial port, or address:port" /></label>
             <datalist id="ports"></datalist>
-            <label>Speed
-              <select id="connect-baud"><option value="">Usual</option><option>1200</option><option>2400</option><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select>
+            <label>Baud rate
+              <select id="connect-baud"><option value="">Default</option><option>1200</option><option>2400</option><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select>
             </label>
           </div>
           <details id="connect-more">
-            <summary>More about the port</summary>
+            <summary>Advanced port settings</summary>
             <div class="fields">
               <label>CI-V address <input id="connect-civ" autocomplete="off" spellcheck="false" maxlength="4" placeholder="94" /></label>
-              <label>Data bits <select data-line="data"><option value="">Usual</option><option>7</option><option>8</option></select></label>
-              <label>Stop bits <select data-line="stop"><option value="">Usual</option><option>1</option><option>2</option></select></label>
-              <label>Parity <select data-line="parity"><option value="">Usual</option><option>None</option><option>Odd</option><option>Even</option></select></label>
-              <label>Handshake <select data-line="handshake"><option value="">Usual</option><option>None</option><option>XONXOFF</option><option>Hardware</option></select></label>
-              <label>RTS line <select data-line="rts"><option value="">Usual</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
-              <label>DTR line <select data-line="dtr"><option value="">Usual</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
+              <label>Data bits <select data-line="data"><option value="">Default</option><option>7</option><option>8</option></select></label>
+              <label>Stop bits <select data-line="stop"><option value="">Default</option><option>1</option><option>2</option></select></label>
+              <label>Parity <select data-line="parity"><option value="">Default</option><option>None</option><option>Odd</option><option>Even</option></select></label>
+              <label>Handshake <select data-line="handshake"><option value="">Default</option><option>None</option><option>XONXOFF</option><option>Hardware</option></select></label>
+              <label>RTS line <select data-line="rts"><option value="">Default</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
+              <label>DTR line <select data-line="dtr"><option value="">Default</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
             </div>
           </details>
           <div id="connect-try">
-            <p class="buttons"><button id="try" type="button">Try it</button></p>
-            <p>This asks the radio for its frequency and changes nothing. Opening a serial port can key a radio that is keyed by its RTS or DTR line, so use a dummy load the first time, or set those lines to Off above.</p>
+            <p class="buttons"><button id="try" type="button">Test connection</button></p>
+            <p>The test only reads the frequency from the radio. Opening a serial port can make a radio transmit if it is keyed by the RTS or DTR line. Use a dummy load the first time, or set both lines to Off in the advanced port settings.</p>
             <p id="tried" role="status"></p>
           </div>
           <div id="connect-rigctld" class="fields" hidden>
             <label>Address on this computer <input id="connect-at" autocomplete="off" spellcheck="false" value="127.0.0.1:4532" /></label>
-            <label>Password, if it asks for one <input id="connect-password" type="password" autocomplete="off" maxlength="128" /></label>
+            <label>Password, if rigctld needs one <input id="connect-password" type="password" autocomplete="off" maxlength="128" /></label>
           </div>
           <div class="fields">
-            <label>Save as <input id="connect-name" autocomplete="off" maxlength="32" placeholder="Home" /></label>
+            <label>Setup name <input id="connect-name" autocomplete="off" maxlength="32" placeholder="Home" /></label>
           </div>
-          <p>The station stops, unkeys and starts again with this radio, receive only. Its other settings stay. Apps connect again by themselves.</p>
+          <p>The station stops transmitting and restarts with this radio in receive only. Other settings stay the same. Apps reconnect by themselves.</p>
           <p class="buttons">
-            <button id="connect-save" type="submit">Save and start again</button>
-            <button id="connect-replace" type="submit" hidden>Replace that setup</button>
+            <button id="connect-save" type="submit">Save and restart</button>
+            <button id="connect-replace" type="submit" hidden>Replace existing setup</button>
           </p>
         </form>
         <p id="connect-problem" role="alert"></p>
         <div id="second-box" hidden>
           <p class="dial after" id="second"></p>
           <p id="second-more"></p>
-          <p class="buttons"><button id="swap" type="button">Swap the dials</button></p>
+          <p class="buttons"><button id="swap" type="button">Swap VFOs</button></p>
           <p id="second-problem" role="alert"></p>
         </div>
-      </section>
-      <section aria-labelledby="memories-title">
-        <h2 id="memories-title">Kept frequencies</h2>
-        <ul id="memories"></ul>
-        <div class="fields">
-          <label>Name for the frequency now <input id="memory-name" autocomplete="off" maxlength="32" /></label>
-        </div>
-        <p class="buttons"><button id="memory-keep" type="button">Keep it</button></p>
-        <div id="scan-box" hidden>
-          <div class="fields">
-            <label>Stay on each for
-              <select id="scan-dwell"><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option></select>
-            </label>
-            <label>Wait where a signal is
-              <select id="scan-above"><option value="">Never</option><option value="-36">over S3</option><option value="-24">over S5</option><option value="-12">over S7</option><option value="0">over S9</option></select>
-            </label>
-          </div>
-          <p class="buttons"><button id="scan" type="button">Step through them</button></p>
-        </div>
-        <p id="scan-at" role="status"></p>
-        <p id="memories-problem" role="alert"></p>
-      </section>
-      <section aria-labelledby="recordings-title">
-        <h2 id="recordings-title">Recordings</h2>
-        <details id="recordings-box">
-          <summary>What the Fathom apps recorded here</summary>
-          <div class="fields">
-            <label>Find <input id="recordings-find" autocomplete="off" spellcheck="false" placeholder="Call, satellite, mode, date" /></label>
-          </div>
-          <p id="recordings-none" role="status"></p>
-          <ul id="recordings"></ul>
-          <p id="recordings-problem" role="alert"></p>
-        </details>
-      </section>
-      <section aria-labelledby="rules-title">
-        <h2 id="rules-title">Rules</h2>
-        <p id="rules-none">Choose the antenna and the power by band, or stop transmitting when a meter goes too far. No rule can transmit.</p>
-        <ol id="rules"></ol>
-        <p class="buttons"><button id="rule-new" type="button" aria-expanded="false" aria-controls="rule">New rule…</button></p>
-        <form id="rule" hidden>
-          <div class="fields">
-            <label>Name <input id="rule-name" autocomplete="off" maxlength="32" placeholder="High bands" required /></label>
-            <label>When
-              <select id="rule-when"><option value="dial">the radio comes to</option><option value="swr">SWR, while it transmits</option><option value="power">Power, while it transmits</option><option value="volts">Supply voltage</option><option value="temperature">Temperature of the radio</option></select>
-            </label>
-          </div>
-          <div id="rule-dial">
-            <fieldset><legend>Bands. None is any</legend><div id="rule-bands" class="choices"></div></fieldset>
-            <fieldset><legend>Modes. None is any</legend><div id="rule-modes" class="choices"></div></fieldset>
-          </div>
-          <div id="rule-meter" class="fields" hidden>
-            <label>is <select id="rule-above"><option value="above">above</option><option value="below">below</option></select></label>
-            <label><span id="rule-unit"></span> <input id="rule-limit" type="number" step="any" /></label>
-          </div>
-          <p class="line">Then</p>
-          <div id="rule-does" class="fields">
-            <label>Antenna <select id="rule-antenna"></select></label>
-            <label>Power, percent <input id="rule-power" type="number" min="0" max="100" step="1" placeholder="Leave it" /></label>
-          </div>
-          <p class="choices"><label><input id="rule-stop" type="checkbox" /> Stop transmitting until I allow it again</label></p>
-          <p class="buttons">
-            <button type="submit">Save the rule</button>
-            <button id="rule-cancel" type="button">Cancel</button>
-          </p>
-        </form>
-        <p id="rules-problem" role="alert"></p>
       </section>
       <section aria-labelledby="transmit-title">
         <h2 id="transmit-title">Transmit</h2>
         <dl id="transmit"></dl>
         <p id="tx-buttons" class="buttons">
           <button id="tx-stop" type="button">Stop transmitting</button>
-          <button id="tx-allow" type="button">Let apps transmit again</button>
+          <button id="tx-allow" type="button">Allow transmitting</button>
         </p>
         <p id="tx-problem" role="alert"></p>
+      </section>
+      <section aria-labelledby="memories-title">
+        <h2 id="memories-title">Memories</h2>
+        <ul id="memories"></ul>
+        <div class="fields">
+          <label>Name for the current frequency <input id="memory-name" autocomplete="off" maxlength="32" /></label>
+        </div>
+        <p class="buttons"><button id="memory-keep" type="button">Save frequency</button></p>
+        <div id="scan-box" hidden>
+          <div class="fields">
+            <label>Time on each
+              <select id="scan-dwell"><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option></select>
+            </label>
+            <label>Stop at signals
+              <select id="scan-above"><option value="">Never</option><option value="-36">above S3</option><option value="-24">above S5</option><option value="-12">above S7</option><option value="0">above S9</option></select>
+            </label>
+          </div>
+          <p class="buttons"><button id="scan" type="button">Scan memories</button></p>
+        </div>
+        <p id="scan-at" role="status"></p>
+        <p id="memories-problem" role="alert"></p>
       </section>
       <section id="amplifier-box" aria-labelledby="amplifier-title" hidden>
         <h2 id="amplifier-title">Amplifier</h2>
@@ -276,6 +193,11 @@
         <h2 id="rotator-title">Rotator</h2>
         <dl id="rotator"></dl>
       </section>
+      <section id="radios-box" class="wide" aria-labelledby="radios-title" hidden>
+        <h2 id="radios-title">Radios on this computer</h2>
+        <ul id="radios"></ul>
+        <p id="radios-problem" role="alert"></p>
+      </section>
       <section aria-labelledby="audio-title">
         <h2 id="audio-title">Audio</h2>
         <dl id="audio"></dl>
@@ -284,7 +206,7 @@
         <h2 id="clock-title">Clock</h2>
         <dl id="clock"></dl>
         <div id="correct-box" hidden>
-          <button id="correct" type="button">Correct this clock…</button>
+          <button id="correct" type="button">Set this computer’s clock…</button>
           <p id="correct-why"></p>
           <ul id="correct-done"></ul>
         </div>
@@ -292,6 +214,39 @@
           <button id="place-show" type="button" aria-expanded="false" aria-controls="place">Show position</button>
           <dl id="place" hidden></dl>
         </div>
+      </section>
+      <section aria-labelledby="rules-title">
+        <h2 id="rules-title">Rules</h2>
+        <p id="rules-none">Rules can select the antenna and power for each band, or stop transmitting when a meter passes a limit. A rule never starts a transmission.</p>
+        <ol id="rules"></ol>
+        <p class="buttons"><button id="rule-new" type="button" aria-expanded="false" aria-controls="rule">New rule…</button></p>
+        <form id="rule" hidden>
+          <div class="fields">
+            <label>Name <input id="rule-name" autocomplete="off" maxlength="32" placeholder="High bands" required /></label>
+            <label>When
+              <select id="rule-when"><option value="dial">the radio is tuned to</option><option value="swr">SWR while transmitting is</option><option value="power">power while transmitting is</option><option value="volts">supply voltage is</option><option value="temperature">radio temperature is</option></select>
+            </label>
+          </div>
+          <div id="rule-dial">
+            <fieldset><legend>Bands (select none for any)</legend><div id="rule-bands" class="choices"></div></fieldset>
+            <fieldset><legend>Modes (select none for any)</legend><div id="rule-modes" class="choices"></div></fieldset>
+          </div>
+          <div id="rule-meter" class="fields" hidden>
+            <label>Limit <select id="rule-above"><option value="above">above</option><option value="below">below</option></select></label>
+            <label><span id="rule-unit"></span> <input id="rule-limit" type="number" step="any" /></label>
+          </div>
+          <p class="line">Then</p>
+          <div id="rule-does" class="fields">
+            <label>Antenna <select id="rule-antenna"></select></label>
+            <label>Power, % <input id="rule-power" type="number" min="0" max="100" step="1" placeholder="No change" /></label>
+          </div>
+          <p class="choices"><label><input id="rule-stop" type="checkbox" /> Stop transmitting until I allow it again</label></p>
+          <p class="buttons">
+            <button type="submit">Save rule</button>
+            <button id="rule-cancel" type="button">Cancel</button>
+          </p>
+        </form>
+        <p id="rules-problem" role="alert"></p>
       </section>
       <section id="decoders-box" aria-labelledby="decoders-title" hidden>
         <h2 id="decoders-title">Decoders</h2>
@@ -302,17 +257,63 @@
         <dl id="streams"></dl>
       </section>
       <section id="forwards-box" aria-labelledby="forwards-title" hidden>
-        <h2 id="forwards-title">Decoder copies</h2>
+        <h2 id="forwards-title">Forwarded decoder reports</h2>
         <dl id="forwards"></dl>
+      </section>
+      <section id="interlocks-box" aria-labelledby="interlocks-title" hidden>
+        <h2 id="interlocks-title">Interlocks</h2>
+        <dl id="interlocks"></dl>
+      </section>
+      <section aria-labelledby="owner-title">
+        <h2 id="owner-title">My station</h2>
+        <p id="owner-why">Other Fathom apps on this computer can use these settings. They stay on this computer.</p>
+        <div class="fields">
+          <label>My callsign <input id="owner-call" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" /></label>
+          <label>My grid square <input id="owner-grid" autocomplete="off" spellcheck="false" maxlength="6" placeholder="FN31pr" /></label>
+          <label>Elevation above sea level, m <input id="owner-height" type="number" min="-450" max="9000" step="any" /></label>
+          <label>Units <select id="owner-units"><option value="">Set in each app</option><option value="metric">Metric (km, m, °C)</option><option value="imperial">Imperial (miles, feet, °F)</option></select></label>
+          <label>Theme of the apps <select id="owner-theme"><option value="">Set in each app</option><optgroup label="Standard"><option value="system">System</option><option value="deep">Deep</option><option value="daylight">Daylight</option><option value="slate">Slate</option><option value="harbour">Harbor</option><option value="forest">Forest</option><option value="plum">Plum</option><option value="copper">Copper</option></optgroup><optgroup label="Light"><option value="paper">Paper</option><option value="rose">Rose</option><option value="quiet-light">Quiet, light</option></optgroup><optgroup label="Night"><option value="night">Night, red</option><option value="night-amber">Night, amber</option><option value="night-green">Night, green</option><option value="oled">Black, for OLED</option></optgroup><optgroup label="Accessible"><option value="contrast">High contrast, dark</option><option value="contrast-light">High contrast, light</option><option value="safe">Color-blind safe, dark</option><option value="safe-light">Color-blind safe, light</option></optgroup><optgroup label="Few colors"><option value="quiet">Quiet, dark</option><option value="mono">Gray, dark</option><option value="mono-light">Gray, light</option></optgroup><optgroup label="Seasons"><option value="spring">Spring</option><option value="summer">Summer</option><option value="autumn">Autumn</option><option value="winter">Winter</option></optgroup><optgroup label="Retro"><option value="tube-green">Green phosphor</option><option value="tube-amber">Amber phosphor</option><option value="cassette">Cassette</option><option value="blueprint">Blueprint</option></optgroup></select></label>
+        </div>
+        <p class="buttons">
+          <button id="owner-save" type="button" disabled>Save</button>
+          <button id="owner-forget" type="button" disabled>Clear station settings</button>
+        </p>
+        <p id="owner-said" role="status"></p>
+      </section>
+      <section id="setup-box" aria-labelledby="setup-title" hidden>
+        <h2 id="setup-title">Setup</h2>
+        <dl id="setup"></dl>
+      </section>
+      <section aria-labelledby="recordings-title">
+        <h2 id="recordings-title">Recordings</h2>
+        <details id="recordings-box">
+          <summary>Recordings made by Fathom apps on this computer</summary>
+          <div class="fields">
+            <label>Search <input id="recordings-find" autocomplete="off" spellcheck="false" placeholder="Call, satellite, mode, date" /></label>
+          </div>
+          <p id="recordings-none" role="status"></p>
+          <ul id="recordings"></ul>
+          <p id="recordings-problem" role="alert"></p>
+        </details>
+      </section>
+      <section id="stations-box" class="wide" aria-labelledby="stations-title">
+        <h2 id="stations-title">Saved setups</h2>
+        <ul id="setups"></ul>
+        <p class="buttons">
+          <button id="quit" type="button">Shut down this station</button>
+          <button id="quit-no" type="button" hidden>Keep station running</button>
+          <button id="quit-yes" type="button" hidden>Shut down</button>
+        </p>
+        <p id="stations-problem" role="alert"></p>
       </section>
       <section class="wide" aria-labelledby="apps-title">
         <h2 id="apps-title">Connected apps</h2>
         <div id="launch-box" hidden>
-          <p class="line" id="launch-title">On this computer</p>
+          <p class="line" id="launch-title">Open an app</p>
           <p id="launch" class="buttons" role="group" aria-labelledby="launch-title"></p>
           <p id="launch-problem" role="alert"></p>
         </div>
-        <p id="no-apps">No app is connected.</p>
+        <p id="no-apps">No apps connected.</p>
         <dl id="health"></dl>
         <table id="apps">
           <thead>
@@ -322,23 +323,23 @@
         </table>
       </section>
       <section id="events-box" class="wide" aria-labelledby="events-title">
-        <h2 id="events-title">What happened</h2>
+        <h2 id="events-title">Event log</h2>
         <p class="choices">
-          <label><input id="events-bad" type="checkbox" /> Only problems</label>
+          <label><input id="events-bad" type="checkbox" /> Problems only</label>
           <label><input id="events-float" type="checkbox" /> Keep in view while scrolling</label>
         </p>
-        <p id="no-events">Nothing has changed since the station started.</p>
+        <p id="no-events">No events since the station started.</p>
         <ol id="events" tabindex="0" aria-labelledby="events-title"></ol>
       </section>
     </main>
-    <aside id="notice" aria-label="Newest problem" hidden>
+    <aside id="notice" aria-label="Latest problem" hidden>
       <p id="notice-what" role="alert"></p>
-      <button id="notice-close" type="button">Got it</button>
+      <button id="notice-close" type="button">Dismiss</button>
     </aside>
     <footer>
       <span id="about"></span>
-      <a href="report.json" download>Save a report for support</a>
-      <span>It leaves out device names, addresses and app names you chose.</span>
+      <a href="report.json" download>Save support report</a>
+      <span>The report leaves out device names, addresses and names you chose.</span>
     </footer>
   </body>
 </html>

@@ -29,7 +29,7 @@ pub struct Binaries {
     pub cw: Option<PathBuf>,
     /// `fathommodem`.
     pub modem: Option<PathBuf>,
-    /// `fathomdigital-cli`.
+    /// `fathomdigital`.
     pub digital: Option<PathBuf>,
     /// `fathomsatellite`, for the portable check.
     pub satellite: Option<PathBuf>,

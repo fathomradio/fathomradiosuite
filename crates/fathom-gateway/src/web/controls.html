@@ -9,21 +9,21 @@
   </head>
   <body>
     <header>
-      <h1>Devices on your network</h1>
+      <h1><svg viewBox="0 0 48 48" width="24" height="24" aria-hidden="true"><rect width="48" height="48" rx="9" fill="#080F18" /><path fill="#F0A202" d="M3 8 16 3v34L3 44zm17-5h25l-6 10H20zm0 15h16l-6 10H20z" /></svg> Fathom Station: network devices</h1>
       <p id="link" role="status">Connecting</p>
     </header>
-    <noscript><p>This page needs JavaScript.</p></noscript>
+    <noscript><p>This page needs JavaScript to work.</p></noscript>
     <main id="shut" hidden>
       <section>
         <h2>This page is locked</h2>
-        <p>Run <code>fathom-stationd gateway-link</code> on this computer and open the link it prints. Each link works once.</p>
+        <p>Run <code>fathom-stationd gateway-link</code> on this computer and open the link it prints. Each link works only once.</p>
       </section>
     </main>
     <main id="open" class="grid" hidden>
       <section id="ask" class="wide mark" role="alert" hidden>
-        <h2>A device wants to join</h2>
+        <h2>A device asks for access</h2>
         <ul id="waiting"></ul>
-        <p class="muted">Accept only a device you are adding now. It starts as view only.</p>
+        <p class="muted">Accept only a device that you are adding right now. A new device can only view.</p>
       </section>
       <section>
         <h2>Address</h2>
@@ -32,38 +32,38 @@
         <button id="listen" type="button"></button>
         <h3>Certificate fingerprint</h3>
         <p id="print" class="mono"></p>
-        <p class="muted">A device warns about this certificate once. Open the certificate there and compare its SHA-256 fingerprint with this one before you accept it.</p>
+        <p class="muted">The browser on a new device warns about this certificate once. Before you continue there, open the certificate and check that its SHA-256 fingerprint matches this one.</p>
       </section>
       <section>
         <h2>Add a device</h2>
-        <div id="closed"><button id="add" type="button">Show a code</button></div>
+        <div id="closed"><button id="add" type="button">Show code</button></div>
         <div id="shown" hidden>
           <img id="qr" alt="QR code with the address and the code" width="240" height="240" />
           <p id="code" class="dial"></p>
           <p id="left" class="muted"></p>
-          <button id="hide" type="button">Close the code</button>
+          <button id="hide" type="button">Hide code</button>
         </div>
       </section>
       <section class="wide">
         <h2>Devices</h2>
-        <p id="none">No device has joined.</p>
+        <p id="none">No devices yet.</p>
         <table id="devices">
-          <thead><tr><th scope="col">Name</th><th scope="col">Now</th><th scope="col">Last seen, UTC</th><th scope="col">May tune</th><th scope="col" class="hear" hidden>May listen</th><th scope="col" class="reach" hidden>May use the antenna</th><th scope="col">May send</th><th scope="col">May use the log</th><th scope="col" class="staff" hidden>Operator</th><th scope="col"><span class="hide">Remove</span></th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Last seen, UTC</th><th scope="col">May tune</th><th scope="col" class="hear" hidden>May listen</th><th scope="col" class="reach" hidden>May use the antenna</th><th scope="col">May transmit</th><th scope="col">May use the log</th><th scope="col" class="staff" hidden>Operator</th><th scope="col"><span class="hide">Remove</span></th></tr></thead>
           <tbody></tbody>
         </table>
-        <p class="muted">A device that may send asks FathomCW, FathomDigital or the voice sender of this computer to transmit a text. That app has to be armed here, and the device is armed on its own page each time. Allow it only to someone who may operate your station.</p>
-        <p id="about" class="muted" hidden>A device that may listen hears the receiver of this computer and sees its waterfall. Up to 4 can listen at once.</p>
+        <p class="muted">A device that may transmit asks FathomCW, FathomDigital or the voice sender of this computer to transmit a text. Transmitting has to be allowed in that app, and has to be allowed on the page of the device each time. Allow it only to someone who may operate your station.</p>
+        <p id="about" class="muted" hidden>A device that may listen hears the receiver on this computer and sees its waterfall. Up to 4 devices can listen at once.</p>
       </section>
       <section class="wide">
         <h2>Operators</h2>
-        <p class="muted">For a station with several people. A device that you give to an operator can do only what both may. A new operator can only view, and so can the devices of one you remove. Every device can stop the station.</p>
+        <p class="muted">For stations with several people. A device assigned to an operator can do only what both the device and the operator are allowed to do. New operators, and devices of an operator you remove, can only view. Every device can stop transmitting.</p>
         <table id="operators">
-          <thead><tr><th scope="col">Name</th><th scope="col">May tune</th><th scope="col" class="hear" hidden>May listen</th><th scope="col" class="reach" hidden>May use the antenna</th><th scope="col">May send</th><th scope="col">May use the log</th><th scope="col"><span class="hide">Remove</span></th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">May tune</th><th scope="col" class="hear" hidden>May listen</th><th scope="col" class="reach" hidden>May use the antenna</th><th scope="col">May transmit</th><th scope="col">May use the log</th><th scope="col"><span class="hide">Remove</span></th></tr></thead>
           <tbody></tbody>
         </table>
         <form id="person">
           <label>Name or callsign <input id="who" maxlength="24" autocomplete="off" required /></label>
-          <div class="row"><button>Add an operator</button></div>
+          <div class="row"><button>Add operator</button></div>
         </form>
       </section>
       <section>
@@ -71,21 +71,21 @@
         <p id="shared"></p>
         <form id="password">
           <label>New password, 12 characters or more <input id="secret" type="password" minlength="12" maxlength="128" autocomplete="new-password" required /></label>
-          <div class="row"><button>Set</button><button id="nopass" type="button">Turn off</button></div>
+          <div class="row"><button>Set password</button><button id="nopass" type="button">Turn off password</button></div>
         </form>
-        <p class="muted">Whoever knows it can view, and never tune. Changing it ends every session that used it.</p>
+        <p class="muted">Anyone with this password can view but not tune. Changing it ends all sessions that use it.</p>
       </section>
       <section>
         <h2>What devices see</h2>
         <p>The frequency, the mode, split, and whether the radio is transmitting.</p>
         <form id="call">
-          <label>Also show a callsign <input id="callsign" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
-          <div class="row"><button>Show</button><button id="nocall" type="button">Do not show</button></div>
+          <label>Callsign to show, optional <input id="callsign" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
+          <div class="row"><button>Show callsign</button><button id="nocall" type="button">Hide callsign</button></div>
         </form>
         <p id="callnow" class="muted"></p>
       </section>
       <section class="wide">
-        <h2>Since the station started</h2>
+        <h2>Event log</h2>
         <ul id="log" class="log"></ul>
       </section>
     </main>

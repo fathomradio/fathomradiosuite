@@ -385,7 +385,7 @@ impl Devices {
             let now = Instant::now();
             let mut access = lock(&self.shared.access);
             if !access.is_tuning(&id, now) {
-                return Err(Reply::say(FORBIDDEN, "Turn on tuning first"));
+                return Err(Reply::say(FORBIDDEN, "Press Allow tuning first"));
             }
             if !access.count_tune(&id, now) {
                 return Err(Reply::say(WAIT, "Too many changes at once"));
@@ -428,7 +428,7 @@ impl Devices {
             let now = Instant::now();
             let mut access = lock(&self.shared.access);
             if !access.is_armed(&id, now) {
-                return Err(Reply::say(FORBIDDEN, "Turn on sending first"));
+                return Err(Reply::say(FORBIDDEN, "Press Allow transmitting first"));
             }
             access.sends(&id, now);
             access.who_uses(&id)
@@ -466,7 +466,7 @@ impl Devices {
             let mut access = lock(&self.shared.access);
             access.heard(&id, now);
             if !access.is_armed(&id, now) {
-                return Err(Reply::say(FORBIDDEN, "Turn on sending first"));
+                return Err(Reply::say(FORBIDDEN, "Press Allow transmitting first"));
             }
             if talk.n == 0 {
                 access.sends(&id, now);

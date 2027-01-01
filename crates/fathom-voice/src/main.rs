@@ -75,15 +75,15 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
             }
             "--live" => setup.live = true,
             "--send" => send = true,
-            "--devices" | "--help" | "-h" => return Ok(None),
-            other => return Err(format!("unknown option {other}")),
+            "--devices" | "--help" | "-h" | "--version" | "-V" => return Ok(None),
+            other => return Err(format!("unknown option {other}. See fathom-voice --help")),
         }
     }
     if !station.ip().is_loopback() {
         return Err("the station must be on this computer".into());
     }
     if setup.output.is_empty() || setup.messages.as_os_str().is_empty() {
-        return Err("name --messages and --output. See --help".into());
+        return Err("--messages and --output are required. See fathom-voice --help".into());
     }
     if setup.mic.as_ref() == Some(&setup.output) {
         return Err("the microphone cannot be the card that feeds the radio".into());
@@ -92,7 +92,7 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
         return Err("the monitor cannot be the card that feeds the radio".into());
     }
     if !send {
-        return Err("this sends on the air when an app asks. Add --send to allow it".into());
+        return Err("this program transmits when an app asks. Add --send to allow it".into());
     }
     Ok(Some(Args { setup, station }))
 }
@@ -120,6 +120,10 @@ fn main() -> ExitCode {
     let parsed = args(&given).and_then(|parsed| match parsed {
         Some(parsed) => Ok(Some(parsed)),
         None if given.iter().any(|g| g == "--devices") => devices().map(|()| None),
+        None if given.iter().any(|g| g == "--version" || g == "-V") => {
+            println!("fathom-voice {}", env!("CARGO_PKG_VERSION"));
+            Ok(None)
+        }
         None => {
             println!("{HELP}");
             Ok(None)
@@ -133,7 +137,7 @@ fn main() -> ExitCode {
         Ok(None) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("fathom-voice: {why}");
-            ExitCode::FAILURE
+            ExitCode::from(2)
         }
     }
 }
@@ -244,30 +248,39 @@ fn serve(session: &mut fathom_client::Session, voice: &mut Voice<Cards, Station>
     }
 }
 
-const HELP: &str = "\
-Play an operator's recorded messages to the radio when an app asks, under the
-station's transmit lease.
+const HELP: &str = concat!(
+    "fathom-voice ",
+    env!("CARGO_PKG_VERSION"),
+    "\n",
+    "\
+Plays recorded voice messages to the radio when an app asks for them.
 
-  fathom-voice --messages DIR --output CARD --send [--mic CARD]
-               [--monitor CARD] [--live]
+It transmits only while the radio answers and is on an amateur band in a phone
+mode. It stops at once when the app asks, the band or mode changes, or the
+station disconnects.
 
-  --messages DIR     Recorded messages: DIR/cq.wav, or DIR/N0CALL/cq.wav for an
-                     operator's own. One channel, 16 bits, 8 to 48 kHz
-  --output CARD      The sound card that feeds the radio, as --devices names it
-  --mic CARD         A microphone, so an app can arm voice keying (VOX), or
-                     talking while a key or a pedal is held
+Usage:
+  fathom-voice --messages DIR --output CARD --send [OPTIONS]
+  fathom-voice --devices
+
+Required:
+  --messages DIR     Folder with the messages: DIR/cq.wav, or DIR/N0CALL/cq.wav
+                     for one operator. One channel, 16 bits, 8 to 48 kHz
+  --output CARD      Sound output to the radio, as listed by --devices
+  --send             Allow transmitting
+
+Options:
+  --mic CARD         Microphone for voice keying (VOX) and push to talk
   --monitor CARD     Headphones that play a recorded message while it is sent.
-                     Your live voice is left out, since it would come late
-  --live             Also send the voice of a paired device, which speaks
-                     through the station gateway while its button is held
-  --send             Allow sending. Without it nothing starts
-  --max-seconds N    The longest message, 1 to 90. The default is 60
-  --station ADDR     The station. The default is 127.0.0.1:7311
-  --devices          List the sound cards
-
-It sends only while the radio answers and is on an amateur band in a phone
-mode. A stop from the app, a change of band or mode, or a lost station ends a
-transmission at once.";
+                     Your live voice is left out because it would be delayed
+  --live             Allow push to talk from a device connected through the
+                     station gateway
+  --max-seconds N    Longest message, 1 to 90 seconds. Default 60
+  --station ADDR     Address of the station. Default 127.0.0.1:7311
+  --devices          List sound inputs and outputs
+  -h, --help         Show this help
+  -V, --version      Show the version"
+);
 
 #[cfg(test)]
 mod tests {

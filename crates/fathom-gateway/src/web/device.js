@@ -48,10 +48,10 @@ async function post(path, body) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
     });
-    say(got.ok ? "" : ((await got.json()).error ?? "That did not work"));
+    say(got.ok ? "" : ((await got.json()).error ?? "That failed. Try again."));
     return got.ok;
   } catch {
-    say("The station did not answer");
+    say("The station is not responding");
     return false;
   }
 }
@@ -64,9 +64,9 @@ function show(status) {
     stopWatching();
   }
   showLog(status);
-  if (status.state !== "in") return link(status.state === "waiting" ? "Waiting" : "Not joined");
+  if (status.state !== "in") return link(status.state === "waiting" ? "Waiting" : "Not added");
   const s = status.station;
-  link(!s ? "The station is not answering" : !s.radio ? "The radio is not answering" : "Connected", !s?.radio || s.stale);
+  link(!s ? "The station is not responding" : !s.radio ? "The radio is not answering" : "Connected", !s?.radio || s.stale);
   $("receiver").hidden = !status.may_listen;
   if (!status.may_listen) {
     stopListening();
@@ -75,7 +75,7 @@ function show(status) {
   $("hears").textContent = (audio || watching) && !status.receiver ? "Waiting for the receiver on the station computer" : "";
   $("stop").hidden = !status.may_stop || !!s?.stopped;
   $("stops").hidden = $("stop").hidden;
-  $("who").textContent = status.operator ? `Used by ${status.operator}` : "";
+  $("who").textContent = status.operator ? `Operator: ${status.operator}` : "";
   $("aerial").hidden = !status.aerial || !s;
   $("sender").hidden = !status.may_send || !s;
   $("read").hidden = !status.heard.length;
@@ -94,7 +94,7 @@ function show(status) {
   $("width").hidden = !s.filter_hz;
   offer($("to").value || s.mode);
   $("stopped").hidden = !s.stopped;
-  $("split").textContent = s.split_hz ? `Split: transmits on ${dial(s.split_hz)}` : "";
+  $("split").textContent = s.split_hz ? `Split, transmitting on ${dial(s.split_hz)}` : "";
 }
 
 function showAerial({ aerial, aerial_said: said }) {
@@ -103,7 +103,7 @@ function showAerial({ aerial, aerial_said: said }) {
   const names = JSON.stringify(aerial.antennas);
   if ($("socket").dataset.names !== names) {
     $("socket").dataset.names = names;
-    $("socket").replaceChildren(...["", ...aerial.antennas].map((name) => new Option(name || "Not known", name)));
+    $("socket").replaceChildren(...["", ...aerial.antennas].map((name) => new Option(name || "Unknown", name)));
   }
   if (document.activeElement !== $("socket")) $("socket").value = aerial.antenna ?? "";
   $("rotator").hidden = !aerial.rotator;
@@ -114,8 +114,8 @@ function showAerial({ aerial, aerial_said: said }) {
   if ($("aerialsaid").textContent !== text) $("aerialsaid").textContent = text;
 }
 
-const PHASES = { asked: "Asked", sending: "Sending", sent: "Sent", stopped: "Stopped", refused: "Not sent" };
-const wayOf = { cw: "Text", digital: "Text", voice: "Name of the message, such as cq" };
+const PHASES = { asked: "Requested", sending: "Transmitting", sent: "Sent", stopped: "Stopped", refused: "Not sent" };
+const wayOf = { cw: "Text", digital: "Text", voice: "Message name, such as cq" };
 
 function showSending({ sending, message, heard, station, voice }) {
   $("voice").hidden = !sending || !voice;
@@ -143,7 +143,7 @@ async function moveAerial(order) {
   try {
     show(await read());
   } catch {
-    return say("The station did not answer");
+    return say("The station is not responding");
   }
   if (await post("aerial", { ...order, stamp: last.stamp })) setTimeout(refresh, 500);
 }
@@ -163,7 +163,7 @@ function offer(mode) {
   const kind = kindOf(mode);
   if ($("wide").dataset.kind === kind) return;
   $("wide").dataset.kind = kind;
-  const none = new Option("Keep the filter", "");
+  const none = new Option("No change", "");
   $("wide").replaceChildren(none, ...WIDTHS[kind].map((hz) => new Option(`${hz} Hz`, hz)));
 }
 
@@ -171,7 +171,7 @@ async function refresh() {
   try {
     show(await read());
   } catch {
-    link("The station is not answering", true);
+    link("The station is not responding", true);
   }
 }
 
@@ -185,7 +185,7 @@ async function tune(make) {
   try {
     show(await read());
   } catch {
-    return say("The station did not answer");
+    return say("The station is not responding");
   }
   const order = make(last.station);
   if (order && (await post("tune", { ...order, stamp: last.stamp }))) setTimeout(refresh, 300);
@@ -217,6 +217,7 @@ async function startListening() {
   gain.connect(context.destination);
   const own = (audio = { context, gain });
   $("listen").setAttribute("aria-pressed", "true");
+  $("listen").textContent = "Stop audio";
   $("loud").hidden = false;
   let from = null;
   let next = 0;
@@ -252,6 +253,7 @@ function stopListening() {
   audio?.context.close();
   audio = null;
   $("listen").setAttribute("aria-pressed", "false");
+  $("listen").textContent = "Play audio";
   $("loud").hidden = true;
 }
 
@@ -340,7 +342,7 @@ let mic = null;
 let over = null;
 
 async function openMic() {
-  if (!navigator.mediaDevices?.getUserMedia) return say("This browser gives no microphone to this page");
+  if (!navigator.mediaDevices?.getUserMedia) return say("This browser does not allow this page to use a microphone");
   const own = (mic = { context: null, stream: null });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
@@ -363,7 +365,7 @@ async function openMic() {
     stream.getTracks()[0].addEventListener("ended", closeMic);
   } catch (e) {
     if (mic === own) closeMic();
-    return say(e.name === "NotAllowedError" ? "This page may not use the microphone" : "The microphone cannot be used");
+    return say(e.name === "NotAllowedError" ? "Allow this page to use the microphone in your browser, then try again" : "The microphone is not available");
   }
   showMic();
 }
@@ -381,7 +383,7 @@ function closeMic() {
 function showMic() {
   const on = !!mic?.context;
   $("mic").setAttribute("aria-pressed", String(on));
-  $("mic").textContent = on ? "Close the microphone" : "Use this device's microphone";
+  $("mic").textContent = on ? "Turn off microphone" : "Turn on microphone";
   $("talk").hidden = !on;
 }
 
@@ -495,10 +497,10 @@ $("set").addEventListener("submit", (e) => {
   const typed = $("mhz").value.trim();
   const mode = $("to").value || null;
   const filter_hz = Number($("wide").value) || null;
-  if (!typed && !mode && !filter_hz) return say("Type a frequency, or choose a mode or a filter");
+  if (!typed && !mode && !filter_hz) return say("Enter a frequency, or select a mode or a filter");
   tune((station) => {
     const hz = typed ? hertz(typed) : station?.dial_hz;
-    if (!hz) return say("Type the frequency in MHz, such as 14.025"), null;
+    if (!hz) return say("Enter the frequency in MHz, such as 14.025"), null;
     return { hz, mode, filter_hz };
   });
 });
@@ -511,7 +513,7 @@ $("socket").addEventListener("change", () => {
 $("turn").addEventListener("submit", (e) => {
   e.preventDefault();
   const typed = $("bearing").value.trim();
-  if (!/^\d{1,3}$/.test(typed) || Number(typed) > 360) return say("Type a bearing from 0 to 359 degrees");
+  if (!/^\d{1,3}$/.test(typed) || Number(typed) > 360) return say("Enter a bearing from 0 to 359 degrees");
   moveAerial({ do: "turn", azimuth: Number(typed) % 360 });
 });
 for (const button of document.querySelectorAll("[data-bearing]")) {
@@ -523,11 +525,11 @@ $("kind").addEventListener("change", () => ($("what").textContent = wayOf[$("kin
 $("send").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = $("text").value.trim();
-  if (!text) return say("Type what to send");
+  if (!text) return say("Enter a message first");
   try {
     show(await read());
   } catch {
-    return say("The station did not answer");
+    return say("The station is not responding");
   }
   const kind = $("kind").value;
   const ready = kind === "cw" ? text.toUpperCase() : text;

@@ -19,7 +19,7 @@ export function OverlayPanel({ settings, onChange, counts = {}, className }: Ove
   const id = useId()
   return (
     <fieldset className={["flex flex-col gap-2 text-sm", className].filter(Boolean).join(" ")}>
-      <legend className="font-semibold">Overlays</legend>
+      <legend className="font-semibold">Layers</legend>
       {OVERLAYS.map((o) => {
         const setting = settings[o.id] ?? { visible: false }
         const box = `${id}-${o.id}`

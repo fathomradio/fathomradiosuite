@@ -520,12 +520,12 @@ impl Access {
         }
         if let Some((other, _)) = &self.armed {
             if other != id && self.is_armed(other, now) {
-                return Err("Another device is armed to send");
+                return Err("Another device may already transmit");
             }
         }
         self.armed = Some((id.into(), now));
         let name = self.who_uses(id);
-        self.devices.log("armed to send", &name, None);
+        self.devices.log("was allowed to transmit", &name, None);
         Ok(())
     }
 

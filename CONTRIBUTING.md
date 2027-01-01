@@ -41,6 +41,8 @@ Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is
 
 ## Shared UI
 
+Follow the [interface guide](docs/interface.md) for names, places, shortcuts, colors and command line help.
+
 React 19, Vite 8, Tailwind CSS v4, IBM Plex Sans (400, 500, 600) and IBM Plex Mono (400, 500), Radix primitives, Lucide.
 
 Themes, on `data-theme`:

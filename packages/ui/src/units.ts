@@ -3,6 +3,9 @@
 /** Lengths, speeds and temperatures in the units the operator chose. No DOM here. */
 export type Units = "metric" | "imperial"
 
+/** As Settings names them, in every app. */
+export const UNIT_NAMES: Record<Units, string> = { metric: "Metric (km, m, °C)", imperial: "Imperial (miles, feet, °F)" }
+
 /** What was kept, or metric for anything else. */
 export const readUnits = (kept: unknown): Units => (kept === "imperial" ? "imperial" : "metric")
 

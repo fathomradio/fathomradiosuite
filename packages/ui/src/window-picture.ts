@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
 
 /** For an app's list of keys. */
-export const PICTURE_KEYS = [["Ctrl+Shift+S", "Copy a picture of the window, then choose where to save it"]] as const
+export const PICTURE_KEYS = [["Ctrl+Shift+S", "Take a screenshot of the window: copies it, then asks where to save it"]] as const
 
 /** Ctrl+Shift+S, or the Command key on a Mac. */
 export function isPictureKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">): boolean {
