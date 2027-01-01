@@ -6,7 +6,7 @@ Work is sorted by area, and areas can move at the same time. Close an issue only
 
 ## Where things stand
 
-On 2026-12-30.
+On 2027-01-01.
 
 | Area | State |
 | --- | --- |
@@ -18,7 +18,7 @@ On 2026-12-30.
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Remote operation is built, waits for checks with phones: [#7](https://github.com/fathomradio/fathom/issues/7). Linux has Debian, RPM and Arch packages of the station. Installing updates from the desktop apps is built and waits for the maintainer's key ([updates.md](updates.md)). Windows and macOS packages wait for computers to try them on, and stay unsigned: [#15](https://github.com/fathomradio/fathom/issues/15) |
 | Live SDR receivers | Built in FathomSDR for RTL-SDR, Airspy, HackRF, SDRplay and others, and as an input of FathomCW. None has been tried yet: [FathomSDR #31](https://github.com/fathomradio/fathomsdr/issues/31) |
-| Goals for the suite | 106 built, 3 partly there: [#227](https://github.com/fathomradio/fathom/issues/227) |
+| Goals for the suite | 106 built, 1 partly there, 2 decided against: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
 The seven checklists have 246 rows:
@@ -63,25 +63,28 @@ The safety rules do not change with this. An operator starts each transmission, 
 
 The maintainer asked on 2026-12-25 that the suite can do everything in ten areas. [#227](https://github.com/fathomradio/fathom/issues/227) is their index, and each area has an issue with its single goals. They are apart from the 246 rows above. Built means that it works in tests on Linux, not that it was tried with a radio.
 
-| Area | Tracked in | Built | Partly | Missing |
-| --- | --- | ---: | ---: | ---: |
-| Intelligent station hunting | [FathomLogger #220](https://github.com/fathomradio/fathomlogger/issues/220) | 10 | 0 | 0 |
-| Advanced spotting network | [FathomLogger #221](https://github.com/fathomradio/fathomlogger/issues/221) | 9 | 1 | 0 |
-| Intelligent automatic scanning | [Fathom #229](https://github.com/fathomradio/fathom/issues/229) | 10 | 0 | 0 |
-| Advanced waterfall and spectrum | [Fathom #230](https://github.com/fathomradio/fathom/issues/230) | 10 | 0 | 0 |
-| POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 11 | 1 | 0 |
-| FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 15 | 0 | 0 |
-| Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 10 | 0 | 0 |
-| Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 10 | 0 | 0 |
-| Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 11 | 0 | 0 |
-| Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 |
-| **All 109** | | **106** | **3** | **0** |
+| Area | Tracked in | Built | Partly | Missing | Decided against |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Intelligent station hunting | [FathomLogger #220](https://github.com/fathomradio/fathomlogger/issues/220) | 10 | 0 | 0 | 0 |
+| Advanced spotting network | [FathomLogger #221](https://github.com/fathomradio/fathomlogger/issues/221) | 9 | 0 | 0 | 1 |
+| Intelligent automatic scanning | [Fathom #229](https://github.com/fathomradio/fathom/issues/229) | 10 | 0 | 0 | 0 |
+| Advanced waterfall and spectrum | [Fathom #230](https://github.com/fathomradio/fathom/issues/230) | 10 | 0 | 0 | 0 |
+| POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 11 | 0 | 0 | 1 |
+| FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 15 | 0 | 0 | 0 |
+| Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 10 | 0 | 0 | 0 |
+| Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 10 | 0 | 0 | 0 |
+| Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 11 | 0 | 0 | 0 |
+| Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 | 0 |
+| **All 109** | | **106** | **1** | **0** | **2** |
 
-Contests come first. Of the goals, only three are open, and each waits for something from outside:
+Contests come first. Of the goals, one is open:
 
-- **Spots straight from the SOTA site:** the site does not allow it. The POTA and WWFF sites are read.
-- **Spotting at the Parks on the Air site:** its permission. Its public documents say nothing about apps. Spots go out through a cluster until then.
 - **Updates that install themselves:** built, and waits for the maintainer's key and a first published version. See [updates.md](updates.md).
+
+Decided on 2027-01-01: what needs someone's permission asked for first is left out. That drops the last part of two goals. What is built of them stays:
+
+- **Spots straight from the SOTA site:** its terms need an agreement. The POTA and WWFF sites are read.
+- **Spotting at the Parks on the Air site:** it would need the site's permission. Spots go out through a cluster.
 
 ## Ownership
 
