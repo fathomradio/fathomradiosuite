@@ -23,6 +23,8 @@
         "title": "FathomCW",
         "width": 1280,
         "height": 820,
+        "center": true,
+        "preventOverflow": true,
         "resizable": true
       }
     ],
