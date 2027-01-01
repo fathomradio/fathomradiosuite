@@ -3,9 +3,18 @@ import { isStereo, type Heard, type Receiver } from "./recording.ts"
 
 /** Audio rate of the page. */
 const RATE = 48000
+/** How far behind a live receiver it starts to play, and how often in a row it may fail to keep up. */
+const BEHIND_S = 0.5
+const LATE = 20
 /** Seconds of capture read at a time, and kept ready ahead of the speaker. */
 const PIECE_S = 0.1
 const AHEAD_S = 0.5
+
+/**
+ * What there is to play. A live receiver gives more as time goes on, and its
+ * oldest samples go.
+ */
+export interface Reel { first: number; end: number; live: boolean }
 
 /**
  * Plays every receiver from one place in the recording, in step. It reads
@@ -23,18 +32,20 @@ export class Player {
   /** Changes on every start and stop, so an old loop ends itself. */
   private run = 0
   playing = false
+  /** Pieces that came too late although their samples were there. */
+  private late = 0
   /** What receivers for broadcast stations last said: `stereo` and `station` of the engine. */
   radio: Record<number, { stereo: number; station: string }> = {}
 
   constructor(
-    private engine: Engine, private rate: number, private total: number, private stopped: (why: string) => void,
+    private engine: Engine, private rate: number, private reel: () => Reel, private stopped: (why: string) => void,
   ) {}
 
   /** The sample being heard now. */
   position(): number {
     if (!this.playing || !this.context) return this.began.sample
     const played = Math.max(0, this.context.currentTime - this.began.time) * this.rate
-    return Math.min(this.total, Math.round(this.began.sample + played))
+    return Math.min(this.reel().end, Math.round(this.began.sample + played))
   }
 
   /** What the receivers noticed up to what is being heard now. */
@@ -70,14 +81,31 @@ export class Player {
     this.next = sample
     this.began = { time: context.currentTime + 0.1, sample }
     this.playing = true
+    this.late = 0
     try {
       while (run === this.run) {
         const ready = this.began.time + (this.next - this.began.sample) / this.rate - context.currentTime
-        if (this.next >= this.total) {
+        const reel = this.reel()
+        if (reel.live) {
+          if (reel.end - this.next < this.rate * PIECE_S) {
+            await new Promise(done => setTimeout(done, 20))
+            continue
+          }
+          // The speaker ran out: samples were lost, the clocks differ, or
+          // this device is slow. Go on from here, or from now when this
+          // part is gone.
+          if (ready < 0.02) {
+            this.late = reel.end - this.next > this.rate ? this.late + 1 : 0
+            if (this.late > LATE) throw Error("This device is too slow for this many receivers. Remove one and press Play again.")
+            if (this.next < reel.first) this.next = this.newest()
+            this.began = { time: context.currentTime + BEHIND_S / 2, sample: this.next }
+          }
+        }
+        if (this.next >= reel.end) {
           if (ready <= 0) { this.stop(); this.stopped("") }
         } else if (ready < AHEAD_S) {
           await this.piece(context, receivers, run)
-          if (run === this.run && ready < -1) throw Error("This device is too slow for this many receivers. Remove one and press Play again.")
+          if (run === this.run && !reel.live && ready < -1) throw Error("This device is too slow for this many receivers. Remove one and press Play again.")
           continue
         }
         await new Promise(done => setTimeout(done, 40))
@@ -91,7 +119,7 @@ export class Player {
 
   private async piece(context: AudioContext, receivers: readonly Receiver[], run: number) {
     const from = this.next
-    const to = Math.min(this.total, from + Math.round(this.rate * PIECE_S))
+    const to = Math.min(this.reel().end, from + Math.round(this.rate * PIECE_S))
     const heard = await this.engine.listen(from, to)
     if (run !== this.run) return
     this.next = to
@@ -130,6 +158,12 @@ export class Player {
     this.gains.clear()
     this.pending = []
     this.ends.clear()
+  }
+
+  /** Where to play to hear a live receiver as it comes. */
+  newest() {
+    const { first, end } = this.reel()
+    return Math.max(first, Math.round(end - BEHIND_S * this.rate))
   }
 
   /** Move while stopped. */

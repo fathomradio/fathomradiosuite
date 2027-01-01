@@ -14,6 +14,7 @@ Listen:
   audio       Write the audio of one signal to a WAV file
   broadcast   Write an FM or AM broadcast station to a WAV file
   pipe        Send the audio of one signal to a decoder or another program
+  window      See and hear a live receiver in the browser
 
 Search:
   scan        Step through frequencies and report signals
@@ -246,6 +247,25 @@ One that fails later leaves the others running.
                      fathomsdr serve",
     ),
     (
+        "window",
+        "  fathomsdr window LIVE_SOURCE [--listen ADDRESS] [--page DIR] [OPTIONS]
+
+Shows a live receiver in the browser of this computer, as a waterfall with up to
+eight receivers on it. Open the address it prints. The last ten minutes, or the
+last 256 MB, can be heard again. No other computer can reach it. Ctrl+C ends it.
+
+  LIVE_SOURCE        live:test, live:sound, live:rtl, live:kiwi or
+                     live:soapy. See fathomsdr help live
+
+Options:
+  --listen ADDRESS   Address and port. Default 127.0.0.1:43122
+  --page DIR         Where the built page is. Default: page beside the program,
+                     or dist here
+
+Example:
+  fathomsdr window live:rtl --center 7100000 --rate-in 1024000",
+    ),
+    (
         "record",
         "  fathomsdr record LIVE_SOURCE OUT.sigmf-meta [OPTIONS]
 
@@ -316,8 +336,8 @@ Options:
     ),
     (
         "live",
-        "  fathomsdr record|serve|pipe|hunt|scan|stations|audio|broadcast LIVE_SOURCE ...
-      --rate-in HZ [--center HZ] [OPTIONS]
+        "  fathomsdr record|serve|pipe|window|hunt|scan|stations|audio|broadcast
+      LIVE_SOURCE ... --rate-in HZ [--center HZ] [OPTIONS]
 
 Live sources take the place of a recording. scan, stations, audio and broadcast
 take live:rtl, live:kiwi and live:soapy. There --center can be left out, as in
@@ -359,7 +379,7 @@ Receiver:
 While it runs:
   --control stdin    Take changes from the keyboard, one on each line:
                      gain DB, gain auto, center HZ. In pipe also dial HZ,
-                     mute and unmute",
+                     mute and unmute. Not in window, which has fields for it",
     ),
 ];
 

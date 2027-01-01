@@ -12,7 +12,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::mpsc::{channel, Receiver};
 
 use fathomsdr_core::{
-    format_utc, Block, BlockReader, Control, Converter, Live, LiveSource, Recording,
+    format_utc, Block, BlockReader, Control, Converter, Datatype, Live, LiveSource, Recording,
     RecordingWriter, TestSource, Tuning,
 };
 
@@ -145,7 +145,7 @@ pub enum Input {
     },
 }
 
-type Blocks = Box<dyn Iterator<Item = Result<Block, String>>>;
+type Blocks = Box<dyn Iterator<Item = Result<Block, String>> + Send>;
 
 impl Input {
     /// Open `from`, a recording's metadata or `live:NAME`, and take the
@@ -326,6 +326,19 @@ impl Input {
     /// nothing to tell. A recording has no control.
     pub fn moving_blocks(self) -> (Blocks, Option<Control>) {
         self.start("", true, Takes::Gain)
+    }
+
+    /// Start for the window, which tells what happens itself.
+    pub fn shown_blocks(self) -> (Blocks, Option<Control>) {
+        self.start("", false, Takes::Center)
+    }
+
+    /// How a live receiver gives its samples.
+    pub fn datatype(&self) -> Datatype {
+        match self {
+            Self::Recording { recording, .. } => recording.datatype,
+            Self::Live { source, .. } => source.datatype(),
+        }
     }
 
     /// Start for one signal, whose dial can be turned while it is heard.

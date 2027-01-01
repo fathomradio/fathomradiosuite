@@ -201,7 +201,11 @@ A `Schedule` holds entries of `NAME START SECONDS`, optionally `every=SECONDS` w
 
 ## App view
 
-`web/` is a page over `crates/fathomsdr-web`, which builds the core for the browser. Both work on recordings only.
+`web/` is a page over `crates/fathomsdr-web`, which builds the core for the browser. They play recordings, and a live receiver that `fathomsdr window` runs.
+
+- `fathomsdr window` serves the built page on loopback and keeps the last part of the receiver's samples, at most 600 s and 256 MiB, as if it were a recording that grows at one end and is cut at the other. `GET /live` gives the kept range with its SigMF metadata, `GET /samples` the bytes of a range, and `POST /change` sets the center, gain or rate. A new rate opens the receiver again under a new `id`, and the page then opens it like another recording.
+- A request must name this loopback address as its host and, when a browser gives an origin, come from the same one. A change always needs the origin. So a website cannot tune the receiver, also not through a name that points to this computer.
+- The page asks for the state ten times a second. It hands new metadata to its workers before it uses the samples. Each waterfall line is worked out once and moves with the picture. Playback stays about half a second behind what arrives and starts again there when samples come late.
 
 - `Workspace` holds one recording and its receivers. Its worker reads slices of the data file and passes the bytes with the capture sample they start at, so memory use does not grow with the recording. `BlockReader::starting_at` places a slice in the recording's segments, so retunes, losses and UTC hold wherever playback starts.
 - `Spectrum` averages Blackman-windowed frames. A full-scale carrier reads 0 dBFS. Each waterfall column shows its strongest bin, so a narrow signal does not vanish in a wide capture. A line covers up to four frames from where it starts, so a brief signal between lines of a long recording can be missed; show a shorter time to see it.

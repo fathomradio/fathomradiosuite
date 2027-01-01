@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
-Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr), from [Airspy, HackRF, SDRplay and others](#receive-through-soapysdr), from a [KiwiSDR](#receive-from-a-kiwisdr) or from a [sound input](#receive-live). None has been tried on real equipment yet.
+Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also receive, record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr), from [Airspy, HackRF, SDRplay and others](#receive-through-soapysdr), from a [KiwiSDR](#receive-from-a-kiwisdr) or from a [sound input](#receive-live). None has been tried on real equipment yet.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -107,6 +107,24 @@ target/release/fathomsdr audio live:rtl 7100000:2700:lsb net.wav --rate-in 10240
 - `scan` puts memories that are close together into one capture and moves on when each had its turn. It prints what it hears at once, with the time in UTC, and goes on until Ctrl+C or for `--seconds`. A signal that never ends holds the scan. Lock that memory out in its bank.
 - `audio` and `broadcast` need `--seconds`.
 - `--center` can be left out in these and in `pipe`. The receiver is then tuned beside the signal when the rate leaves room, because many receivers make a signal of their own at the center. With `--center`, a scan stays there.
+
+### See a receiver in the browser
+
+Build the page once, as in [App view](#app-view), and start the receiver with it:
+
+```sh
+target/release/fathomsdr window live:rtl --center 7100000 --rate-in 1024000
+```
+
+Open http://127.0.0.1:43122 in a browser on the same computer. `live:test`, `live:sound`, `live:kiwi` and `live:soapy` work there too. Keep the program running while you listen, and end it with Ctrl+C.
+
+- The waterfall goes on with what arrives. **Back 5 s** and the slider play what was received before, for up to ten minutes or 256 MB, which is about two minutes at 1,024,000 samples a second from an RTL-SDR. **Live** goes back to now.
+- **Center** and **Gain** change the receiver. A change of center is marked in the waterfall. A receiver that you tune outside the picture takes the center with it.
+- **Width** is how much the receiver takes in at once, where it can be chosen: with `live:rtl`, `live:soapy` and `live:test`. What was received before is then gone. When the receiver refuses a width, it goes on with the old one and says why.
+- **Search** under **Broadcast stations** moves the receiver through the whole band and back. Nothing is heard until it is done.
+- A receiver that is unplugged or ends is told, and what is kept can still be played.
+
+Only this computer can reach the page, and a website open in the same browser cannot tune the receiver. Nothing is recorded to a file. Use `record` for that. Tried so far only with made-up receivers.
 
 ### Change a receiver while it runs
 
@@ -380,7 +398,7 @@ The frequency is the one you listened on, not the center of the capture. The tim
 
 ## App view
 
-The app view shows a recording as a waterfall, with up to eight receivers you can place on it and hear together. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
+The app view shows a recording or a [live receiver](#see-a-receiver-in-the-browser) as a waterfall, with up to eight receivers you can place on it and hear together. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
 
 ```sh
 npm run foundation   # checks out the pinned waterfall, theme and UI packages
@@ -392,7 +410,7 @@ npm run preview      # http://127.0.0.1:43122, this computer only
 
 Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or try the simulated recordings: **All modes** has AM, narrow FM, both sidebands and Morse, and **FM broadcast** has a strong stereo station, a weak one and a mono one. Click one in the list to hear it. They are made on this device, and stations found in them are not kept. Click a signal to put a receiver on it, or type a frequency. The cursor shows the frequency and the passband a click would give. Drag the selected receiver to tune it, or an edge of its passband to make it wider or narrower. With the waterfall in focus, the arrow keys tune it: 10 Hz for sidebands and Morse, 1 kHz for AM and narrow FM, a channel for broadcast FM, and ten times as much with Shift or Page Up and Page Down. What is heard changes once, when you let go. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so. A bar at the left marks where the receiver was overloaded, with how much of the part shown that is. Signals there may be distorted or not real at all. In a very long part only some of the samples are looked at, and the page says so.
 
-The receivers and the waterfall are worked out on several processor cores, all but one. The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. It plays recordings only, and nothing in it can tune or key a radio. There is no installer yet.
+The receivers and the waterfall are worked out on several processor cores, all but one. The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. By itself it plays recordings. Started with `fathomsdr window`, it also tunes that receiver. Nothing in it can key a radio. There is no installer yet.
 
 **Help** has the first steps, this manual with a search, the keyboard shortcuts, radio terms, and what the app uses the internet for. The manual opens again where you stopped reading, and what plays goes on. `?` shows the shortcuts and `S` the **Settings**, where the theme, units and zoom are.
 

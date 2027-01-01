@@ -9,23 +9,37 @@ import type { Heard, Receiver } from "./recording.ts"
 const RATE = 48000
 
 let workspace: Workspace
-let data: Blob
+/** The file of a recording, or where to get the samples of a live receiver. */
+let data: Blob | string
 let sampleBytes = 1
 let made: MadeUp | null = null
 
-const read = async (from: number, to: number) => new Uint8Array(await data.slice(from * sampleBytes, to * sampleBytes).arrayBuffer())
+async function read(from: number, to: number) {
+  if (typeof data !== "string") return new Uint8Array(await data.slice(from * sampleBytes, to * sampleBytes).arrayBuffer())
+  const answer = await fetch(`${data}&from=${from}&to=${to}`)
+  if (!answer.ok) throw Error("This part is no longer kept.")
+  return new Uint8Array(await answer.arrayBuffer())
+}
 
 const calls = {
   start(module: WebAssembly.Module) {
     initSync({ module })
   },
   /** The recording's `Info`, as JSON. */
-  open(meta: string, file: Blob): string {
+  open(meta: string, file: Blob | string): string {
     workspace = new Workspace(meta)
     data = file
     const info = workspace.info()
     sampleBytes = (JSON.parse(info) as { sampleBytes: number }).sampleBytes
     return info
+  },
+  /** More of a live receiver, with its `Info` as JSON. */
+  follow(meta: string): string {
+    workspace.follow(meta)
+    return workspace.info()
+  },
+  tunings(band: string) {
+    return [...workspace.tunings(band)]
   },
   async line(from: number, to: number, size: number, low: number, high: number, columns: number) {
     return workspace.line(await read(from, to), size, low, high, columns)

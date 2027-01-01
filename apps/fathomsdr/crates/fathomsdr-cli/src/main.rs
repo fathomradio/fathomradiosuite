@@ -25,6 +25,7 @@ mod soapy;
 mod sound;
 mod supply;
 mod tell;
+mod window;
 
 use help::{explain, help, version, USAGE};
 
@@ -79,6 +80,7 @@ fn command(args: &[String]) -> Result<(), String> {
         [cmd] if cmd == "inputs" => sound::list()?,
         [cmd, from] if cmd == "inputs" => live::about(from)?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
+        [cmd, from, rest @ ..] if cmd == "window" => window::window(from, rest)?,
         [cmd, from, rest @ ..] if cmd == "hunt" => hunt::hunt(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,

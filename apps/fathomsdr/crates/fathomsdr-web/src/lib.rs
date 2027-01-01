@@ -227,6 +227,24 @@ impl Workspace {
         })
     }
 
+    /// Go on with what a live receiver gave since: the same samples, with
+    /// more captures or without the oldest. The receivers stay as they are.
+    pub fn follow(&mut self, meta: &str) -> Result<(), String> {
+        let new = Recording::from_sigmf_meta(meta).map_err(|e| e.to_string())?;
+        let same = |a: &Recording| (a.sample_rate, a.datatype);
+        if same(&new) != same(&self.recording) {
+            return Err("the receiver gives something else now".into());
+        }
+        self.recording = new;
+        Ok(())
+    }
+
+    /// Where a receiver has to go to search all of `band`, in Hz. Nothing
+    /// when its capture is too narrow for one channel.
+    pub fn tunings(&self, band: &str) -> Result<Vec<f64>, String> {
+        Ok(station_band(band)?.tunings(self.recording.sample_rate))
+    }
+
     /// `{rate, format, sampleBytes, segments: [{start, centerHz, utcMs, gainDb, lost}]}`
     pub fn info(&self) -> String {
         let segments: Vec<Value> = self
@@ -431,13 +449,7 @@ impl Workspace {
         center_hz: f64,
         band: &str,
     ) -> Result<usize, String> {
-        let band = match band {
-            "fm" => StationBand::Fm100,
-            "fm-200" => StationBand::Fm200,
-            "am" => StationBand::Am9,
-            "am-10" => StationBand::Am10,
-            _ => return Err("unknown band".into()),
-        };
+        let band = station_band(band)?;
         let samples = decode(self.recording.datatype, bytes).0;
         let scan = StationScan::new(samples, center_hz, self.recording.sample_rate, band);
         let (_, places) = scan.progress();
@@ -564,6 +576,16 @@ impl Workspace {
     }
 }
 
+fn station_band(name: &str) -> Result<StationBand, String> {
+    Ok(match name {
+        "fm" => StationBand::Fm100,
+        "fm-200" => StationBand::Fm200,
+        "am" => StationBand::Am9,
+        "am-10" => StationBand::Am10,
+        _ => return Err("unknown band".into()),
+    })
+}
+
 fn describe(id: u32, event: &ListenEvent) -> Value {
     match event {
         ListenEvent::Opened { at_sample, snr_db } => {
@@ -603,6 +625,24 @@ mod tests {
         assert_eq!(info["segments"][1]["centerHz"], 7_100_000.0);
         assert_eq!(info["segments"][1]["lost"], true);
         assert!(Workspace::new("{}").is_err());
+    }
+
+    #[test]
+    fn a_live_receiver_goes_on_with_the_same_receivers() {
+        // At first only the first capture is there.
+        let mut meta: Value = serde_json::from_str(MOVED).unwrap();
+        meta["captures"].as_array_mut().unwrap().truncate(1);
+        let mut w = Workspace::new(&meta.to_string()).unwrap();
+        w.set_receiver(1, 7_074e3, 3_000.0, "usb", false, false, 0.0, 7_074e3)
+            .unwrap();
+        w.listen(&MOVED_DATA[..2 * 64], 0.0).unwrap();
+        w.follow(MOVED).unwrap();
+        let events = w.listen(&MOVED_DATA[2 * 64..], 64.0).unwrap();
+        assert!(events.contains("\"outside\""), "{events}");
+        assert!(w.follow(META).is_err());
+        assert_eq!(w.tunings("fm").unwrap(), [0.0; 0]);
+        assert!(w.tunings("am").unwrap().len() > 20);
+        assert!(w.tunings("dab").is_err());
     }
 
     #[test]

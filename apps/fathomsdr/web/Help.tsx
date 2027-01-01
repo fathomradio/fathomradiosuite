@@ -32,7 +32,7 @@ const KEYS = [
 ] as const
 
 const START = [
-  "Press **Open recording…** and select both files of a SigMF recording. To try the app without one, open one of the samples.",
+  "Press **Open recording…** and select both files of a SigMF recording. To try the app without one, open one of the samples. To hear a receiver, start this page with `fathomsdr window`.",
   "Click a signal in the waterfall. A receiver is tuned there. Press **Play** to hear it.",
   "Choose the mode that fits the signal: AM or FM for voice channels, USB or LSB for amateur voice, CW for Morse code, FM broadcast for radio stations.",
   "Drag the edges of the marked passband to make it wider or narrower. Drag its middle to retune.",

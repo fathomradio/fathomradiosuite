@@ -61,8 +61,14 @@ export class Engine {
     for (const hand of this.hands) hand.ask("start", module).catch(() => {})
   }
 
-  async open(meta: string, data: Blob): Promise<Info> {
+  async open(meta: string, data: Blob | string): Promise<Info> {
     const all = await Promise.all(this.hands.map(hand => hand.ask("open", meta, data)))
+    return JSON.parse(all[0]!) as Info
+  }
+
+  /** Take what a live receiver gave since. The receivers stay as they are. */
+  async follow(meta: string): Promise<Info> {
+    const all = await Promise.all(this.hands.map(hand => hand.ask("follow", meta)))
     return JSON.parse(all[0]!) as Info
   }
 
@@ -138,6 +144,8 @@ export class Engine {
   private get searcher() { return this.hands.at(-1)! }
   scanSamples() { return this.searcher.ask("scanSamples") }
   scanStart(from: number, to: number, centerHz: number, band: string) { return this.searcher.ask("scanStart", from, to, centerHz, band) }
+  /** Where a live receiver has to go to search a whole band. */
+  tunings(band: string) { return this.searcher.ask("tunings", band) }
   scanStep() { return this.searcher.ask("scanStep") }
 
   /** End the threads. Nothing that was asked is answered any more. */
