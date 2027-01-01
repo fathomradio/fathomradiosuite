@@ -19,6 +19,7 @@ export const INTERNET: readonly InternetUse[] = [
   { app: "FathomLogger", feature: "Live contest score", asks: "Contest Online ScoreBoard", tells: "Your account, and the score, categories and place of your entry" },
   { app: "FathomLogger", feature: "Space weather, aurora, highest usable frequency and the picture of the sun", asks: "NOAA", tells: "Nothing about you" },
   { app: "FathomLogger", feature: "US weather radar", asks: "NOAA's public store at Amazon", tells: "Nothing about you" },
+  { app: "FathomLogger", feature: "Street map, and areas of it kept for use offline", asks: "OpenFreeMap", tells: "Which part of the map you look at or keep" },
   { app: "FathomLogger", feature: "New versions", asks: "fathomradio.com, and GitHub for a version you download", tells: "Nothing about you" },
   { app: "FathomSatellite", feature: "Orbital elements and transmitters", asks: "CelesTrak, AMSAT, SatNOGS, or an address you add", tells: "Your account where one is needed" },
   { app: "FathomSatellite", feature: "Announcements on a phone", asks: "The address you enter", tells: "The words of the announcement" },

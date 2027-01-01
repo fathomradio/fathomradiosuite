@@ -133,7 +133,7 @@ impl Clock {
     }
 
     fn rate(&self) -> Option<f64> {
-        (self.at >= 5.0).then(|| self.samples as f64 / self.at)
+        (self.at >= 5.0).then_some(self.samples as f64 / self.at)
     }
 
     /// The change of the transit time since the packet before, in seconds.
