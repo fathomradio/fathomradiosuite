@@ -81,7 +81,7 @@ With `--modem ofdm`, `--modulation` takes `bpsk`, `qpsk`, `16qam` or `64qam`, `-
 
 ## Radio
 
-`fathommodem serve` without `--sim` serves one station on a radio: a sound card between the radio and the computer, and push-to-talk through Hamlib's rigctld or through `fathom-stationd`. It transmits only when given `--ptt`, and answers stations that call only with `--answer` or when a client turns that on. Set `MY_CALL` to your station callsign before using the radio examples. Only `serve --sim` defaults to `N0CALL`.
+`fathommodem serve` without `--sim` serves one station on a radio: a sound card between the radio and the computer, and push-to-talk through Hamlib's rigctld or through `fathom-stationd`. It transmits only when given `--ptt`, and answers stations that call only with `--answer` or when a client turns that on. A client can turn it on just for as long as it is connected. Set `MY_CALL` to your station callsign before using the radio examples. Only `serve --sim` defaults to `N0CALL`.
 
 ```bash
 # List sound cards and receive streams

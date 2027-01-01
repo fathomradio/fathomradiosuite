@@ -13,7 +13,7 @@
 //! | `hello`     |                                            | version, callsign and limits          |
 //! | `status`    |                                            | session state, queue, listen setting  |
 //! | `mycall`    | `call`                                     | sets the callsign while idle          |
-//! | `listen`    | `on`                                       | whether to answer connect requests    |
+//! | `listen`    | `on`, optional `while_connected`           | whether to answer connect requests    |
 //! | `datagram`  | `to` (`*` or a call), `text` or `base64`, optional `port` (0-255) and `bandwidth_hz` | one unacknowledged message |
 //! | `send`      | `to`, `text` or `base64`                   | acknowledged data, in its own session or the one up with `to` |
 //! | `connect`   | `to`, optional `text` or `base64`, and `resumable` | opens a session that stays up |
@@ -26,6 +26,13 @@
 //! | `saved`     |                                            | unfinished broadcasts left from before a restart, and broken sessions |
 //! | `resume`    | optional `transfer`, or `session`          | carries on with one broadcast, or all, or one session |
 //! | `discard`   | optional `transfer`, or `session`          | forgets one broadcast, or all, or one session |
+//!
+//! `listen` changes the station's setting, which stays when the client
+//! leaves. With `"while_connected": true` it leaves the setting alone: the
+//! station answers as long as any client that asked so is connected. A
+//! program that serves callers should use this, so that the radio does not go
+//! on answering without it. `listen` in the reply to `status` is whether the
+//! station answers now.
 //!
 //! A station started with `--save-broadcasts` keeps what it has heard of
 //! unfinished broadcasts. After a restart it does nothing with them until
@@ -116,7 +123,12 @@ pub enum Request {
     /// Set the callsign.
     MyCall(Callsign),
     /// Answer connect requests or not.
-    Listen(bool),
+    Listen {
+        /// Whether to answer.
+        on: bool,
+        /// Only for as long as this client is connected.
+        while_connected: bool,
+    },
     /// Send an unacknowledged message.
     Datagram {
         /// Who it is for.
@@ -179,7 +191,7 @@ impl Request {
             Self::Hello => "hello",
             Self::Status => "status",
             Self::MyCall(_) => "mycall",
-            Self::Listen(_) => "listen",
+            Self::Listen { .. } => "listen",
             Self::Datagram { .. } => "datagram",
             Self::Send { .. } => "send",
             Self::Broadcast { .. } => "broadcast",
@@ -288,12 +300,18 @@ pub fn parse_request(line: &str) -> Result<(Request, Option<Value>), RequestErro
         "status" => Request::Status,
         "abort" => Request::Abort,
         "mycall" => Request::MyCall(field(&value, "call").and_then(callsign).map_err(fail)?),
-        "listen" => Request::Listen(
-            value
+        "listen" => Request::Listen {
+            on: value
                 .get("on")
                 .and_then(Value::as_bool)
                 .ok_or_else(|| fail("expected on".to_string()))?,
-        ),
+            while_connected: match value.get("while_connected") {
+                None => false,
+                Some(v) => v
+                    .as_bool()
+                    .ok_or_else(|| fail("bad while_connected".to_string()))?,
+            },
+        },
         "datagram" => Request::Datagram {
             to: field(&value, "to")
                 .and_then(|t| Addressee::parse(t).ok_or_else(|| "bad address".to_string()))
@@ -610,7 +628,19 @@ mod tests {
         );
         assert_eq!(
             parse_request(r#"{"op":"listen","on":false}"#).unwrap().0,
-            Request::Listen(false)
+            Request::Listen {
+                on: false,
+                while_connected: false
+            }
+        );
+        assert_eq!(
+            parse_request(r#"{"op":"listen","on":true,"while_connected":true}"#)
+                .unwrap()
+                .0,
+            Request::Listen {
+                on: true,
+                while_connected: true
+            }
         );
         assert_eq!(
             parse_request(r#"{"op":"transfers","on":true}"#).unwrap().0,
@@ -699,6 +729,7 @@ mod tests {
             r#"{"op":"datagram","to":"K1AMXT","port":256,"text":"x"}"#,
             r#"{"op":"datagram","to":"K1AMXT","port":1.5,"text":"x"}"#,
             r#"{"op":"listen"}"#,
+            r#"{"op":"listen","on":true,"while_connected":1}"#,
             r#"{"op":"write"}"#,
             r#"{"op":"connect","text":"x"}"#,
             r#"{"op":"connect","to":"K1AMXT","resumable":1}"#,

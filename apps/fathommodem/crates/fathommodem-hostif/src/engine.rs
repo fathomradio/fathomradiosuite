@@ -444,6 +444,8 @@ pub struct Engine {
     broadcast_snr: Option<i32>,
     /// Engine clock at the last poll or receive.
     now: u64,
+    /// Whether a client wants connect requests answered.
+    wanted: bool,
     /// Datagrams heard that were meant for another station, each
     /// counted once however many copies arrived.
     pub datagrams_for_others: u64,
@@ -469,6 +471,7 @@ impl Engine {
             session_tags: VecDeque::new(),
             stream_end: 0,
             confirmed: 0,
+            wanted: false,
             codes: FrameCodes::new(),
             broadcast_rx: BroadcastReceiver::new(),
             recent_datagrams: VecDeque::new(),
@@ -528,7 +531,7 @@ impl Engine {
     /// Whether connect requests are answered.
     #[must_use]
     pub fn listening(&self) -> bool {
-        self.config.listen
+        self.config.listen || self.wanted
     }
 
     /// Requests waiting their turn, not counting the one under way.
@@ -716,6 +719,12 @@ impl Engine {
     /// Answer connect requests or not.
     pub fn set_listen(&mut self, listen: bool) {
         self.config.listen = listen;
+    }
+
+    /// Whether a client wants connect requests answered while it is there,
+    /// whatever the station's own setting is.
+    pub fn set_wanted(&mut self, wanted: bool) {
+        self.wanted = wanted;
     }
 
     /// Send `data` to `remote` in a session. If a session with `remote`
@@ -1275,7 +1284,7 @@ impl Engine {
         if let (Some(track), Some(last)) = (self.session.as_mut(), rest.last()) {
             track.snr = Some(tenths(last));
         }
-        let open = self.config.listen || !self.station.is_idle() || self.state != LinkState::Idle;
+        let open = self.listening() || !self.station.is_idle() || self.state != LinkState::Idle;
         if !rest.is_empty() && open {
             self.station.receive(&rest, now, decoder);
         }

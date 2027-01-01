@@ -765,3 +765,46 @@ fn a_dropped_session_stays_until_it_is_discarded() {
     client.until_text("this station does not keep sessions");
     server.shutdown();
 }
+
+/// A program that serves callers turns answering on for as long as it is
+/// connected. Without it the station is silent again.
+#[test]
+fn a_station_answers_while_a_client_wants_it() {
+    let mut config = ServerConfig::new(
+        EngineConfig::new(Callsign::new("N0CALL").unwrap()),
+        0,
+        ChannelConfig::clean(fathommodem_phy::AUDIO_RATE),
+    );
+    config.stations[0].engine.listen = false;
+    let server = start(config).unwrap();
+    let port = server.ports()[0].native;
+    let want = br#"{"op":"listen","on":true,"while_connected":true}"#;
+    let mut watcher = Client::new(port);
+    let mut answers = |expected: bool| {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            watcher.got.clear();
+            watcher.send(b"{\"op\":\"status\"}\n");
+            let text = watcher.until_text("\"queued\"");
+            if text.contains(&format!("\"listen\":{expected}")) {
+                return;
+            }
+            assert!(Instant::now() < until, "{text}");
+        }
+    };
+    answers(false);
+    let mut files = Client::new(port);
+    let mut mail = Client::new(port);
+    for client in [&mut files, &mut mail] {
+        client.send(want);
+        client.send(b"\n");
+        client.until_text("\"on\":true");
+    }
+    answers(true);
+    drop(files);
+    std::thread::sleep(Duration::from_millis(100));
+    answers(true);
+    drop(mail);
+    answers(false);
+    server.shutdown();
+}

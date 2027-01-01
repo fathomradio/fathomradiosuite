@@ -567,6 +567,8 @@ struct Client {
     transfers: bool,
     /// Whether this native client asked for `busy` and `level` events.
     monitor: bool,
+    /// Whether this native client wants callers answered while it is here.
+    answers: bool,
 }
 
 /// Per-station state of the host side.
@@ -602,6 +604,7 @@ impl Hub {
         let sim_now = |speed: f64| (start.elapsed().as_secs_f64() * 1000.0 * speed) as u64;
         while !stop.load(Ordering::SeqCst) {
             let now = sim_now(self.speed);
+            self.answer_for_clients();
             self.net.advance(now);
             for (important, line) in self.net.take_log() {
                 if important || self.log {
@@ -741,6 +744,17 @@ impl Hub {
         }
     }
 
+    /// Have each station answer callers while a client that wants it is here.
+    fn answer_for_clients(&mut self) {
+        for station in 0..self.stations.len() {
+            let wanted = self
+                .clients
+                .values()
+                .any(|c| c.station == station && c.answers);
+            self.net.engine_mut(station).set_wanted(wanted);
+        }
+    }
+
     fn monitoring(&self, station: usize) -> Vec<ClientId> {
         self.clients
             .iter()
@@ -852,6 +866,7 @@ impl Hub {
                         writer,
                         transfers: false,
                         monitor: false,
+                        answers: false,
                     },
                 );
             }
@@ -1042,7 +1057,20 @@ impl Hub {
             Request::MyCall(call) => self
                 .set_call(station, call)
                 .map(|()| vec![("call".into(), call.as_str().into())]),
-            Request::Listen(on) => {
+            Request::Listen {
+                on,
+                while_connected: true,
+            } => {
+                if let Some(c) = self.clients.get_mut(&client) {
+                    c.answers = on;
+                }
+                self.answer_for_clients();
+                Ok(vec![("on".into(), on.into())])
+            }
+            Request::Listen {
+                on,
+                while_connected: false,
+            } => {
                 engine.set_listen(on);
                 Ok(vec![("on".into(), on.into())])
             }
