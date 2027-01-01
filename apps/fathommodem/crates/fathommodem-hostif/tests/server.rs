@@ -285,9 +285,25 @@ fn transfers_go_on_when_observers_disconnect() {
     assert!(text.contains("\"state\":\"queued\""), "{text}");
     far.until_text("\"state\":\"verified\"");
     far.until_text("\"event\":\"file\"");
-    let text = late.until_text("\"state\":\"sent\"");
+    // The first broadcast may be over by the time it asked, so it hears of
+    // another one.
+    let first = text
+        .lines()
+        .find(|line| line.contains("\"state\":\"queued\""))
+        .and_then(|line| line.split("\"transfer\":").nth(1)?.split(',').next())
+        .unwrap();
+    stays.send(
+        b"{\"op\":\"broadcast\",\"id\":\"g\",\"name\":\"more.txt\",\"text\":\"73\",\"compress\":false}\n",
+    );
+    let text = late.until("the second broadcast", |got| {
+        String::from_utf8_lossy(got)
+            .lines()
+            .any(|line| !line.contains(first) && line.contains("\"state\":\"sent\""))
+    });
     assert!(
-        !text.contains("\"state\":\"queued\""),
+        !text
+            .lines()
+            .any(|line| line.contains(first) && line.contains("\"state\":\"queued\"")),
         "only reports from after it asked: {text}"
     );
 
