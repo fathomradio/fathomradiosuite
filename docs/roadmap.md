@@ -17,7 +17,7 @@ On 2027-01-01.
 | Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Remote operation is built, waits for checks with phones: [#7](https://github.com/fathomradio/fathom/issues/7). Linux has Debian, RPM and Arch packages of the station. Installing updates from the desktop apps is built and waits for the maintainer's key ([updates.md](updates.md)). Windows and macOS packages wait for computers to try them on, and stay unsigned: [#15](https://github.com/fathomradio/fathom/issues/15) |
-| Live SDR receivers | Built in FathomSDR for RTL-SDR, Airspy, HackRF, SDRplay, KiwiSDR over the network and others, and as an input of FathomCW. None has been tried yet: [FathomSDR #31](https://github.com/fathomradio/fathomsdr/issues/31) |
+| Live SDR receivers | Built in FathomSDR for RTL-SDR, Airspy, HackRF, SDRplay, KiwiSDR over the network and others, on the command line and in its window, and as an input of FathomCW. None has been tried yet: [FathomSDR #31](https://github.com/fathomradio/fathomsdr/issues/31) |
 | Goals for the suite | 106 built, 1 partly there, 2 decided against: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 

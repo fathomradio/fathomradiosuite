@@ -4,14 +4,16 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Since 2027-01-01 every app uses a foundation commit under GPL-2.0-or-later. The three apps with a map have moved on for the newer one. What changed since the commit of the other three is in the map package and the suite check's own code, so the station API is the same. Its time zone outlines are under the Open Database License, so each of the three ships `licenses/ODbL-1.0.txt` and names the source in `NOTICE.md`.
+Since 2027-01-01 every app uses a foundation commit under GPL-2.0-or-later. The three apps with a map have moved on for the newer one. What changed between their commit and FathomModem's is in the map package and the suite check's own code. FathomCW and FathomSDR have moved on for the [shared receiver code](https://github.com/fathomradio/fathom/issues/311), and with it got native Icom and rotator changes in `fathom-rig` and `fathom-stationd`. The station API is the same in all of them. Its time zone outlines are under the Open Database License, so each of the three ships `licenses/ODbL-1.0.txt` and names the source in `NOTICE.md`.
 
 | Commit | Apps |
 | --- | --- |
 | `feb4729d25ec79378538265eec6d1eac618e326a` (API 1.47) | FathomDigital ([#199](https://github.com/fathomradio/fathomdigital/pull/199)), FathomLogger ([#332](https://github.com/fathomradio/fathomlogger/pull/332)), FathomSatellite ([#89](https://github.com/fathomradio/fathomsatellite/pull/89)) |
-| `0368c438f9b4f8cf4af41625b28cfeb9af89bf33` (API 1.47) | FathomCW ([#269](https://github.com/fathomradio/fathomcw/pull/269)), FathomModem ([#95](https://github.com/fathomradio/fathommodem/pull/95)), FathomSDR ([#76](https://github.com/fathomradio/fathomsdr/pull/76)) |
+| `c2ee05ac8a4362323c11de7a507c21cfb862d98f` (API 1.47) | FathomSDR ([#86](https://github.com/fathomradio/fathomsdr/pull/86)) |
+| `5a1d75eeec1d383933d5de3cc1eaccf7e43d4ea3` (API 1.47) | FathomCW ([#273](https://github.com/fathomradio/fathomcw/pull/273)) |
+| `0368c438f9b4f8cf4af41625b28cfeb9af89bf33` (API 1.47) | FathomModem ([#95](https://github.com/fathomradio/fathommodem/pull/95)) |
 
-The suite check below passed all 16 scenarios on 2027-01-01 UTC on Linux x86_64 with FathomLogger at the older commit, and these versions of FathomCW, FathomModem and FathomDigital, using its simulated radio. It does not start FathomSatellite or FathomSDR.
+The suite check below passed all 16 scenarios on 2027-01-01 UTC on Linux x86_64 with FathomLogger, FathomCW and FathomDigital at the oldest commit here, as FathomModem still is, using its simulated radio. It does not start FathomSatellite or FathomSDR.
 
 | Item | Version |
 | --- | --- |
@@ -23,10 +25,10 @@ The suite check below passed all 16 scenarios on 2027-01-01 UTC on Linux x86_64 
 | App | Shared crates used | Toolchain | Station use |
 | --- | --- | --- | --- |
 | FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.97.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. Keeps activity notices when the operator asks. Answers a lookup that another app asks for. |
-| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-audio` (server capture; the desktop keeps its own, [#40](https://github.com/fathomradio/fathom/issues/40)); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Sends CW under a lease, only while the operator armed it, and tells what became of each request from 1.35. |
+| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-receivers`, `fathom-audio` (server capture; the desktop keeps its own, [#40](https://github.com/fathomradio/fathom/issues/40)); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Sends CW under a lease, only while the operator armed it, and tells what became of each request from 1.35. |
 | FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-ipc`, `fathom-stream`, `fathom-stationd` (tests) | 1.97.0 | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. Tells the station how each file transfer goes. Asks for a lookup after a press. |
 | FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc`, `fathom-stream` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
-| FathomSDR | `fathom-dsp`, `fathom-ipc`, `fathom-stream`; web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes signals found by a scan as map observations when asked. Receive only. |
+| FathomSDR | `fathom-dsp`, `fathom-ipc`, `fathom-stream`, `fathom-receivers`; web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes signals found by a scan as map observations when asked. Receive only. |
 | FathomSatellite | `fathom-ipc`, `fathom-audio`, `fathom-stream`, `fathom-stationd` (tests); web: `@fathom/theme`, `@fathom/ui`, `@fathom/map` | stable | Publishes map observations when asked. Follows a pass with the dial, the antenna and, on an armed station, the uplink, only under a tracking lease the operator allowed on the station's panel. Tells the station when it records. Never keys. |
 
 Apps that pin a different commit are not checked against this table.
