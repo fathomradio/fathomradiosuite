@@ -4,15 +4,13 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-On 2026-12-31, three foundation commits are in use. Later versions of the station API only add to it. The first is under GPL-2.0-or-later, the other two are from before that move. Each of those apps takes the new license of the shared code with its next pin update ([#271](https://github.com/fathomradio/fathom/issues/271)).
+Since 2027-01-01 every app uses one foundation commit, under GPL-2.0-or-later.
 
 | Commit | Apps |
 | --- | --- |
-| `5801d3f0b4957ccde603d15c5006c0bb9aefd1f8` (API 1.47) | FathomLogger ([#321](https://github.com/fathomradio/fathomlogger/pull/321)), FathomCW ([#267](https://github.com/fathomradio/fathomcw/pull/267)), FathomDigital ([#187](https://github.com/fathomradio/fathomdigital/pull/187)) |
-| `1e3bea69bf1f801844d637db5b6c4c8fd60feb34` (API 1.47) | FathomSatellite ([#79](https://github.com/fathomradio/fathomsatellite/pull/79)), FathomSDR ([#60](https://github.com/fathomradio/fathomsdr/pull/60)) |
-| `5e140917449f8ef17f12d3dafb021eb5246e544c` (API 1.36) | FathomModem ([#86](https://github.com/fathomradio/fathommodem/pull/86)) |
+| `0368c438f9b4f8cf4af41625b28cfeb9af89bf33` (API 1.47) | FathomLogger ([#323](https://github.com/fathomradio/fathomlogger/pull/323)), FathomCW ([#269](https://github.com/fathomradio/fathomcw/pull/269)), FathomDigital ([#191](https://github.com/fathomradio/fathomdigital/pull/191)), FathomModem ([#95](https://github.com/fathomradio/fathommodem/pull/95)), FathomSatellite ([#87](https://github.com/fathomradio/fathomsatellite/pull/87)), FathomSDR ([#76](https://github.com/fathomradio/fathomsdr/pull/76)) |
 
-The suite check below passed all 16 scenarios on 2026-12-26 UTC on Linux x86_64 with the versions that FathomLogger, FathomCW, FathomModem and FathomDigital had that day, using its simulated radio. It has not been run again since the pin of 2026-12-31. It does not start FathomSatellite or FathomSDR.
+The suite check below passed all 16 scenarios on 2027-01-01 UTC on Linux x86_64 with these versions of FathomLogger, FathomCW, FathomModem and FathomDigital, using its simulated radio. It does not start FathomSatellite or FathomSDR.
 
 | Item | Version |
 | --- | --- |

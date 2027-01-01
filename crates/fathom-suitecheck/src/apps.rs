@@ -372,7 +372,7 @@ pub fn cw_spots(bin: &Path) -> Checked {
 pub fn modem_rig_status(bin: &Path) -> Checked {
     let fake = FakeRigctld::start();
     let text = output(bin, &["rig-status", "--rigctld", &fake.addr().to_string()])?;
-    if !text.contains("frequency 14100000") {
+    if !text.contains("Frequency 14.100000 MHz") {
         return Err(format!("unexpected output: {text}"));
     }
     let ptt = ptt_commands(&fake);
