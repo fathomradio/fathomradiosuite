@@ -423,11 +423,11 @@ fn best_real(
     prior: &[String],
     speed: SpeedRange,
 ) -> (DecodedStream, bool) {
+    // Narrow when the carrier is near the noise, wider when the dit is short.
+    // A second pass at the bandwidth the speed implies is the matched filter.
+    const WIDTHS: [f32; 5] = [32.0, 45.0, 70.0, 120.0, 200.0];
     let mut reads: Vec<(i32, DecodedStream)> = Vec::new();
     if (150.0..=sample_rate as f32 * 0.48).contains(&freq_hz) {
-        // Narrow when the carrier is near the noise, wider when the dit is short.
-        // A second pass at the bandwidth the speed implies is the matched filter.
-        const WIDTHS: [f32; 5] = [32.0, 45.0, 70.0, 120.0, 200.0];
         reads = crate::workers::each(WIDTHS.len(), |k| {
             let (env, rate) = look.envelope_real(samples, sample_rate, freq_hz, WIDTHS[k]);
             let env = look.lifted(env);
@@ -457,11 +457,16 @@ fn best_real(
     if !agreed {
         back_repeats(&mut reads);
     }
-    if let Some(mut read) = letter_read_real(samples, sample_rate, freq_hz, speed, agreed) {
+    let mut read = letter_read_real(samples, sample_rate, freq_hz, speed, agreed);
+    if let Some(read) = &mut read {
         apply_prior(&mut read.decoded, prior);
-        reads.push(letter_look(read, prior, level));
     }
-    pick_read(reads)
+    let widths = if reads.len() < WIDTHS.len() {
+        &[][..]
+    } else {
+        &WIDTHS[..]
+    };
+    pick_backed(reads, widths, read, prior, level)
 }
 
 /// Audio with the loudest carriers taken out, and which ones.
@@ -989,6 +994,110 @@ fn envelope_level(reads: &[(i32, DecodedStream)]) -> Option<f32> {
     Some(best.snr_db)
 }
 
+/// A phase that holds this well from mark to mark is a carrier's. What is read
+/// in noise stays under about 0.4.
+const CARRIER_PHASE: f64 = 0.5;
+/// Share of the letter reader's copy that another look must have read at the
+/// same moments, where the phase does not tell. Looks at noise share next to
+/// nothing, because each filter width makes its own marks out of it.
+const SHARED_COPY: f32 = 0.15;
+/// Two filters, one at least twice as wide as the other, that share this much
+/// have read one sender, whatever the letter reader made of it.
+const SHARED_ACROSS_WIDTHS: f32 = 0.6;
+/// Dits and dahs in the shared letters, at least. Two looks at noise now and
+/// then agree on an E or two.
+const SHARED_ELEMENTS: f32 = 12.0;
+
+/// How much of two copies is the same letters at the same moments: the share,
+/// from 0 to 1, with each letter counted by its dits and dahs, and how many of
+/// those the shared letters have.
+fn shared_copy(a: &DecodedStream, b: &DecodedStream) -> (f32, f32) {
+    const SLACK_SEC: f32 = 0.08;
+    let letters = |d: &DecodedStream| -> Vec<(char, f32, f32)> {
+        d.chars
+            .iter()
+            .filter(|c| c.ch.is_ascii_alphanumeric())
+            .map(|c| {
+                let elements = crate::morse::keying(&c.ch.to_string()).len();
+                (c.ch, c.time_sec, elements as f32)
+            })
+            .collect()
+    };
+    let (a, b) = (letters(a), letters(b));
+    let all: f32 = a.iter().chain(&b).map(|l| l.2).sum();
+    if all <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let found = |these: &[(char, f32, f32)], those: &[(char, f32, f32)]| -> f32 {
+        these
+            .iter()
+            .filter(|l| {
+                those
+                    .iter()
+                    .any(|o| o.0 == l.0 && (o.1 - l.1).abs() <= SLACK_SEC)
+            })
+            .map(|l| l.2)
+            .sum()
+    };
+    let shared = found(&a, &b) + found(&b, &a);
+    (shared / all, shared / 2.0)
+}
+
+/// Whether the letter reader read a sender: the carrier's phase holds, or
+/// another look read some of the same letters at the same moments. Receiver
+/// noise swells and sinks like a fading signal, and the letter reader is sure
+/// of what it finds there.
+fn letters_backed(read: &LetterRead, reads: &[(i32, DecodedStream)]) -> bool {
+    read.agreement >= CARRIER_PHASE
+        || reads
+            .iter()
+            .any(|(_, other)| shared_copy(&read.decoded, other).0 >= SHARED_COPY)
+}
+
+/// Whether two of the looks, taken through filters of clearly different
+/// `widths`, read the same keying.
+fn widths_agree(reads: &[(i32, DecodedStream)], widths: &[f32]) -> bool {
+    widths.iter().enumerate().any(|(j, narrow)| {
+        widths.iter().enumerate().any(|(k, wide)| {
+            if *wide < 2.0 * narrow {
+                return false;
+            }
+            let (share, elements) = shared_copy(&reads[j].1, &reads[k].1);
+            share >= SHARED_ACROSS_WIDTHS && elements >= SHARED_ELEMENTS
+        })
+    })
+}
+
+/// Chooses among the looks at one carrier and the letter reader's, as
+/// [`pick_read`] does. When nothing says that they are more than receiver
+/// noise, the choice is empty, or not to be spotted if one of them has a call.
+fn pick_backed(
+    mut reads: Vec<(i32, DecodedStream)>,
+    widths: &[f32],
+    read: Option<LetterRead>,
+    prior: &[String],
+    level: Option<f32>,
+) -> (DecodedStream, bool) {
+    let Some(read) = read else {
+        return pick_read(reads);
+    };
+    if letters_backed(&read, &reads) {
+        reads.push(letter_look(read, prior, level));
+        return pick_read(reads);
+    }
+    let agreed = widths_agree(&reads, widths);
+    let signed = reads.iter().any(|(_, d)| {
+        extract_sending_calls(&d.text)
+            .iter()
+            .any(|call| call_is_sent(&d.text, call))
+    });
+    if !agreed && !signed {
+        reads.clear();
+    }
+    let (chosen, disputed) = pick_read(reads);
+    (chosen, disputed || !agreed)
+}
+
 /// The letter reader's copy as another look at the keying.
 fn letter_look(read: LetterRead, prior: &[String], level: Option<f32>) -> (i32, DecodedStream) {
     let mut decoded = read.decoded;
@@ -1201,10 +1310,8 @@ fn best_iq(
     if !agreed {
         back_repeats(&mut reads);
     }
-    if let Some(read) = letter_read_iq(i, q, sample_rate, freq_hz, speed, agreed) {
-        reads.push(letter_look(read, prior, level));
-    }
-    pick_read(reads)
+    let read = letter_read_iq(i, q, sample_rate, freq_hz, speed, agreed);
+    pick_backed(reads, &WIDTHS, read, prior, level)
 }
 
 fn text_score(d: &DecodedStream, prior: &[String]) -> i32 {

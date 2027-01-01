@@ -117,6 +117,42 @@ fn fsk(x: &mut [f32], base_hz: f32, amp: f32, seed: u64) {
     }
 }
 
+/// One step of a slow random wander: two one-pole low passes in a row.
+fn wander(state: &mut [f32; 2], rng: &mut Rng, cutoff_hz: f32) -> f32 {
+    let k = 1.0 - (-std::f32::consts::TAU * cutoff_hz / RATE as f32).exp();
+    state[0] += k * (rng.gaussian() - state[0]);
+    state[1] += k * (state[0] - state[1]);
+    state[1]
+}
+
+/// Noise that stands out in a few narrow humps, each swelling and sinking on
+/// its own, as a receiver hands it over from a fading band.
+fn humps(x: &mut [f32], centers_hz: &[f32], seed: u64) {
+    /// Cutoff and gain of the noise and of its swell.
+    const CHAIN: [(f32, f32); 2] = [(80.0, 1.0), (1.0, 5.0)];
+    for (k, center) in centers_hz.iter().enumerate() {
+        let mut rng = Rng(seed * 101 + k as u64);
+        let mut state = [[[0.0f32; 2]; 2]; 2];
+        let hump: Vec<f32> = (0..x.len())
+            .map(|n| {
+                let w = std::f32::consts::TAU * center * n as f32 / RATE as f32;
+                let mut part = |s: &mut [[f32; 2]; 2], (hz, gain): (f32, f32)| {
+                    let re = gain * wander(&mut s[0], &mut rng, hz);
+                    (re, gain * wander(&mut s[1], &mut rng, hz))
+                };
+                let [fast, slow] = &mut state;
+                let (a, b) = part(fast, CHAIN[0]);
+                let (c, d) = part(slow, CHAIN[1]);
+                (a * w.cos() - b * w.sin()) * c.hypot(d)
+            })
+            .collect();
+        let gain = 0.05 / rms(&hump);
+        for (v, h) in x.iter_mut().zip(hump) {
+            *v += gain * h;
+        }
+    }
+}
+
 fn station(text: &str, freq_hz: f32, wpm: f32, snr_db: f32, seed: u64) -> Station {
     Station {
         seed,
@@ -191,6 +227,22 @@ fn static_crashes_and_agc_pumping_open_no_channels() {
                 .collect::<Vec<_>>()
         );
     }
+}
+
+/// A dozen rows in each of these clips came from the letter reader, which took
+/// the swelling for a station's fade.
+#[test]
+fn swelling_noise_is_hardly_ever_read_as_text() {
+    let mut rows = Vec::new();
+    for seed in 1..=6 {
+        let mut audio = receive(&[], seed, |_, _| {});
+        audio.iter_mut().for_each(|v| *v *= 0.3);
+        humps(&mut audio, &[500.0, 900.0, 1400.0, 1900.0], seed);
+        let analysis = analyze_audio(&audio, RATE, &options());
+        assert!(analysis.spots.is_empty(), "{:?}", analysis.spots);
+        rows.extend(analysis.channels.into_iter().map(|c| c.text));
+    }
+    assert!(rows.len() <= 6, "{rows:?}");
 }
 
 #[test]

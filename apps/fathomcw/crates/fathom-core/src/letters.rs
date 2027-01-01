@@ -1309,6 +1309,8 @@ pub(crate) struct LetterRead {
     pub fades: bool,
     /// The signal is near the noise, and its phase holds from mark to mark.
     pub held: bool,
+    /// How well the carrier's phase holds from mark to mark, up to 1.
+    pub agreement: f64,
 }
 
 /// How far the carrier lies from the tone it was read at, in hertz, within
@@ -1497,6 +1499,7 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
         combined,
         fades: fades || slow,
         held: faint && keyed.phase.is_some(),
+        agreement,
     })
 }
 
