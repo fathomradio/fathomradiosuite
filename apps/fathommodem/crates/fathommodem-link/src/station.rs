@@ -2328,7 +2328,7 @@ impl Station {
             .iter()
             .filter(|s| matches!(s, SlotState::Failed(_)))
             .count();
-        let snr = (!frames.is_empty()).then(|| snr_sum / frames.len() as f32);
+        let snr = (!frames.is_empty()).then_some(snr_sum / frames.len() as f32);
         let quality = BurstQuality {
             snr_db: snr,
             slots: slots.len(),

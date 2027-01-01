@@ -73,7 +73,7 @@ impl Measurement {
     /// Frame-error rate, or `None` when no whole frame was sent.
     #[must_use]
     pub fn fer(&self) -> Option<f64> {
-        (self.frames > 0).then(|| self.frame_errors as f64 / self.frames as f64)
+        (self.frames > 0).then_some(self.frame_errors as f64 / self.frames as f64)
     }
 
     /// Payload bits per second carried in good frames.

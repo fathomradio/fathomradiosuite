@@ -34,7 +34,8 @@ CALL_SCAN = re.compile(
 CALL_FULL = re.compile(rf"{CALL_BODY}\Z", re.IGNORECASE)
 GRID_FULL = re.compile(r"[A-R]{2}[0-9]{2}\Z")
 
-SKIP_DIRS = {".git", "target"}
+# CI checks the shared crates out in .foundation.
+SKIP_DIRS = {".git", ".foundation", "target"}
 SKIP_FILES = {"Cargo.lock"}
 SUFFIXES = {".rs", ".md", ".toml", ".txt", ".sh", ".py"}
 
