@@ -421,7 +421,7 @@ impl WavFile {
                         Kind::Float => 4,
                     };
                     let step = one * usize::from(word(2));
-                    let rate = SampleRate::new(hz).filter(|r| r.hz() <= 384_000);
+                    let rate = SampleRate::new(hz).filter(|r| (4_000..=384_000).contains(&r.hz()));
                     let rate = rate.ok_or_else(|| bad("it has no usual sample rate"))?;
                     if step == 0 {
                         return Err(bad("it has no channel"));
@@ -583,6 +583,7 @@ mod tests {
             (1, 8, 1, 8_000),
             (1, 16, 0, 8_000),
             (1, 16, 1, 0),
+            (1, 16, 1, 100),
         ] {
             assert!(
                 file(tag, bits, channels, hz, &[0; 8]).is_err(),
