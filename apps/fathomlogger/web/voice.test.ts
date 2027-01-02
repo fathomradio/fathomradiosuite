@@ -1,3 +1,4 @@
+import { readSenderCards, saveSenderCards } from "./voice.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
@@ -48,7 +49,7 @@ test("a phone key asks for the operator's own recording, and else for the plain 
 })
 
 test("the voice sender says what is on the air first", () => {
-  const s = { sending: "", vox: "off" as const, microphone: true, problem: "", byHand: false, takesHand: true }
+  const s = { sending: "", vox: "off" as const, microphone: true, problem: "", byHand: false, takesHand: true, takesParts: true }
   assert.equal(senderWords(s), null)
   assert.match(senderWords({ ...s, vox: "armed" })!, /keying is on/)
   assert.match(senderWords({ ...s, vox: "armed", byHand: true })!, /Hold it to talk/)
@@ -99,4 +100,12 @@ test("the contest recording says that it runs, waits or broke off", () => {
   assert.equal(tapeWords({ tapeSince: null, tape }), null)
   assert.deepEqual(tapeWords({ tapeSince: 1, tape }), { text: "Recording the contest, 1:02", ok: true })
   assert.match(tapeWords({ tapeSince: 1, tape: { ...tape, running: false, breaks: 2 } })!.text, /waits for sound.*broke off 2 times/)
+})
+
+test("the voice sender's cards are kept, and nothing else", () => {
+  const data = new Map<string, string>()
+  const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) }
+  assert.deepEqual(readSenderCards(store), { output: "", monitor: "" })
+  saveSenderCards(store, { output: "USB Audio CODEC", monitor: "Headset" })
+  assert.deepEqual(readSenderCards(store), { output: "USB Audio CODEC", monitor: "Headset" })
 })

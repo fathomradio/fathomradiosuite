@@ -6,7 +6,7 @@
 import type { PracticeSeed } from "./practice-desk.ts"
 import type { UpdateView } from "@fathom/ui"
 import { isKind } from "./activity.ts"
-import { type Clip, operatorKey, type VoiceMessage, type VoiceView } from "./voice.ts"
+import { type Clip, operatorKey, type SenderView, type VoiceMessage, type VoiceView } from "./voice.ts"
 import type {
   AutoSend,
   ContestLogView,
@@ -260,6 +260,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     listening: false, level: quiet, past: 0, playing: null, recording: null, micLevel: quiet, take: null, clips: 0, folder: "~/fathomlogger/log.voice", messages: "~/fathomlogger/log.voice/messages", problem: "", tapeSince: null, tape: { running: false, seconds: 0, breaks: 0, folder: "~/fathomlogger/log.voice/contest" },
   }
   let clips: Clip[] = []
+  let phoneSender: SenderView = { running: false, said: "" }
   const voiceMessages: Record<string, VoiceMessage[]> = {}
   let radioHolder: RadioHolderView = { on: false, kind: "n3fjp", address: "127.0.0.1:1100", tune: false, fill: false, contacts: false, connected: false, program: "", freqHz: 0, stored: 0, problem: "" }
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
@@ -1300,6 +1301,19 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     async setOnTop() {},
     voiceView: async () => (voice = { ...voice, listening: voice.on && !!voice.radio, level: voice.on && voice.radio ? { peakDb: -14 - Math.random() * 8, meanDb: -28, clipped: 0 } : quiet, past: voice.on && voice.radio ? Math.min(voice.minutes * 60, voice.past + 0.3) : 0, clips: clips.length }),
     voiceDevices: async () => ({ inputs: ["USB Audio CODEC", "Headset"], outputs: ["USB Audio CODEC", "Desk speakers"] }),
+    phoneSender: async () => phoneSender,
+    startPhoneSender: async (cards) => {
+      if (!cards.output) throw "Choose the sound card that feeds the radio first"
+      bus = { ...bus, voice: { sending: "", vox: "off", microphone: cards.mic !== "", problem: "", byHand: false, takesHand: true, takesParts: true } }
+      showBus()
+      return (phoneSender = { running: true, said: "ready" })
+    },
+    stopPhoneSender: async () => {
+      bus = { ...bus, voice: null }
+      showBus()
+      return (phoneSender = { running: false, said: "" })
+    },
+    async comeForward() {},
     playSound: async () => {},
     quietSounds: async () => {},
     setVoiceTape: async (on) => {
@@ -1309,7 +1323,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     setVoice: async (settings) => {
       if (settings.speaker && settings.speaker === settings.radio) throw "that speaker is the radio's sound card. Choose your own"
       // As if a voice sender ran, once there is something to hear.
-      bus = { ...bus, voice: settings.on ? { sending: "", vox: "off", microphone: true, problem: "", byHand: false, takesHand: true } : null }
+      bus = { ...bus, voice: settings.on ? { sending: "", vox: "off", microphone: true, problem: "", byHand: false, takesHand: true, takesParts: true } : null }
       showBus()
       return (voice = { ...voice, ...settings })
     },
@@ -1349,7 +1363,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     async armVox(on, renew, _operator, byHand = false, talk = false) {
       const was = bus.voice
       if (renew && (!was?.byHand || was.vox === "off" || (was.vox === "open") === talk)) return
-      bus = { ...bus, voice: { sending: "", vox: renew ? (talk ? "open" : "armed") : on ? "armed" : "off", microphone: true, problem: "", byHand: renew || (on && byHand), takesHand: true } }
+      bus = { ...bus, voice: { sending: "", vox: renew ? (talk ? "open" : "armed") : on ? "armed" : "off", microphone: true, problem: "", byHand: renew || (on && byHand), takesHand: true, takesParts: true } }
       showBus()
     },
     changeMessage: async () => false,

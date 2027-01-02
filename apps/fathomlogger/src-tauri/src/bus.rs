@@ -261,6 +261,8 @@ pub struct VoiceSender {
     pub by_hand: bool,
     /// It can be. Without this it must not be asked for.
     pub takes_hand: bool,
+    /// It joins several recordings to one message (API 1.48).
+    pub takes_parts: bool,
     pub microphone: bool,
     pub problem: String,
 }
@@ -731,7 +733,7 @@ impl Bus {
             text: text.trim().to_string(),
             wpm,
             label: label.trim().to_string(),
-            client: String::new(),
+            ..MessageRequest::default()
         };
         if let Some(problem) = request.problem() {
             return Err(MessageSent::Refused {
@@ -1030,6 +1032,7 @@ impl Bus {
                     vox: state.vox,
                     by_hand: state.by_hand,
                     takes_hand: state.takes_hand,
+                    takes_parts: state.takes_parts,
                     microphone: state.microphone,
                     problem: state.problem.clone(),
                 });
@@ -3160,7 +3163,7 @@ mod tests {
             text: text.into(),
             wpm: None,
             label: "F2".into(),
-            client: String::new(),
+            ..MessageRequest::default()
         };
         // A request that waited too long is dropped, never sent late.
         requests

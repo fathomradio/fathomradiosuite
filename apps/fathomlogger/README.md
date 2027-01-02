@@ -732,11 +732,18 @@ you switch it on, and it only receives.
   microphone and makes the messages the phone function keys name, such as `cq`. The
   quiet around a message is cut off.
 
-The logger never keys the radio. To send the messages, start the station's voice
-sender, `fathom-voice` from
-[fathom](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#voice-sending),
-on this computer. The voice panel shows the command for your messages. Make the first
-transmission into a dummy load.
+The logger never keys the radio. The station's voice sender does, `fathom-voice` from
+[fathom](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#voice-sending).
+It comes with Fathom Station. Under **Voice sender** in the voice panel, choose the sound
+card that feeds the radio and press **Start voice sender**. It never starts by itself, and
+it ends with the logger. Make the first transmission into a dummy load.
+
+- A phone key can join recordings: `exchange {EXCH}` plays your `exchange` recording and
+  then says the serial number or exchange, and `{CALL}`, `{MYCALL}` and `{RST}` work the
+  same way. Record the digits as `n0` to `n9`, the letters as `a` to `z`, and `slash`. The
+  voice panel offers the names your keys need, one after the other. A recording named after
+  a whole exchange, such as `ma`, is used in place of its letters. Nothing is sent while a
+  recording is missing. This needs a station and a voice sender with API 1.48.
 
 - On phone, F1 to F8 ask for the operator's own recording. **Stop**, Esc or a change of
   operator ends it. So does a change of band or mode at the radio. Nothing resumes.
@@ -783,9 +790,18 @@ each time the logger starts.
   contact. It stops when you type, press Esc or a function key, open another view, or
   change frequency, mode or operator. It also stops when the station or the sender says
   no, and after 30 CQs without a key press. Only a key press starts it again.
+- `Page Up` and `Page Down` in the entry line change the speed of CW messages by 2 wpm.
+  `Ctrl+K` opens a line for a text that no key has. Enter sends it, in CW, RTTY and PSK.
+- In RTTY, PSK, MFSK, Olivia, Contestia, MT63 and the like, F1 to F8 and Enter send the
+  **Digital** messages through FathomDigital, and so do QTCs. Choose the same mode there and
+  press **Allow remote transmitting**. It refuses a text that is meant for another mode. A
+  new press ends the text that is still going out. When the radio only reports a data mode,
+  enter the mode once: in a contest it stays while you turn the dial.
+- FT8 and FT4 messages have a fixed form, so they are sent from FathomDigital's window.
+- A call or exchange that you click in FathomDigital goes into the entry line.
 - It never picks or answers a station, tunes, or logs without your key press. The rules of
   these contests do not allow an unattended station, so stay at the radio.
-- CW needs FathomCW with transmitting allowed, and phone needs `fathom-voice`. The repeated CQ
+- CW needs FathomCW with transmitting allowed, phone the voice sender, and digital modes FathomDigital. The repeated CQ
   needs a station with API 1.35 and a sender that says when a message ended.
 
 While a contest is set up, the spot list, tiles, band map, map and alerts show what a station

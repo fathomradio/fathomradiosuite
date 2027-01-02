@@ -197,5 +197,6 @@ export function practiceBackend(real: Backend, seed: PracticeSeed, now: () => nu
     liveStart: refused,
     connectCluster: refused,
     armVox: refused,
+    startPhoneSender: refused,
   }
 }

@@ -22,6 +22,7 @@ mod muf;
 mod net;
 mod parks;
 mod phone;
+mod phonesender;
 mod practice;
 mod radar;
 mod reception;
@@ -1129,8 +1130,14 @@ fn set_on_top(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
     window.set_always_on_top(on).map_err(|e| e.to_string())
 }
 
-/// A function key: ask the station to send a CW message or play a recorded
-/// one. The logger keys nothing; the app that sends for the station owner
+/// Bring the window to the front, for a station that was picked in another app.
+#[tauri::command]
+fn come_forward(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.set_focus().map_err(|e| e.to_string())
+}
+
+/// A function key: ask the station to send a CW or digital message or play a
+/// recorded one. `mode` is the one a digital message is meant for. The logger keys nothing; the app that sends for the station owner
 /// takes the lease.
 #[tauri::command]
 fn send_message(
@@ -1140,6 +1147,7 @@ fn send_message(
     text: String,
     label: String,
     wpm: Option<u16>,
+    mode: Option<String>,
 ) -> MessageSent {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = format!(
@@ -1151,9 +1159,16 @@ fn send_message(
         .bus()
         .message_request(radio.as_deref(), id, kind, &text, &label, wpm);
     let request = match request {
-        Ok(request) => request,
+        Ok(request) => fathomlogger_ipc::MessageRequest {
+            mode: mode.unwrap_or_default().trim().to_string(),
+            ..request
+        },
         Err(why) => return why,
     };
+    if let Some(problem) = request.problem() {
+        let problem = problem.to_string();
+        return MessageSent::Refused { problem };
+    }
     let request_id = request.request_id.clone();
     link.bus().asked(&request_id);
     let sent = link
@@ -2271,6 +2286,30 @@ fn voice_view(voice: State<'_, Arc<voice::Voice>>) -> voice::VoiceView {
     voice.view()
 }
 
+/// The voice sender that this window started, if it did.
+#[tauri::command]
+fn phone_sender(sender: State<'_, phonesender::PhoneSender>) -> phonesender::SenderView {
+    sender.view()
+}
+
+/// Start the station's voice sender. It keys the radio when a message is asked for.
+#[tauri::command(async)]
+fn start_phone_sender(
+    sender: State<'_, phonesender::PhoneSender>,
+    voice: State<'_, Arc<voice::Voice>>,
+    radio: State<'_, Arc<ChosenRadio>>,
+    cards: phonesender::Cards,
+) -> Result<phonesender::SenderView, String> {
+    let messages = std::path::PathBuf::from(voice.view().messages);
+    sender.start(&cards, &messages, radio.station()?)
+}
+
+#[tauri::command(async)]
+fn stop_phone_sender(sender: State<'_, phonesender::PhoneSender>) -> phonesender::SenderView {
+    sender.stop();
+    sender.view()
+}
+
 #[tauri::command(async)]
 fn voice_devices() -> Result<voice::Devices, String> {
     voice::devices()
@@ -2438,6 +2477,8 @@ fn may_leave(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 fn leave(app: &tauri::AppHandle) {
+    // It unkeys the radio before it ends.
+    app.state::<phonesender::PhoneSender>().stop();
     // Say goodbye to the station before the process ends.
     app.state::<live::Live>().stop();
     app.state::<screens::Wall>().stop();
@@ -2554,6 +2595,7 @@ fn main() {
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
         .manage(speaker::Speaker::default())
+        .manage(phonesender::PhoneSender::default())
         .manage(screens::Wall::open(&path))
         .setup(move |app| {
             window::open(app, folder, only)?;
@@ -2770,6 +2812,9 @@ fn main() {
             send_message,
             voice_view,
             voice_devices,
+            phone_sender,
+            start_phone_sender,
+            stop_phone_sender,
             play_sound,
             quiet_sounds,
             set_voice,
@@ -2831,6 +2876,7 @@ fn main() {
             set_programs,
             tell_again,
             set_on_top,
+            come_forward,
             change_message,
             stop_messages,
             tell_contest,

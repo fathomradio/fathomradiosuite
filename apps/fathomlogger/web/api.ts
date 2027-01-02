@@ -7,7 +7,7 @@ import type { RecordingEntry } from "@fathom/ui/recordings"
 import type { SpotAsked, SpotStanding } from "./contest-spots.ts"
 import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 
-import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
+import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView, SenderCards, SenderView } from "./voice.ts"
 import type { Counted } from "./counted.ts"
 import type { AppFacts } from "./support.ts"
 import type { BusView, ClusterLink, Decode, SpotRow } from "./bus.ts"
@@ -1426,6 +1426,13 @@ export interface Backend {
   /** Record everything the radio gives, for a whole contest, until it is switched off. */
   setVoiceTape(on: boolean): Promise<VoiceView>
   setVoiceProfile(operator: string, profile: VoiceProfile): Promise<VoiceView>
+  /** Bring the window to the front, where the system allows it. */
+  comeForward(): Promise<void>
+  /** The station's voice sender, when this window started it. */
+  phoneSender(): Promise<SenderView>
+  /** Start it. It sends only what a key asks for, and it ends with the logger. */
+  startPhoneSender(cards: SenderCards): Promise<SenderView>
+  stopPhoneSender(): Promise<SenderView>
   /** Pick the program that writes speech down, or its model. */
   chooseVoiceReader(model: boolean): Promise<VoiceView>
   forgetVoiceReader(): Promise<VoiceView>
@@ -1449,7 +1456,7 @@ export interface Backend {
   /** Have the operator's program write it down. */
   readOutClip(id: string): Promise<string>
   /** `radio` names one that the logger does not use, or is empty for its own. */
-  sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null, radio?: string): Promise<MessageSent>
+  sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null, radio?: string, /** What a digital message is meant for, such as `RTTY`. */ mode?: string): Promise<MessageSent>
   /** Arm voice keying, keep it armed, or switch it off. The program that sends the voice keys the radio, never the logger. */
   armVox(on: boolean, renew: boolean, operator: string, byHand?: boolean, talk?: boolean): Promise<void>
   /** Esc: stop one message, or with null every message the logger asked for, on every radio. True when the stop reached the station. */
@@ -1789,6 +1796,10 @@ async function tauriBackend(): Promise<Backend> {
     setOnTop: (on) => invoke("set_on_top", { on }),
     voiceView: () => invoke("voice_view"),
     voiceDevices: () => invoke("voice_devices"),
+    phoneSender: () => invoke("phone_sender"),
+    startPhoneSender: (cards) => invoke("start_phone_sender", { cards }),
+    stopPhoneSender: () => invoke("stop_phone_sender"),
+    comeForward: () => invoke("come_forward"),
     playSound: (output, data) => invoke("play_sound", { output, data }),
     quietSounds: (on) => invoke("quiet_sounds", { on }),
     setVoice: (settings) => invoke("set_voice", { settings }),
@@ -1806,7 +1817,7 @@ async function tauriBackend(): Promise<Backend> {
     keepClip: (seconds, about) => invoke("keep_clip", { seconds, about }),
     changeClip: (id, keep) => invoke("change_clip", { id, keep }),
     readOutClip: (id) => invoke("read_out_clip", { id }),
-    sendMessage: (kind, text, label, wpm, radio) => invoke("send_message", { kind, text, label, wpm, radio: radio || null }),
+    sendMessage: (kind, text, label, wpm, radio, mode) => invoke("send_message", { kind, text, label, wpm, radio: radio || null, mode: mode || null }),
     armVox: (on, renew, operator, byHand = false, talk = false) => invoke("arm_vox", { on, renew, operator, byHand, talk }),
     changeMessage: (requestId, text, radio) => invoke("change_message", { requestId, text, radio: radio || null }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),

@@ -149,6 +149,11 @@ import { sendable, unsentLine, isService, queueLine, SERVICES } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
   fillMessage,
+  fillVoice,
+  KIND_NAMES,
+  nextSpeed,
+  recordingsOf,
+  sentMode,
   keyStrip,
   MESSAGE_KEYS,
   messageKindFor,
@@ -161,7 +166,7 @@ import {
 } from "./messages.ts"
 import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from "./unassisted.ts"
 import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
-import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords, TOO_LONG_MS } from "./contest-mode.ts"
+import { closing, type ContestMode, CqRun, keysOf, nextStep, NO_WORD_MS, PAUSE, SAME_SPOT_HZ, stepWords, TOO_LONG_MS } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { markersOf } from "./markers.ts"
 import { BESIDE_KM, maybeAlso, withPlace } from "./near.ts"
@@ -245,7 +250,9 @@ const KEYS: [string, string][] = [
   ["Alt+S", "Turn the alert script on or off, once one is chosen"],
   ["Alt+F", "Log files and backup: import, load, export and back up"],
   ["Alt+O", "Stay offline. Pressed again, it opens the switch in Settings"],
-  ["F1 to F8", "Send the message on that key: Morse in CW, a recording in phone. Fathom Station or the app that holds the transmitter sends it"],
+  ["F1 to F8", "Send the message on that key: Morse in CW, recordings in phone, text in RTTY and PSK. Fathom Station or the app that holds the transmitter sends it"],
+  ["Ctrl+K", "Type a text and send it with Enter, in CW, RTTY and PSK"],
+  ["Page Up / Page Down", "In the entry line, CW messages 2 wpm faster or slower from the next one on"],
   ["Esc after a message", "Stop the message or your voice on the air, before clearing the line"],
 ]
 
@@ -262,7 +269,7 @@ const NEXT_RADIO_MS = 2_000
 const CQ_PAUSE_KEY = "fathomlogger.cqPause"
 
 /** A message ready for the station. */
-type Outgoing = { key: string; kind: MessageKind; text: string; label: string; wpm: number | null; /** The same with another call, for a message that follows it. */ fill?: (call: string) => Filled }
+type Outgoing = { key: string; kind: MessageKind; text: string; label: string; wpm: number | null; /** For a digital message. */ mode?: string; /** The same with another call, for a message that follows it. */ fill?: (call: string) => Filled }
 
 function readCqPause(): number {
   const kept = Number(localStorage.getItem(CQ_PAUSE_KEY) || NaN)
@@ -727,6 +734,8 @@ export function App({ backend }: { backend: Backend }) {
   const aidsSeq = useRef(0)
   const [digitalMode, setDigitalMode] = useState("")
   const [messages, setMessages] = useState<Messages>(() => readMessages(localStorage))
+  /** The line for a text that no key has is open. */
+  const [typing, setTyping] = useState(false)
   /** This window keeps voice keying armed. */
   const [voxKept, setVoxKept] = useState(false)
   /** The last message handed to the station, for Esc to stop. */
@@ -1388,7 +1397,9 @@ export function App({ backend }: { backend: Backend }) {
     if (!dial) return
     setConfirmDupe(false)
     setFreqText(formatFrequency(dial.freqHz))
-    const mode = lineMode(dial, askedTune.current)
+    const now = lineMode(dial, askedTune.current)
+    // In a contest the operator stays in RTTY while turning the dial, though the radio only says that it sends data.
+    const mode = contest && isDataMode(now) && messageKindFor(line.mode) === "digital" ? line.mode : now
     setLine((old) => (old.freqHz === dial.freqHz && old.mode === mode ? old : { ...changeMode(old, mode), freqHz: dial.freqHz }))
   }, [dialKey])
 
@@ -1398,11 +1409,11 @@ export function App({ backend }: { backend: Backend }) {
   }, [spotSel, post, bus.clusterSession])
 
   /** True when the spot is now in the entry line. */
-  const draftSpot = (spot: SpotRow) => {
+  const draftSpot = (spot: SpotRow, over = line, held = capture) => {
     // The entry line has to be in view, also when it is still in use.
     setSpotsOnly(false)
-    const draft = spotDraft(line, spot)
-    if (!draft || capture) {
+    const draft = spotDraft(over, spot)
+    if (!draft || held) {
       setStatus("Save or clear the current entry before drafting a spot")
       return false
     }
@@ -1420,8 +1431,8 @@ export function App({ backend }: { backend: Backend }) {
 
   const putAway = (id: string) => void backend.livePutAway(id).then(() => liveNow.current(), (e) => setStatus(String(e)))
   const dropDraft = (id: string) => backend.dropDraft(id).catch((e) => setStatus(String(e)))
-  const openDraft = (draft: DraftRow) => {
-    if (!draftSpot(draft.spot)) return
+  const openDraft = (draft: DraftRow, over = line, held = capture) => {
+    if (!draftSpot(draft.spot, over, held)) return
     if (draft.exchangeRcvd || draft.exchangeSent) setLine((old) => ({ ...old, exchangeRcvd: draft.exchangeRcvd ?? "", exchangeSent: draft.exchangeSent ?? "" }))
     setStatus(`${draft.spot.call} from ${draft.spot.reporter}. Review it before logging. The radio has not moved.`)
     dropDraft(draft.id)
@@ -1431,7 +1442,21 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     const [first] = newDrafts(bus.drafts, seenDrafts.current)
     if (!first) return
-    if (!capture && spotDraft(line, first.spot)) openDraft(first)
+    const working = contestMode !== "off"
+    // Clicked there, typed on here.
+    if (working) void backend.comeForward().catch(() => {})
+    const call = line.call.trim().toUpperCase()
+    if (call && call === first.spot.call.trim().toUpperCase()) {
+      // The station is already here, and this may say more about it.
+      dropDraft(first.id)
+      if (!first.exchangeRcvd && !first.exchangeSent) return
+      setLine((old) => ({ ...old, exchangeRcvd: first.exchangeRcvd || old.exchangeRcvd, exchangeSent: old.exchangeSent || (first.exchangeSent ?? "") }))
+      setConfirmDupe(false)
+      setStatus(`${first.spot.reporter} sent the exchange of ${call}. Check it before logging`)
+      fieldRefs.current.exchangeRcvd?.focus()
+    } else if (!capture && spotDraft(line, first.spot)) openDraft(first)
+    // In a contest a call that got no answer yet gives way to the next one.
+    else if (working && told === null && !line.exchangeRcvd.trim()) openDraft(first, nextLine(line), null)
     else setStatus(`${first.spot.reporter} sent ${first.spot.call}. It is below the entry line.`)
   }, [bus.drafts])
 
@@ -1666,26 +1691,31 @@ export function App({ backend }: { backend: Backend }) {
   const compose = async (key: string, change: (text: string) => string = (text) => text): Promise<Outgoing | null> => {
     const kind = kindNow
     if (!kind) {
-      setStatus(`No function-key messages for ${line.mode || "this mode"}`)
+      setStatus(["FT8", "FT4"].includes(line.mode.trim().toUpperCase()) ? `${line.mode} messages are sent from FathomDigital's window` : isDataMode(line.mode) ? `${line.mode} is the radio's setting. Enter the mode you send, such as RTTY` : `No function-key messages for ${line.mode || "this mode"}`)
       return null
     }
     const set = backend.practice ? practiceMessages(messages, line.mode) : messages[kind]
     const message = keysOf(set, contestMode).find((k) => k.key === key)
     if (!message || !message.text.trim()) {
-      setStatus(`${key} has no ${kind === "cw" ? "CW" : "voice"} message`)
+      setStatus(`${key} has no ${KIND_NAMES[kind]} message`)
       return null
     }
     const template = change(message.text)
-    const fill = (call: string) => fillMessage(template, { myCall: info?.profile?.call ?? "", call, rst: line.rstSent, exch: sending }, set.cut)
-    const filled =
-      kind === "cw"
-        ? fill(line.call)
-        : { text: recordingFor(message.text.trim(), operator, await backend.voiceMessages(operator).catch(() => [])) }
+    const values = (call: string) => ({ myCall: info?.profile?.call ?? "", call, rst: line.rstSent, exch: sending })
+    const fill = (call: string) => fillMessage(template, values(call), set.cut)
+    let filled: Filled
+    if (kind === "voice") {
+      const own = await backend.voiceMessages(operator).catch(() => [])
+      const spoken = fillVoice(template, values(line.call), own.map((m) => m.name), (name) => recordingFor(name, operator, own))
+      filled = "parts" in spoken && spoken.parts > 1 && !radio && ownBus.voice && !ownBus.voice.takesParts
+        ? { problem: "The voice sender is too old to join recordings. Update Fathom Station" }
+        : spoken
+    } else filled = fill(line.call)
     if ("problem" in filled) {
       setStatus(`${key}: ${filled.problem}`)
       return null
     }
-    return { key, kind, text: filled.text, label: `${key} ${message.label}`, wpm: kind === "cw" ? set.wpm : null, ...(kind === "cw" && set.follow && { fill }) }
+    return { key, kind, text: filled.text, label: `${key} ${message.label}`, wpm: kind === "cw" ? set.wpm : null, ...(kind === "digital" && { mode: sentMode(line.mode) }), ...(kind === "cw" && set.follow && { fill }) }
   }
 
   /** Hand a message to the station. Its id, or null after saying why it did not go. */
@@ -1701,7 +1731,8 @@ export function App({ backend }: { backend: Backend }) {
     const { key } = out
     const say = (text: string) => setStatus(`${before}${text}`)
     const last = lastMessage.current
-    if (last && last.radio !== to && !messageOver(last.id) && Date.now() - last.at < TOO_LONG_MS) {
+    // A digital text waits for nothing either: the sender takes one at a time, so the new press ends the last text.
+    if (last && (last.radio !== to || out.kind === "digital") && !messageOver(last.id) && Date.now() - last.at < TOO_LONG_MS) {
       // One radio at a time: the press on this one ends the other.
       await backend.stopMessages(last.id).catch(() => false)
       const until = Date.now() + NEXT_RADIO_MS
@@ -1712,12 +1743,16 @@ export function App({ backend }: { backend: Backend }) {
       }
     }
     try {
-      const sent = await backend.sendMessage(out.kind, out.text, out.label, out.wpm, to)
+      const sent = await backend.sendMessage(out.kind, out.text, out.label, out.wpm, to, out.mode)
       if (sent.kind === "sent") {
         lastMessage.current = { id: sent.requestId, at: Date.now(), key, radio: to }
         clearTimeout(correction.current)
         if (out.fill) follower.current.start(sent.requestId, to, line.call, out.text, out.fill)
         else follower.current.stop()
+        if (out.kind === "digital") setTimeout(() => {
+          const quiet = lastMessage.current?.id === sent.requestId && messageNow.current?.requestId !== sent.requestId
+          if (quiet) setStatus("FathomDigital did not answer, so nothing was sent. Press “Allow remote transmitting” there")
+        }, NO_WORD_MS)
         say(`${key} to ${second === null ? "the station" : radioName(to)}: ${out.text}${out.kind === "voice" && !to && !ownBus.voice ? ". No voice sender is running here" : ""}`)
         return sent.requestId
       }
@@ -1749,6 +1784,30 @@ export function App({ backend }: { backend: Backend }) {
     setCqLine("")
     if (on && why) setStatus(`CQ stopped: ${why}`)
     return on
+  }
+
+  /** Send what was typed for this moment. True when it went out. */
+  const sendTyped = async (template: string): Promise<boolean> => {
+    if (kindNow !== "cw" && kindNow !== "digital") return false
+    endCqs()
+    const filled = fillMessage(template, { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: sending }, false)
+    if ("problem" in filled) {
+      setStatus(filled.problem)
+      return false
+    }
+    return (await transmit({ key: "Text", kind: kindNow, text: filled.text, label: "Text", wpm: kindNow === "cw" ? messages.cw.wpm : null, ...(kindNow === "digital" && { mode: sentMode(line.mode) }) })) !== null
+  }
+  const openTyping = () => {
+    if (kindNow === "cw" || kindNow === "digital") setTyping(true)
+    else setStatus("A typed text goes out in CW, RTTY and PSK")
+  }
+  /** Morse faster or slower from the next message on. */
+  const changeSpeed = (step: number) => {
+    const wpm = nextSpeed(messages.cw.wpm, step)
+    const next = { ...messages, cw: { ...messages.cw, wpm } }
+    setMessages(next)
+    saveMessages(localStorage, next)
+    setStatus(`CW messages at ${wpm} wpm`)
   }
 
   const sendKey = async (key: string) => {
@@ -2146,6 +2205,11 @@ export function App({ backend }: { backend: Backend }) {
       else setStatus("No call history for this call")
       return
     }
+    if ((e.key === "PageUp" || e.key === "PageDown") && kindNow === "cw") {
+      e.preventDefault()
+      changeSpeed(e.key === "PageUp" ? 2 : -2)
+      return
+    }
     if (e.key === "Enter") {
       e.preventDefault()
       if (contestMode === "off" || !contest || !kindNow) submit()
@@ -2176,6 +2240,8 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const pinPhoneRef = useRef(() => {})
+  const openTypingRef = useRef(openTyping)
+  openTypingRef.current = openTyping
 
   // Window-wide keys. Letters type into the call field unless a field has focus.
   useEffect(() => {
@@ -2223,6 +2289,11 @@ export function App({ backend }: { backend: Backend }) {
         setSearching(true)
         setSpotsOnly(false)
         setTimeout(() => searchRef.current?.focus(), 0)
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        if (!outOfSight) openTypingRef.current()
         return
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "w" && space.on && !spotsOnly && !keys && !drawer && !rulesOpen) {
@@ -2832,8 +2903,15 @@ export function App({ backend }: { backend: Backend }) {
           {!spotsOnly && kindNow && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
               {second !== null && `${radioName(radio)}: `}{keyStrip(keysOf(messages[kindNow], contestMode))}
+              {kindNow === "cw" && messages.cw.wpm !== null && ` · ${messages.cw.wpm} wpm`}
               {bus.connected && !bus.messages ? " · Fathom Station is too old to send messages" : ""}
             </p>
+          )}
+          {typing && (kindNow === "cw" || kindNow === "digital") && !spotsOnly && (
+            <TypedText onSend={sendTyped} onStop={stopMessage} onClose={() => {
+              setTyping(false)
+              focusCall()
+            }} />
           )}
           {bus.voice && (!spotsOnly || vox !== "off") && (vox !== "off" || bus.voice.sending !== "" || messageKindFor(line.mode) === "voice") && (
             <SenderBar sender={bus.voice} onArm={armVox} talkKey={talkKey} talk={talk} onStop={() => stopMessage()} />
@@ -2868,6 +2946,9 @@ export function App({ backend }: { backend: Backend }) {
                 <span className="font-mono" aria-label="What Enter does">
                   {stepWords(nextStep(contestMode, line.call, line.exchangeRcvd, told), messages[kindNow!], contestMode, repeatCq)}
                 </span>
+              )}
+              {kindNow === "voice" && serialSlot && !keysOf(messages.voice, contestMode).some((k) => k.key === "F2" && /\{EXCH\}/i.test(k.text)) && (
+                <span>F2 plays one fixed recording. To have it say your serial number, add {"{EXCH}"} to it in Settings, Entry and messages.</span>
               )}
               {cqLine && <span className="font-mono text-amber">{second !== null && cqs.current ? `${radioName(cqs.current.radio)}: ` : ""}{cqLine}</span>}
               {((ownBus.radios?.length ?? 0) > 0 || second !== null) && (
@@ -2965,7 +3046,7 @@ export function App({ backend }: { backend: Backend }) {
             <VoicePanel backend={backend} view={voice} field={FIELD} talkKey={talkKey} onTalkKey={(code) => {
               localStorage.setItem(TALK_KEY, code)
               setTalkKey(code)
-            }} operator={operator} names={[...new Set(messages.voice.keys.map((k) => k.text.trim()).filter((n) => /^[\w-]{1,32}$/.test(n)))]}
+            }} operator={operator} names={recordingsOf([...messages.voice.keys, ...messages.voice.search])}
               onView={setVoice} onUse={(call) => {
                 setVoiceOpen(false)
                 edit("call", call)
@@ -3245,9 +3326,9 @@ export function App({ backend }: { backend: Backend }) {
               freqHz={line.freqHz}
               mode={line.mode}
               field={FIELD}
-              onSend={kindNow !== "cw" ? null : (text) => {
+              onSend={kindNow !== "cw" && kindNow !== "digital" ? null : (text) => {
                 endCqs()
-                void transmit({ key: "QTC", kind: "cw", text, label: "QTC", wpm: messages.cw.wpm })
+                void transmit({ key: "QTC", kind: kindNow, text, label: "QTC", wpm: kindNow === "cw" ? messages.cw.wpm : null, ...(kindNow === "digital" && { mode: sentMode(line.mode) }) })
               }}
               onStop={() => void backend.stopMessages(lastMessage.current?.id ?? null).catch((e) => setStatus(String(e)))}
               onSaid={(said) => {
@@ -4943,10 +5024,43 @@ function SplitTable({ label, split, empty }: { label: string; split: AwardSplit;
  * the logbook first; a refused value leaves the stored profile as it was.
  * Contacts already logged keep the profile they were signed with.
  */
+/** One line for a text that no key has. It stays open for the next one. */
+function TypedText({ onSend, onStop, onClose }: { onSend: (text: string) => Promise<boolean>; onStop: () => boolean; onClose: () => void }) {
+  const [text, setText] = useState("")
+  const send = () => void onSend(text).then((sent) => sent && setText(""))
+  return (
+    <div className="mt-1 flex items-center gap-2 text-xs text-muted">
+      <label className="flex flex-1 items-center gap-2">
+        Text to send
+        <input
+          autoFocus
+          aria-label="Text to send"
+          className={cn(FIELD, "min-w-0 flex-1 uppercase")}
+          maxLength={200}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+              e.preventDefault()
+              if (!e.repeat && text.trim()) send()
+            } else if (e.key === "Escape") {
+              e.preventDefault()
+              e.stopPropagation()
+              if (!onStop()) onClose()
+            }
+          }}
+        />
+      </label>
+      <Button size="sm" variant="outline" disabled={!text.trim()} onClick={send}>Send</Button>
+      <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+    </div>
+  )
+}
+
 /**
- * The function-key messages, one set for CW and one for phone. CW text is a
- * template filled from the entry line; a voice message names a recording the
- * sending app plays. Saved as they are typed.
+ * The function-key messages, a set each for CW, phone and digital modes. The
+ * text is a template filled from the entry line; a voice message names the
+ * recordings the sending app plays. Saved as they are typed.
  */
 function MessagesSection({ messages, onChange }: { messages: Messages; onChange: (next: Messages) => void }) {
   const [kind, setKind] = useState<MessageKind>("cw")
@@ -4959,13 +5073,16 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
   return (
     <SettingsGroup title="Messages">
       <p className="mb-2 text-xs text-muted">
-        F1 to F8 send these on the air, through Fathom Station. Transmitting must be allowed there. CW text can use{" "}
-        <span className="font-mono">{"{MYCALL} {CALL} {RST} {EXCH}"}</span>. For voice, enter the name of a recording. Esc stops a message.
+        F1 to F8 send these on the air, through Fathom Station. Transmitting must be allowed there, or in the app that sends. They can use{" "}
+        <span className="font-mono">{"{MYCALL} {CALL} {RST} {EXCH}"}</span>.{" "}
+        {kind === "voice" ? <>For voice, enter the names of recordings with a space between them, such as <span className="font-mono">{"exchange {EXCH}"}</span>. A field is spoken from your recordings of the digits and letters. Make them in Voice recording, under Tools.</>
+          : kind === "digital" ? "FathomDigital sends these in RTTY, PSK and other typed modes, while “Allow remote transmitting” is on there."
+          : "FathomCW sends these."} Esc stops a message.
       </p>
       <div role="group" aria-label="Message set" className="mb-2 flex gap-2">
-        {(["cw", "voice"] as const).map((k) => (
+        {(["cw", "voice", "digital"] as const).map((k) => (
           <Button key={k} size="sm" aria-pressed={kind === k} variant={kind === k ? "default" : "outline"} onClick={() => setKind(k)}>
-            {k === "cw" ? "CW" : "Voice"}
+            {KIND_NAMES[k]}
           </Button>
         ))}
         <label className="flex items-center gap-1 text-xs">
@@ -4984,7 +5101,7 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
               onChange={(e) => put({ [which]: set[which].map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })}
             />
             <input
-              aria-label={`${k.key} ${kind === "cw" ? "text" : "recording"}`}
+              aria-label={`${k.key} ${kind === "voice" ? "recording" : "text"}`}
               className={cn(FIELD, "min-w-0 flex-1")}
               value={k.text}
               onChange={(e) => put({ [which]: set[which].map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
@@ -5028,7 +5145,7 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
             setResets((n) => n + 1)
           }}
         >
-          Reset {kind === "cw" ? "CW" : "voice"} messages
+          Reset {kind === "voice" ? "voice" : KIND_NAMES[kind]} messages
         </Button>
       </div>
     </SettingsGroup>

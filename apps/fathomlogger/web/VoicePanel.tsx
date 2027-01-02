@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 
 import type { Backend } from "./api.ts"
 import type { VoiceSender } from "./bus.ts"
-import { clipLine, type Clip, editOf, heardIn, type Level, levelWords, meter, operatorKey, PLAIN_PROFILE, senderCommand, senderWords, tapeWords, type VoiceEdit, type VoiceMessage, type VoiceProfile, type VoiceView } from "./voice.ts"
+import { clipLine, type Clip, editOf, heardIn, type Level, levelWords, meter, operatorKey, PLAIN_PROFILE, readSenderCards, saveSenderCards, senderCommand, type SenderView, senderWords, tapeWords, type VoiceEdit, type VoiceMessage, type VoiceProfile, type VoiceView } from "./voice.ts"
 
 /** What the voice side is doing, read often while it is on. */
 export function useVoice(backend: Backend, open: boolean): [VoiceView | null, (v: VoiceView) => void] {
@@ -277,6 +277,7 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
       {operator
         ? <OwnVoice key={operator} backend={backend} view={view} field={field} operator={operator} names={names} mics={cards.inputs.filter((n) => n !== view.radio)} onView={onView} />
         : <p className="text-xs text-muted">Set the station call in Settings to record messages.</p>}
+      <Sender backend={backend} view={view} field={field} mic={view.profiles[operatorKey(operator)]?.mic ?? ""} outputs={cards.outputs.filter((n) => n !== view.speaker)} />
       <TalkKey code={talkKey} onCode={onTalkKey} />
       {(problem || view.problem) && <p role="alert" className="text-xs text-amber">{problem || view.problem}</p>}
     </div>
@@ -362,15 +363,18 @@ function OwnVoice({ backend, view, field, operator, names, mics, onView }: { bac
           <>
             <Button size="sm" variant="ghost" onClick={() => act(backend.voicePlay({ kind: "take", operator }))}>Play recording</Button>
             <label className="flex items-center gap-2 text-xs text-muted">Save as
-              <select className={`${field} font-sans`} value={name} onChange={(e) => setName(e.target.value)}>{names.map((n) => <option key={n}>{n}</option>)}</select>
+              <select className={`${field} font-sans`} value={name} onChange={(e) => setName(e.target.value)}>{names.map((n) => <option key={n} value={n}>{n}{messages.some((m) => m.name === n) ? " (recorded)" : ""}</option>)}</select>
             </label>
-            <Button size="sm" onClick={() => act(backend.voiceMessage(operator, name, true).then(setMessages))}>Save</Button>
+            <Button size="sm" onClick={() => act(backend.voiceMessage(operator, name, true).then((all) => {
+              setMessages(all)
+              // On to the next one that is missing.
+              const missing = names.filter((n) => !all.some((m) => m.name === n))
+              setName(missing.find((n) => names.indexOf(n) > names.indexOf(name)) ?? missing[0] ?? name)
+            }))}>Save</Button>
           </>
         )}
       </div>
-      <p className="text-xs text-muted">Recording also checks the microphone. The quiet around a message is cut off, and the settings above go into it as it is saved. The names are those of the phone function keys in Settings.</p>
-      <p className="text-xs text-muted">To send them, start the station's voice sender on this computer, with the names of your sound cards. The logger only asks it.<br /><code className="select-all break-all font-mono">{senderCommand(view.messages)}</code></p>
-      <p className="text-xs text-muted">Voice keying uses the microphone named there, with the gain, level and hold time above as they are when you start it.</p>
+      <p className="text-xs text-muted">Recording also checks the microphone. The quiet around a message is cut off, and the settings above go into it as it is saved. The names are those of the phone function keys in Settings. A key with a serial number or a call also needs n0 to n9, a to z and slash, each said by itself. A recording named after a whole exchange, such as ma, is used in place of its letters.</p>
       {messages.length > 0 && (
         <ul aria-label="Messages" className="flex flex-wrap gap-2 text-xs">
           {messages.map((m) => (
@@ -381,6 +385,61 @@ function OwnVoice({ backend, view, field, operator, names, mics, onView }: { bac
           ))}
         </ul>
       )}
+      {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
+    </section>
+  )
+}
+
+/** Start and stop the station's program that puts the recordings and the microphone on the air. */
+function Sender({ backend, view, field, mic, outputs }: { backend: Backend; view: VoiceView; field: string; mic: string; outputs: string[] }) {
+  const [cards, setCards] = useState(() => readSenderCards(localStorage))
+  const [now, setNow] = useState<SenderView>({ running: false, said: "" })
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState("")
+  useEffect(() => {
+    let live = true
+    const read = () => backend.phoneSender().then((v) => live && setNow(v), () => {})
+    read()
+    const every = setInterval(read, 1_000)
+    return () => {
+      live = false
+      clearInterval(every)
+    }
+  }, [backend])
+  const choose = (part: Partial<typeof cards>) => {
+    const next = { ...cards, ...part }
+    setCards(next)
+    saveSenderCards(localStorage, next)
+  }
+  const run = (job: Promise<SenderView>) => {
+    setProblem("")
+    setBusy(true)
+    job.then(setNow, (e) => setProblem(String(e))).finally(() => setBusy(false))
+  }
+  const card = (label: string, key: "output" | "monitor", none: string, all: string[]) => (
+    <label className="flex flex-col gap-1 text-xs text-muted">{label}
+      <select className={`${field} max-w-72 font-sans`} disabled={now.running} value={cards[key]} onChange={(e) => choose({ [key]: e.target.value })}>
+        <option value="">{none}</option>
+        {[...new Set([...(cards[key] ? [cards[key]] : []), ...all])].map((n) => <option key={n} value={n}>{n}{all.includes(n) ? "" : " (not here)"}</option>)}
+      </select>
+    </label>
+  )
+  return (
+    <section aria-label="Voice sender" className="flex flex-col gap-2">
+      <h3 className="font-medium">Voice sender</h3>
+      <p className="text-xs text-muted">This program of Fathom Station puts your messages, and your microphone when you key by voice, on the air. It sends only what you ask for, never starts by itself, and ends with the logger.</p>
+      <div className="flex flex-wrap items-end gap-3">
+        {card("Sound card that feeds the radio", "output", "Choose…", outputs.filter((n) => n !== cards.monitor))}
+        {card("Hear messages on", "monitor", "Nothing", outputs.filter((n) => n !== cards.output))}
+        {now.running
+          ? <Button size="sm" variant="outline" disabled={busy} onClick={() => run(backend.stopPhoneSender())}>Stop voice sender</Button>
+          : <Button size="sm" variant="outline" disabled={busy || !cards.output} onClick={() => run(backend.startPhoneSender({ ...cards, mic }))}>Start voice sender</Button>}
+      </div>
+      <p className="text-xs text-muted" role="status">{now.running ? "Running" : "Not running"}{now.said && `: ${now.said}`}{!now.running && !mic && ". Choose a microphone above to key by voice as well"}</p>
+      <details className="text-xs text-muted">
+        <summary className="cursor-pointer">Start it from a terminal instead</summary>
+        <code className="select-all break-all font-mono">{senderCommand(view.messages)}</code>
+      </details>
       {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
     </section>
   )

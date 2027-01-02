@@ -2,9 +2,9 @@
 // in the entry line; the window hands the result to the station, which relays
 // it to the app that sends for the station owner. The logger keys nothing.
 
-export type MessageKind = "cw" | "voice"
+export type MessageKind = "cw" | "voice" | "digital"
 
-/** One function key. For CW `text` is a template; for voice it names a recording. */
+/** One function key. For CW and digital modes `text` is a template. For voice it names recordings, with fields between them. */
 export type MessageKey = { key: string; label: string; text: string }
 
 export type MessageSet = {
@@ -19,7 +19,7 @@ export type MessageSet = {
   follow: boolean
 }
 
-export type Messages = { cw: MessageSet; voice: MessageSet }
+export type Messages = { cw: MessageSet; voice: MessageSet; digital: MessageSet }
 
 export const MESSAGES_KEY = "fathomlogger.messages"
 
@@ -79,15 +79,51 @@ export const DEFAULT_MESSAGES: Messages = {
       ["AGN", "agn"],
     ]),
   },
+  // Calls and exchanges go out twice, since a teleprinter text has no error correction.
+  digital: {
+    wpm: null,
+    cut: false,
+    follow: false,
+    keys: keys([
+      ["CQ", "CQ TEST {MYCALL} {MYCALL} CQ"],
+      ["Exch", "{CALL} {RST} {EXCH} {EXCH} {CALL}"],
+      ["TU", "TU {MYCALL} CQ"],
+      ["My call", "{MYCALL} {MYCALL}"],
+      ["Their call", "{CALL} {CALL}"],
+      ["Repeat", "{EXCH} {EXCH} {EXCH}"],
+      ["?", "QRZ? {MYCALL}"],
+      ["AGN", "AGN AGN"],
+    ]),
+    search: keys([
+      ["DE", "{CALL} DE {MYCALL}"],
+      ["Exch", "{CALL} {RST} {EXCH} {EXCH}"],
+      ["TU", "TU {MYCALL}"],
+      ["My call", "{MYCALL} {MYCALL}"],
+      ["Their call", "{CALL} {CALL}"],
+      ["Repeat", "{EXCH} {EXCH} {EXCH}"],
+      ["?", "?"],
+      ["AGN", "AGN AGN"],
+    ]),
+  },
 }
 
-/** The message set a mode uses: CW for CW, voice for phone, none for digital modes. */
+/** Modes that carry any text, as in a teleprinter. FT8 and its like are sent from FathomDigital's own window. */
+const KEYBOARD = /^(RTTYR?|Q?PSK\d*|MFSK\d*|OLIVIA|CONTESTIA?|MT63|DOMINO\w*|THOR\w*|HELL)$/
+
+/** The message set a mode uses, or none for a mode whose messages have a fixed form. */
 export function messageKindFor(mode: string): MessageKind | null {
   const m = mode.trim().toUpperCase()
   if (m === "CW") return "cw"
   if (["SSB", "USB", "LSB", "AM", "FM", "DIGITALVOICE"].includes(m)) return "voice"
+  if (KEYBOARD.test(m)) return "digital"
   return null
 }
+
+/** The mode that a digital message is meant for. A radio may have RTTY under two names. */
+export const sentMode = (mode: string) => mode.trim().toUpperCase().replace(/^RTTYR$/, "RTTY")
+
+/** What each set is called. */
+export const KIND_NAMES: Record<MessageKind, string> = { cw: "CW", voice: "Voice", digital: "Digital" }
 
 /** In a practice the made-up stations answer the text of the CW messages in every mode, so a recording is never asked for. */
 export const practiceMessages = (messages: Messages, mode: string): MessageSet =>
@@ -121,7 +157,7 @@ function readSet(saved: unknown, fallback: MessageSet): MessageSet {
 export function readMessages(store: Store): Messages {
   try {
     const saved = JSON.parse(store.getItem(MESSAGES_KEY) ?? "null") as Partial<Messages> | null
-    return { cw: readSet(saved?.cw, DEFAULT_MESSAGES.cw), voice: readSet(saved?.voice, DEFAULT_MESSAGES.voice) }
+    return { cw: readSet(saved?.cw, DEFAULT_MESSAGES.cw), voice: readSet(saved?.voice, DEFAULT_MESSAGES.voice), digital: readSet(saved?.digital, DEFAULT_MESSAGES.digital) }
   } catch {
     return DEFAULT_MESSAGES
   }
@@ -139,7 +175,7 @@ export function cutNumbers(text: string): string {
 export type Filled = { text: string } | { problem: string }
 
 /**
- * Fill a CW template from the entry line: `{MYCALL}`, `{CALL}`, `{RST}` (the
+ * Fill a CW or digital template from the entry line: `{MYCALL}`, `{CALL}`, `{RST}` (the
  * sent report) and `{EXCH}` (the sent exchange). A blank value or an unknown
  * name is refused, so a message never goes out with a hole in it.
  */
@@ -167,6 +203,71 @@ export function fillMessage(
   if (problem) return { problem }
   const filled = text.toUpperCase().replace(/\s+/g, " ").trim()
   return filled ? { text: filled } : { problem: "The message is empty" }
+}
+
+/** The next CW speed up or down, from what the sender uses when none was set. */
+export const nextSpeed = (wpm: number | null, step: number) => Math.min(60, Math.max(5, (wpm ?? 24) + step))
+
+/** The most recordings and characters that the sender joins to one message. */
+const MOST_PARTS = 32
+const MOST_TEXT = 200
+
+/** The recording that says one character: `n7`, `k` or `slash`. */
+const spoken = (c: string) => (/[0-9]/.test(c) ? `n${c}` : /[a-z]/.test(c) ? c : c === "/" ? "slash" : null)
+
+/**
+ * The recordings of a phone message: names of recordings with fields between
+ * them, such as `exchange {EXCH}`. A field is said from a recording of its
+ * own, such as `ma`, and otherwise character by character. `own` lists what
+ * the operator recorded. Nothing is asked for while one is missing.
+ */
+export function fillVoice(
+  template: string,
+  values: { myCall: string; call: string; rst: string; exch: string },
+  own: readonly string[],
+  nameOf: (recording: string) => string,
+): { text: string; parts: number } | { problem: string } {
+  const parts: string[] = []
+  for (const word of template.trim().split(/\s+/).filter(Boolean)) {
+    if (!word.startsWith("{")) {
+      if (!/^[\w-]{1,32}$/.test(word)) return { problem: `${word} is not the name of a recording` }
+      parts.push(nameOf(word))
+      continue
+    }
+    const filled = fillMessage(word, values, false)
+    if ("problem" in filled) return filled
+    for (const said of filled.text.toLowerCase().split(" ")) {
+      if (said.length > 1 && own.includes(said)) {
+        parts.push(nameOf(said))
+        continue
+      }
+      for (const c of said) {
+        const name = spoken(c)
+        if (!name) return { problem: `No recording can say “${c}”` }
+        if (!own.includes(name)) return { problem: `Record “${name}” first, in Voice recording under Tools` }
+        parts.push(nameOf(name))
+      }
+    }
+  }
+  const text = parts.join("+")
+  if (!text) return { problem: "The message is empty" }
+  if (parts.length > MOST_PARTS || text.length > MOST_TEXT) return { problem: "That is too long for one message. Record some of it in one piece" }
+  return { text, parts: parts.length }
+}
+
+/** The recordings that these keys need, in the order to make them. */
+export function recordingsOf(keys: readonly MessageKey[]): string[] {
+  const words = keys.flatMap((k) => k.text.trim().split(/\s+/))
+  const names = words.filter((w) => /^[\w-]{1,32}$/.test(w))
+  const fields = words.join(" ").toUpperCase()
+  const calls = /\{(MY)?CALL\}/.test(fields)
+  const numbers = calls || /\{(EXCH|RST)\}/.test(fields)
+  return [...new Set([
+    ...names,
+    ...(numbers ? [..."0123456789"].map((n) => `n${n}`) : []),
+    ...(calls || fields.includes("{EXCH}") ? [..."abcdefghijklmnopqrstuvwxyz"] : []),
+    ...(calls ? ["slash"] : []),
+  ])]
 }
 
 /** `F1 CQ · F2 Exch · …` for the keys that have a message. */

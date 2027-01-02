@@ -114,6 +114,8 @@ The call field is focused when the window opens and after every successful log.
 | `Enter` | Log the QSO if it validates. Return focus to the call field and select its contents |
 | `Enter` in contest mode | Send the next message of the contact; at its end, log and send. `Shift+Enter` logs only |
 | `Alt+R` | In contest mode, change between Run and Search |
+| `Ctrl+K` | Type a text and send it with Enter, in CW, RTTY and PSK |
+| `Page Up` / `Page Down` | In the entry line, CW messages 2 wpm faster or slower |
 | `Alt+X` | With an entry line for a second radio, change to the other line |
 | `Esc` | Close the window on top, or clear the uncommitted entry when the entry line is focused |
 | `S` | Settings |

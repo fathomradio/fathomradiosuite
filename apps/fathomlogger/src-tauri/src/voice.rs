@@ -180,7 +180,7 @@ pub struct VoiceView {
     clips: usize,
     folder: String,
     /// The folder to give the program that sends the messages.
-    messages: String,
+    pub messages: String,
     /// The contest recording.
     tape: TapeView,
     problem: String,

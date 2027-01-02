@@ -86,6 +86,23 @@ export function senderWords(s: VoiceSender): string | null {
   return null
 }
 
+/** What the voice sender started from this window does. */
+export type SenderView = { running: boolean; /** What it said last, or why it does not run. */ said: string }
+/** The sound cards it gets. Only `output` must be named. */
+export type SenderCards = { output: string; mic: string; monitor: string }
+
+const SENDER_KEY = "fathomlogger.sender"
+/** The cards of last time. It never starts with them by itself. */
+export function readSenderCards(store: Pick<Storage, "getItem">): { output: string; monitor: string } {
+  try {
+    const kept = JSON.parse(store.getItem(SENDER_KEY) ?? "null") as Partial<SenderCards> | null
+    return { output: typeof kept?.output === "string" ? kept.output : "", monitor: typeof kept?.monitor === "string" ? kept.monitor : "" }
+  } catch {
+    return { output: "", monitor: "" }
+  }
+}
+export const saveSenderCards = (store: Pick<Storage, "setItem">, { output, monitor }: { output: string; monitor: string }) => store.setItem(SENDER_KEY, JSON.stringify({ output, monitor }))
+
 /** The command that starts the voice sender for these messages. */
 export const senderCommand = (folder: string) => `fathom-voice --messages "${folder}" --output "RADIO CARD" --mic "MICROPHONE" --monitor "HEADPHONES" --send`
 
