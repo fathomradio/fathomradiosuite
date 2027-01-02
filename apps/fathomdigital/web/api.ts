@@ -49,7 +49,7 @@ export type Updates = {
 }
 
 /** What is exchanged in place of a report in FT8 and FT4. */
-export type Contest = "grid" | "field_day" | "roundup"
+export type Contest = "grid" | "field_day" | "roundup" | "eu_vhf"
 
 export type Depth = "fast" | "normal" | "deep"
 
@@ -384,7 +384,7 @@ export interface Backend {
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
   /** The usual answer to a message in FT8, FT4, JS8, JT65, JT9 or JT4, or a CQ. Only text. */
-  periodText(mode: string, heard: { text: string; snrDb: number } | null, contest: Contest | null): Promise<{ to: string; text: string }>
+  periodText(mode: string, heard: { text: string; snrDb: number } | null, contest: Contest | null, /** In place of the operator's own exchange. */ exchange?: string | null): Promise<{ to: string; text: string }>
   /** What a receiver makes of a picture through noise. Nothing is sent. */
   rehearse(mode: string, rgb: string): Promise<string>
   /** Seconds to send a digital picture of so many bytes. */
@@ -474,7 +474,7 @@ export async function connect(): Promise<Backend> {
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
-    periodText: (mode, heard, contest) => invoke("period_text", { mode, heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest }),
+    periodText: (mode, heard, contest, exchange) => invoke("period_text", { mode, heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest, exchange: exchange ?? null }),
     rehearse: (mode, rgb) => invoke("rehearse", { mode, rgb }),
     parcelSeconds: (parcel, bytes) => invoke("parcel_seconds", { parcel, bytes }),
     formText: (fields) => invoke("form_text", { fields }),

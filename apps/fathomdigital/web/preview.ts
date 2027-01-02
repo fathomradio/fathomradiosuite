@@ -374,7 +374,7 @@ export function preview(): Backend {
         const to = heard?.text.split(":")[0] ?? ""
         return { to, text: `N0CALL FN31: ${heard ? `${to} SNR ${heard.snrDb < 0 ? "-" : "+"}${String(Math.abs(Math.round(heard.snrDb))).padStart(2, "0")}` : "CQ CQ CQ"}` }
       }
-      if (!heard) return { to: "", text: `CQ ${contest ? `${{ grid: "TEST", field_day: "FD", roundup: "RU" }[contest]} ` : ""}N0CALL` }
+      if (!heard) return { to: "", text: `CQ ${contest ? `${{ grid: "TEST", field_day: "FD", roundup: "RU", eu_vhf: "TEST" }[contest]} ` : ""}N0CALL` }
       const to = heard.text.replace("CQ TEST", "CQ").split(" ")[1]!
       return { to, text: `${to} N0CALL` }
     },

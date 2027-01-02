@@ -3,7 +3,8 @@
 //! One [`Order`] is one press of Send. It becomes audio before the station is
 //! asked for the transmitter, and it keys once. Nothing here repeats or
 //! answers. A message of FT8, FT4, JS8, WSPR, JT65, JT9 or JT4 waits for its period, and
-//! each period needs another press.
+//! each period needs another order. `web/sequence.ts` writes the next one for
+//! a contact that the operator began.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -84,6 +85,10 @@ pub struct Order {
     /// Name the mode with its RSID first. A mode without a number has none.
     #[serde(default)]
     pub announce: bool,
+    /// Begin a line of its own and end with a space, so that it stands apart
+    /// from noise on the other station's screen. For RTTY and PSK.
+    #[serde(default)]
+    pub own_line: bool,
     /// A longer message is refused, not cut.
     pub max_tx_s: u64,
 }
@@ -183,8 +188,14 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
     } else {
         Vec::new()
     };
+    let apart = order.own_line && (order.mode.starts_with("rtty") || order.mode.contains("psk"));
+    let text = if apart {
+        format!("\n{} ", order.text.trim())
+    } else {
+        order.text.clone()
+    };
     encoder
-        .encode(&order.text, rate, &mut pcm)
+        .encode(&text, rate, &mut pcm)
         .map_err(|e| e.to_string())?;
     Ok(pcm)
 }

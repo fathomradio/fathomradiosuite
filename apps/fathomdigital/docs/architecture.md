@@ -350,6 +350,7 @@ The shell in `src-tauri/` and the page in `web/` follow [shared-ui-spec.md](shar
 The Send button is the only control in the window that keys a radio for text. Files go out through FathomModem, which owns the radio.
 
 - `fathomdigital-server::compose` turns one press of Send into one transmission. The audio exists and the sound device is open before the station is asked for the transmitter. A message that is longer than the limit is refused, not cut. Nothing repeats or waits in a queue.
+- `web/sequence.ts` has the rules of **One press per contact** and **Repeat CQ** in FT8 and FT4, and `web/carry.ts` does what they say. Each message is an order of its own through `compose`. The next one is written only after the last one was sent whole and the other station's period was read. It knows only the station that the operator pressed for.
 - **Stop sending**, Escape and closing the window unkey at once. The station's watchdog is set to the length of the message and 2 seconds.
 - Send stays off until the operator has chosen one mode and a sound output, and while the test signals are on. The text stays in the box until the transmitter was granted.
 - `fathomdigital-server::mail` listens to a KISS TNC for APRS messages. Sending and acknowledging hand one frame to the TNC, once, when the operator asks. The mailbox is the same file as `fathomdigital mail`.

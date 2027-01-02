@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { adifMode, barred, exchanged, exchangeFor, names } from "./contact.ts"
+import { adifMode, barred, contactWith, exchanged, exchangeFor, names, wordOf } from "./contact.ts"
 import type { Row } from "./decodes.ts"
 
 const NOW = 1_767_225_600_000
@@ -62,4 +62,19 @@ test("the exchange follows the logger, and a repeat has the same number", () => 
   assert.equal(exchangeFor("W1XYZ", sent, "013", "001"), "013")
   assert.equal(exchangeFor("", sent, "013", "001"), "013")
   assert.equal(exchangeFor("K1ABC", sent, "", "001"), "001")
+})
+
+test("words of typed text are calls, exchanges or neither", () => {
+  for (const word of ["K1ABC", "k1abc,", "N0CALL", "PJ4/K1ABC", "K1ABC/P"]) assert.ok("call" in (wordOf(word) ?? {}), word)
+  assert.deepEqual(wordOf("K1ABC,"), { call: "K1ABC" })
+  for (const [word, exchange] of [["047", "047"], ["599047", "047"], ["5NN047", "047"], ["599-047", "047"], ["CT", "CT"], ["FN31", "FN31"], ["FN31PR", "FN31PR"]]) assert.deepEqual(wordOf(word!), { exchange }, word)
+  for (const word of ["599", "CQ", "TEST", "DE", "...", ""]) assert.equal(wordOf(word), null, word)
+})
+
+test("a finished contact of European VHF has its number without the report", () => {
+  const row = (kind: "text" | "sent", text: string, atMs: number) => ({ key: atMs, signal: null, atMs, hz: 1000, snrDb: 0, mode: "ft8", text, kind, open: false })
+  const rows = [row("text", "<K1ABC> <K1ABD> 570012 FN42AA", 1_000), row("sent", "<K1ABD> <K1ABC> R 590007 FN31PR", 2_000), row("text", "K1ABC K1ABD RR73", 3_000)]
+  const contact = contactWith(rows, "K1ABC", "K1ABD", "ft8", 144_174_000, true, 4_000)
+  assert.deepEqual([contact?.exchangeSent, contact?.exchangeRcvd, contact?.utcMs, contact?.mode], ["007 FN31PR", "012 FN42AA", 3_000, "FT8"])
+  assert.equal(contactWith(rows, "K1ABC", "K1ABD", "ft8", null, true, 4_000), null)
 })

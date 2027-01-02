@@ -222,12 +222,30 @@ fn hear(
     Ok(false)
 }
 
+/// Why a text for the mode with ADIF's name `asked` cannot go out in `mode`.
+fn wrong_mode(asked: &str, mode: &str) -> Option<String> {
+    let asked = asked.trim().to_uppercase();
+    // `OLIVIA` is any Olivia and ADIF cuts some names, but `PSK31` is not `PSK63`.
+    let here = mode.split('-').next().unwrap_or(mode).to_uppercase();
+    let same = if asked.ends_with(|c: char| c.is_ascii_digit()) {
+        here == asked
+    } else {
+        here.starts_with(&asked)
+    };
+    (!asked.is_empty() && !same)
+        .then(|| format!("FathomDigital is set to {here}, and this text is for {asked}"))
+}
+
 fn take(request: MessageRequest, ready: Ready, mouth: &mut impl Mouth) -> Result<Open, String> {
     let mut order = match ready {
         Ready::As(order) => order,
         Ready::Not(why) => return Err(why),
     };
+    if let Some(why) = wrong_mode(&request.mode, &order.mode) {
+        return Err(why);
+    }
     order.text = request.text;
+    order.own_line = true;
     order.picture = None;
     order.parcel = None;
     // Without the station there is nobody who could stop it.
@@ -254,6 +272,33 @@ mod tests {
     use fathom_stationd::{Config, Running};
 
     use super::*;
+
+    #[test]
+    fn a_text_goes_out_only_in_the_mode_it_is_for() {
+        for (asked, mode) in [
+            ("", "psk31"),
+            ("RTTY", "rtty-45"),
+            ("rtty", "rtty-75"),
+            ("PSK31", "psk31"),
+            ("PSK", "psk63"),
+            ("OLIVIA", "olivia-8-250"),
+            ("CONTESTI", "contestia-4-250"),
+            ("MT63", "mt63-500-short"),
+            ("MFSK16", "mfsk16"),
+            ("DOMINO", "dominoex-11"),
+        ] {
+            assert_eq!(wrong_mode(asked, mode), None, "{asked} in {mode}");
+        }
+        for (asked, mode) in [
+            ("RTTY", "psk31"),
+            ("PSK31", "psk63"),
+            ("PSK31", "qpsk31"),
+            ("RTTY", "ft8"),
+            ("MFSK16", "mfsk8"),
+        ] {
+            assert!(wrong_mode(asked, mode).is_some(), "{asked} in {mode}");
+        }
+    }
 
     const WAIT: Duration = Duration::from_secs(5);
 

@@ -765,6 +765,7 @@ fn period_text(
     heard: Option<String>,
     snr_db: Option<f32>,
     contest: Option<Contest>,
+    exchange: Option<String>,
 ) -> Result<Reply, String> {
     let macros = macro_store()?.read()?;
     let mine = |field: &str| macros.station.get(field).map_or("", String::as_str);
@@ -778,8 +779,8 @@ fn period_text(
             }),
         };
     }
-    let mut station =
-        Station::new(mine("mycall"), mine("mygrid"))?.in_contest(contest, mine("myexchange"));
+    let exchange = exchange.as_deref().unwrap_or_else(|| mine("myexchange"));
+    let mut station = Station::new(mine("mycall"), mine("mygrid"))?.in_contest(contest, exchange);
     if jt_mode(&mode).is_some() {
         station = station.slow();
     }

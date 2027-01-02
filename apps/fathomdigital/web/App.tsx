@@ -11,7 +11,9 @@ import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine,
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { adifMode, appName, names } from "./contact.ts"
+import { adifMode, appName, barred, contactWith, JOIN_MS, names, wordOf } from "./contact.ts"
+import { useCarry } from "./carry.ts"
+import { nextExchange, readMessage } from "./sequence.ts"
 import { isBpsk, widthOf, STEPS_HZ, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isPictures, isFt, isJs8, MAX_CLOCK_MS, MODES, clockText, fileName, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, modeName, passChange, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
@@ -252,6 +254,7 @@ export function App({ backend }: { backend: Backend }) {
   const [taking, setTaking] = useState(false)
   const asReady = useRef<Ready | null>(null)
   const ordered = useRef<Order | null>(null)
+  const carryNow = useRef<Pick<ReturnType<typeof useCarry>, "news" | "period" | "stop">>({ news: () => {}, period: () => {}, stop: () => {} })
   /** Pictures are being written, not looked at. */
   const [cards, setCards] = useState(false)
 
@@ -346,6 +349,7 @@ export function App({ backend }: { backend: Backend }) {
         }
         if (heard.type === "ssdv") return setPacked((all) => takeSsdv(all, heard))
         if (heard.type === "packet") return dispatch({ ...heard, ...reader.current })
+        if (heard.type === "period" && !heard.left_out && !playing.current && !testing.current) carryNow.current.period(heard.mode, heard.start_ms, heard.messages, heard.early)
         // The place of the tones counts from the dial, down from it in lower sideband.
         dispatch(heard.type === "navtex" && dial.current !== null && !playing.current && !testing.current ? { ...heard, radioHz: dial.current + tones.current } : heard)
       }),
@@ -354,10 +358,16 @@ export function App({ backend }: { backend: Backend }) {
       backend.onTransfers((view) => !gone && setFiles(view)),
       backend.onSharing((why) => !gone && setUnshared(why)),
       backend.onUpdates((view) => !gone && view.newer && setNote({ text: `Version ${view.newer.version} is out. See Settings` })),
-      backend.onHidden((now) => !gone && setHidden(now)),
+      backend.onHidden((now) => {
+        if (gone) return
+        setHidden(now)
+        // Nobody sits there any more.
+        if (now) carryNow.current.stop()
+      }),
       backend.onRadio((view) => !gone && setRadio(view)),
       backend.onAsked((text) => {
         if (gone || !asReady.current || !("as" in asReady.current)) return
+        carryNow.current.stop()
         ordered.current = { ...asReady.current.as, text }
         setProblem(null)
         setProgress("asking")
@@ -369,6 +379,7 @@ export function App({ backend }: { backend: Backend }) {
       }),
       backend.onSending((news) => {
         if (gone) return
+        carryNow.current.news(news)
         if (news.type === "waiting") return setProgress({ startsAt: news.starts_ms })
         if (news.type === "started") {
           setProgress({ seconds: news.seconds, endsAt: Date.now() + 1000 * news.seconds, through: news.through })
@@ -520,14 +531,30 @@ export function App({ backend }: { backend: Backend }) {
     if (pinned !== null && !decodes.signals.some((s) => s.id === pinned)) setPinned(null)
   }, [pinned, decodes.signals])
   const moveClock = (ms: number) => setClockMs(Math.round(Math.max(-MAX_CLOCK_MS, Math.min(MAX_CLOCK_MS, ms))))
+  // The logger's exchange counts up with each contact, and a station keeps the one it got.
+  const given = useRef<{ call: string; exchange: string; done: boolean } | null>(null)
+  const numbered = isFt(settings.mode) && settings.contest !== null && settings.contest !== "grid"
+  const loggers = numbered && settings.loggerExchange ? (radio?.contest?.exchange ?? "") : ""
+  const write = async (heard: { text: string; snrDb: number } | null) => {
+    const contest = isFt(settings.mode) ? settings.contest : null
+    const first = await backend.periodText(settings.mode, heard, contest, loggers || null)
+    if (!loggers || !first.to) return first
+    const call = first.to.replace(/[<>]/g, "").toUpperCase()
+    const exchange = nextExchange(call, given.current, loggers)
+    if (given.current?.call !== call) given.current = { call, exchange, done: false }
+    return exchange === loggers ? first : backend.periodText(settings.mode, heard, contest, exchange)
+  }
   // The answer to a message, in the other station's silent periods.
   const answer = async (row: Row | null) => {
     try {
-      const reply = await backend.periodText(settings.mode, row && { text: row.text, snrDb: row.snrDb ?? 0 }, isFt(settings.mode) ? settings.contest : null)
+      const reply = await write(row && { text: row.text, snrDb: row.snrDb ?? 0 })
       setDraft(reply)
       setProblem(null)
-      if (row && !isJs8(row.mode)) change({ turn: otherTurn(row.mode, row.atMs) })
       if (row && file === null && settings.source !== "test") sayPicked(reply.to, row.radioHz ?? null)
+      if (!row || isJs8(row.mode)) return
+      const turn = otherTurn(row.mode, row.atMs)
+      change({ turn })
+      if (carry.on && isFt(row.mode)) await carry.begin({ ...reply, turn }, readMessage(row.text)?.to === ownCall.current)
     } catch (e) {
       setProblem(String(e))
     }
@@ -558,6 +585,49 @@ export function App({ backend }: { backend: Backend }) {
       }
     },
   }))
+  const ownCall = useRef("")
+  const carry = useCarry({
+    mode: settings.mode, clockMs,
+    whyNot: file !== null ? "A recording is open, so transmitting is off" : whyNotSend(settings, "text") ?? (!settings.running ? "Press Start first. Without receiving, nobody's answer is heard" : !isFt(settings.mode) ? "Only FT8 and FT4 contacts are carried through" : barred(radio?.contest?.id ?? "", settings.mode)),
+    me: async () => (ownCall.current = ((await backend.macros(null)).station.mycall ?? "").trim().toUpperCase()),
+    orderOf: ({ text, turn }) => orderOf({ ...settings, turn }, text, clockMs),
+    send: (order) => sender.send(order), stopSending: backend.stopSending, write,
+    onText: ({ to, text }) => setDraft({ to, text }),
+    onDone: (call) => {
+      if (given.current?.call === call) given.current.done = true
+      const contact = contactWith(decodes.rows, ownCall.current, call, settings.mode, radio?.connected && !radio.stale && radio.hz ? radio.hz : null, settings.contest !== null, Date.now())
+      if (contact) backend.draft(contact).catch((e) => setProblem(`Not opened in FathomLogger: ${String(e)}`))
+    },
+    onSaid: (text) => setNote({ text }), onProblem: setProblem,
+  })
+  carryNow.current = carry
+  // Another mode, source or dial is no place to go on.
+  const place = JSON.stringify([settings.mode, settings.contest, settings.running, settings.output, settings.secondDial, source, radio?.connected && radio.hz ? Math.round(radio.hz / 200) : null])
+  useEffect(() => () => carryNow.current.stop(), [place])
+  /** The Transmit button. One message, or the first of a contact. */
+  const transmitNow = useRef(backend.send)
+  transmitNow.current = async (order) => {
+    const said = readMessage(order.text)
+    const cq = /^\s*CQ\b/i.test(order.text)
+    if (isFt(settings.mode) && carry.on && (said || (cq && carry.repeat))) return carry.begin({ to: said?.to ?? "", text: order.text, turn: order.turn })
+    carry.stop()
+    return sender.send(order)
+  }
+  const [composing] = useState<Backend>(() => ({ ...sender, send: (order) => transmitNow.current(order) }))
+  // A call or an exchange that was clicked in the text of a typed mode.
+  const [clicked, setClicked] = useState<{ call: string; exchange: string; atMs: number } | null>(null)
+  const takeWord = (word: string, row: Row) => {
+    const what = wordOf(word)
+    const now = Date.now()
+    if (!what || (!("call" in what) && !clicked)) return
+    const next = "call" in what ? { call: what.call, exchange: "", atMs: now }
+      : { ...clicked!, exchange: clicked!.exchange && now - clicked!.atMs < JOIN_MS ? `${clicked!.exchange} ${what.exchange}` : what.exchange, atMs: now }
+    setClicked(next)
+    const mode = adifMode(row.mode)
+    // To the logger as well, while it is in a contest.
+    if (!radio?.contest || !radio.connected || radio.stale || !radio.hz || !mode || file !== null) return
+    backend.draft({ call: next.call, hz: radio.hz, mode, utcMs: now, note: "", exchangeRcvd: next.exchange }).catch((e) => setProblem(`Not opened in FathomLogger: ${String(e)}`))
+  }
   // Texts of other apps go out as this window would send them, while that is on.
   const nowReady = JSON.stringify(readyFor(settings, clockMs, file !== null))
   useEffect(() => {
@@ -690,7 +760,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {letters && <HellPanel mode={settings.mode} lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn above={isPacket(settings.mode) && <SsdvPanel pictures={packed} onSave={saveAs} onDelete={(key) => setPacked((all) => all.filter((p) => p.key !== key))} />} beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : !isFt(settings.mode) ? `${modeName(settings.mode)} is not shared with the station` : file !== null || settings.source === "test" ? "Not shared with the station" : unshared ? `Not shared with the station: ${unshared}` : "Shared with the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onTake={takeOffer} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn above={isPacket(settings.mode) && <SsdvPanel pictures={packed} onSave={saveAs} onDelete={(key) => setPacked((all) => all.filter((p) => p.key !== key))} />} beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : !isFt(settings.mode) ? `${modeName(settings.mode)} is not shared with the station` : file !== null || settings.source === "test" ? "Not shared with the station" : unshared ? `Not shared with the station: ${unshared}` : "Shared with the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onTake={takeOffer} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} carried={carry.on} onWord={takeWord} onSave={settings.mode === "pocsag" ? null : saveText} />}
     </>
   )
   return (
@@ -819,11 +889,11 @@ export function App({ backend }: { backend: Backend }) {
         </main>
       )}
       <Composer
-        backend={sender} stationChanges={open !== "settings"} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is open, so transmitting is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
+        backend={composing} clicked={clicked} stationChanges={open !== "settings"} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is open, so transmitting is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { power: beaconing ? { dbm: settings.powerDbm, onDbm: (powerDbm) => {
           change({ powerDbm })
           void writeBeacon(powerDbm)
-        }, onWrite: () => writeBeacon() } : null, contest: isFt(settings.mode) ? settings.contest : null, onContest: isFt(settings.mode) ? (contest) => change({ contest }) : null, turn: isJs8(settings.mode) ? null : settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        }, onWrite: () => writeBeacon() } : null, contest: isFt(settings.mode) ? settings.contest : null, onContest: isFt(settings.mode) ? (contest) => change({ contest }) : null, turn: isJs8(settings.mode) ? null : settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null), carry: isFt(settings.mode) ? carry : null, loggers: numbered ? radio?.contest?.exchange ?? "" : "" } : null}
         elsewhere={elsewhere}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
         follow={settings.loggerExchange} onFollow={() => change({ loggerExchange: !settings.loggerExchange })}
@@ -891,7 +961,7 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onTake, onClear, onAnswer, onSave }: {
+function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onTake, onClear, onAnswer, carried, onWord, onSave }: {
   /** The latest from each station, in WSPR. */
   /** Over the text. */
   above: ReactNode
@@ -927,6 +997,10 @@ function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decode
   elsewhere: RadioView["picked"]
   onClear: () => void
   onAnswer: (row: Row) => void
+  /** A click on a message begins a contact that goes on by itself. */
+  carried: boolean
+  /** A word of a typed mode was clicked. */
+  onWord: (word: string, row: Row) => void
 }) {
   const list = useRef<HTMLOListElement>(null)
   const follow = useRef(true)
@@ -1008,7 +1082,7 @@ function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decode
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
         {shown.map((row, n) => (
-          <DecodeRow key={row.key} row={row} away={(grid) => awayText(home, grid, units)} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} elsewhere={elsewhere && names(row.text, elsewhere.call) ? `Selected in ${appName(elsewhere.app)}` : undefined} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} onTake={onTake} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
+          <DecodeRow key={row.key} row={row} away={(grid) => awayText(home, grid, units)} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} elsewhere={elsewhere && names(row.text, elsewhere.call) ? `Selected in ${appName(elsewhere.app)}` : undefined} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} onTake={onTake} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} carried={carried} onWord={onWord} onSave={onSave} />
         ))}
       </ol>
       </>}
@@ -1039,11 +1113,25 @@ function PeriodBar({ mode, clockMs, onClock }: { mode: string; clockMs: number; 
   )
 }
 
+/** Received text whose calls and numbers can be clicked, and which can still be selected. */
+function Words({ text, onWord }: { text: string; onWord: (word: string) => void }) {
+  return text.split(/(\s+)/).map((word, n) => {
+    const what = wordOf(word)
+    return what ? (
+      <span
+        key={n} className={cn("cursor-pointer hover:underline", "call" in what && "decoration-dotted underline underline-offset-4")}
+        title={"call" in what ? "Work this station: fills in the call" : "Fill in as the exchange"}
+        onClick={() => !getSelection()?.toString() && onWord(word)}
+      >{word}</span>
+    ) : word
+  })
+}
+
 /** One message of a period, and the headings above them. */
 const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr_auto] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 const BEACON_ROW = "grid grid-cols-[5ch_3ch_4ch_4ch_5ch_1fr_5ch] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 
-function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, pinned, onHover, onPick, onTake, onPin, onAnswer }: { onTake: (offer: Offer) => void; /** How far a square is, in words. */ away: (grid: string) => string | null; /** Another app picked its station, in words. */ elsewhere?: string; onSave: ((text: string, title?: string) => void) | null; pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
+function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, pinned, onHover, onPick, onTake, onPin, onAnswer, carried, onWord }: { carried: boolean; onWord: (word: string, row: Row) => void; onTake: (offer: Offer) => void; /** How far a square is, in words. */ away: (grid: string) => string | null; /** Another app picked its station, in words. */ elsewhere?: string; onSave: ((text: string, title?: string) => void) | null; pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   if (row.kind === "announced") {
     const { offer } = row
@@ -1091,7 +1179,7 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
         <span className="text-right text-muted" title={out ? undefined : "Time offset (DT) in seconds"}>{out ? "" : signed(row.dtS!, 1)}</span>
         <span className="text-right text-muted" title="Audio frequency in Hz">{Math.round(row.hz!)}</span>
         {out || row.mode === "wspr" ? <span className="break-words">{row.text}</span> : (
-          <button type="button" title={elsewhere ? `Prepare a reply. ${elsewhere}` : "Prepare a reply"} className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
+          <button type="button" title={`${carried && isFt(row.mode) ? "Transmit a reply and carry the contact through" : "Prepare a reply"}${elsewhere ? `. ${elsewhere}` : ""}`} className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
         )}
         {how && <span className="text-muted" title={how.words} aria-label={how.words}>{how.marks}</span>}
       </li>
@@ -1119,7 +1207,7 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
           </span>
         )}
       </span>
-      <span className={cn("break-words whitespace-pre-wrap select-text", cq && "font-medium text-amber")}>{row.text}</span>
+      <span className={cn("break-words whitespace-pre-wrap select-text", cq && "font-medium text-amber")}>{row.kind === "text" && isOne(row.mode) ? <Words text={row.text} onWord={(word) => onWord(word, row)} /> : row.text}</span>
       {row.octets && (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer font-sans">Raw frame, {row.octets.length} bytes</summary>

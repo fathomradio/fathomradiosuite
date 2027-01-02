@@ -1,14 +1,13 @@
 //! What to say next in an ordinary contact.
 //!
-//! This only suggests a text. The operator chooses the message it answers and
-//! sends each one, so nothing here makes a contact.
+//! This only suggests a text. Who sends it, and whether one press carries a
+//! contact through, is decided elsewhere.
 
 use super::message::{is_grid, pack, unpack, CallBook};
 use crate::jt;
 
 /// What is exchanged in place of a report. Tables 1 and 2 of the QEX article
-/// give these their own forms. Numbers with a six character grid, the form for
-/// European VHF contests, are left to be written by hand.
+/// give these their own forms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Contest {
@@ -18,6 +17,9 @@ pub enum Contest {
     FieldDay,
     /// A report, and the state, province or a number: `CT` or `0012`.
     Roundup,
+    /// European VHF: a report, a serial number and the six character grid, in
+    /// a message of their own after both grids: `570007 JO22DB`.
+    EuVhf,
 }
 
 impl Contest {
@@ -33,7 +35,7 @@ impl Contest {
 
     fn cq_word(self) -> &'static str {
         match self {
-            Self::Grid => "TEST",
+            Self::Grid | Self::EuVhf => "TEST",
             Self::FieldDay => "FD",
             Self::Roundup => "RU",
         }
@@ -54,6 +56,8 @@ pub struct Station {
     call: String,
     /// The first four characters.
     grid: Option<String>,
+    /// All six, where they are known.
+    place: Option<String>,
     /// The contest that is on, for a CQ and for what follows it.
     contest: Option<Contest>,
     /// What this station sends in it.
@@ -71,10 +75,12 @@ impl Station {
         if call.is_empty() {
             return Err("set your callsign first".into());
         }
-        let grid: String = grid.trim().to_uppercase().chars().take(4).collect();
+        let place: String = grid.trim().to_uppercase().chars().take(6).collect();
+        let grid: String = place.chars().take(4).collect();
         let station = Self {
             call,
             grid: (grid.len() == 4).then_some(grid),
+            place: is_grid(&place, 6).then_some(place),
             contest: None,
             exchange: None,
             slow: false,
@@ -151,6 +157,19 @@ impl Station {
                 let strength = 2.0 + ((snr_db + 24.0) / 4.0).clamp(0.0, 7.0).round();
                 Ok(format!("5{strength}9 {own}"))
             }
+            Contest::EuVhf => {
+                let place = self.place.as_deref();
+                let place = place.ok_or("this contest needs all six characters of your grid")?;
+                // The number is the first word of digits, whatever else is exchanged.
+                let digits = |word: &&str| word.bytes().all(|b| b.is_ascii_digit());
+                let number = own.and_then(|own| own.split(' ').find(digits));
+                let number: u16 = number
+                    .and_then(|n| n.parse().ok())
+                    .filter(|n| (1..=2_047).contains(n))
+                    .ok_or("set your serial number first, from 1 to 2047")?;
+                let strength = 2.0 + ((snr_db + 24.0) / 4.0).clamp(0.0, 7.0).round();
+                Ok(format!("5{strength}{number:04} {place}"))
+            }
         }
     }
 
@@ -180,6 +199,8 @@ impl Station {
             let to = plain(first.ok_or("this CQ has no callsign")?);
             let asked = words.get(1).and_then(|word| Contest::of_cq(word));
             return match asked.or(self.contest).filter(|_| !self.slow) {
+                // Both grids come before the numbers there.
+                Some(Contest::EuVhf) => self.answer(to, &[&self.sends(Contest::Grid, snr_db)?]),
                 Some(contest) => self.answer(to, &[&self.sends(contest, snr_db)?]),
                 None => self.answer(to, &[self.grid.as_deref().unwrap_or(""), ""]),
             };
@@ -243,6 +264,7 @@ impl Station {
                     format!("{to} {me} {end}"),
                     format!("{to} <{me}> {end}"),
                     format!("<{to}> {me} {end}"),
+                    format!("<{to}> <{me}> {end}"),
                 ]
             })
             .collect();
@@ -260,12 +282,20 @@ impl Station {
 
 /// The contest whose form `rest` has, and whether it confirms an exchange.
 fn form_of(to: &str, from: &str, rest: &[&str]) -> Option<(Contest, bool)> {
-    let bits = pack(&format!("{to} {from} {}", rest.join(" "))).ok()?;
-    let contest = match (bits & 0b111, bits >> 3 & 0b111) {
-        (0, 3 | 4) => Contest::FieldDay,
-        (3, _) => Contest::Roundup,
-        _ => return None,
-    };
+    let rest_words = rest.join(" ");
+    let bits = [
+        format!("{to} {from} {rest_words}"),
+        format!("<{to}> <{from}> {rest_words}"),
+    ];
+    let contest = bits.iter().find_map(|text| {
+        let bits = pack(text).ok()?;
+        match (bits & 0b111, bits >> 3 & 0b111) {
+            (0, 3 | 4) => Some(Contest::FieldDay),
+            (3, _) => Some(Contest::Roundup),
+            (5, _) => Some(Contest::EuVhf),
+            _ => None,
+        }
+    })?;
     Some((contest, rest.first() == Some(&"R")))
 }
 
@@ -447,6 +477,33 @@ mod tests {
             // The one that answers follows the CQ, whatever is set there.
             let said = contact(&one, &other.clone().in_contest(None, theirs));
             assert_eq!(said[..4], expected, "{contest:?}");
+        }
+    }
+
+    #[test]
+    fn european_vhf_has_numbers_after_both_grids() {
+        let one = Station::new("K1ABC", "FN31PR").unwrap();
+        let other = Station::new("K1ABD", "FN42aa").unwrap();
+        let one = one.in_contest(Some(Contest::EuVhf), "007 FN31PR");
+        let other = other.in_contest(Some(Contest::EuVhf), "12");
+        let said = contact(&one, &other);
+        let expected = [
+            "CQ TEST K1ABC FN31",
+            "K1ABC K1ABD FN42",
+            "<K1ABD> <K1ABC> 570007 FN31PR",
+            "<K1ABC> <K1ABD> R 570012 FN42AA",
+            "K1ABD K1ABC RR73",
+        ];
+        assert_eq!(said[..5], expected);
+        for (grid, own, why) in [
+            ("FN31", "7", "six"),
+            ("FN31PR", "", "serial"),
+            ("FN31PR", "2048", "serial"),
+        ] {
+            let me = Station::new("K1ABC", grid).unwrap();
+            let got = me.in_contest(Some(Contest::EuVhf), own);
+            let got = got.reply("K1ABC K1ABD FN42", 0.0).unwrap_err();
+            assert!(got.contains(why), "{got}");
         }
     }
 

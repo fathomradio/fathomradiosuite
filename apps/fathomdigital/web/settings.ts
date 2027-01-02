@@ -211,7 +211,7 @@ export const DEPTHS: { id: Depth; name: string }[] = [
 ]
 
 export const CONTESTS: { id: Contest; name: string }[] = [
-  { id: "grid", name: "Grid contest" }, { id: "field_day", name: "Field Day" }, { id: "roundup", name: "Roundup" },
+  { id: "grid", name: "Grid contest" }, { id: "field_day", name: "Field Day" }, { id: "roundup", name: "Roundup" }, { id: "eu_vhf", name: "European VHF" },
 ]
 
 /** Darkest and span choices for the waterfall, in decibels. */

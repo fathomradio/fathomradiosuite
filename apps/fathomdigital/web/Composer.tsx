@@ -14,7 +14,9 @@ export type Progress = { seconds: number; endsAt: number; through: string } | { 
 const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["grid", "Grid"]] as const
 
 /** The row at the bottom. Text is sent by its Send button, and for other apps of the station while the operator turned that on here. */
-export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot, orderOf, periods, log, follow, onFollow, taking, onTake, progress, now, onSave, onProblem }: {
+export function Composer({ clicked, stationChanges, elsewhere, backend, pictures, whyNot, orderOf, periods, log, follow, onFollow, taking, onTake, progress, now, onSave, onProblem }: {
+  /** A call and exchange that were clicked in received text. */
+  clicked: { call: string; exchange: string } | null
   /** The station that is picked in another app, to put into an empty contact. */
   elsewhere: { call: string } | null
   /** Settings closed, so the station's details are read again. */
@@ -25,7 +27,7 @@ export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot,
   whyNot: (text: string) => string | null
   orderOf: (text: string) => Order | null
   /** For modes with periods: the periods to send in, and a message to start from. */
-  periods: { /** For WSPR: the power our message names. */ power: { dbm: number; onDbm: (dbm: number) => void; onWrite: () => void } | null; contest: Contest | null; /** Null in modes without contests. */ onContest: ((contest: Contest | null) => void) | null; /** Null in JS8, whose stations send whenever they like. */ turn: Turn | null; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
+  periods: { /** For WSPR: the power our message names. */ power: { dbm: number; onDbm: (dbm: number) => void; onWrite: () => void } | null; contest: Contest | null; /** Null in modes without contests. */ onContest: ((contest: Contest | null) => void) | null; /** Null in JS8, whose stations send whenever they like. */ turn: Turn | null; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void; /** One press for a whole contact. Null where there is none. */ carry: { on: boolean; repeat: boolean; words: string; setOn: (on: boolean) => void; setRepeat: (on: boolean) => void; stop: () => void } | null; /** The logger's exchange, for contests that need more than the grid. */ loggers: string } | null
   /** What a contact is logged from. The dial is null while it is not known. */
   log: { rows: Row[]; mode: string; dialHz: number | null; contest: { id: string; exchange: string } | null }
   /** The exchange is the one the logger sends, but in FT8 and FT4. */
@@ -89,6 +91,13 @@ export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot,
       return { ...old, call: elsewhere.call }
     })
   }, [elsewhere])
+
+  useEffect(() => {
+    if (!clicked) return
+    filled.current = clicked.call
+    setContact((old) => (old.call === clicked.call ? old : { call: clicked.call }))
+    setCopied(clicked.exchange)
+  }, [clicked])
 
   const why = whyNot(text)
   const anonymous = why ? null : unnamed(text, macros.station.mycall)
@@ -161,6 +170,9 @@ export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot,
             <option value="">No contest</option>
             {CONTESTS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>}
+          {periods.carry && <Button size="sm" variant={periods.carry.on ? "default" : "ghost"} aria-pressed={periods.carry.on} title="Click a message, or press Transmit, and the usual messages go to that one station until the contact is complete or it does not answer 5 times. Esc stops. Always off when the app starts." onClick={() => periods.carry?.setOn(!periods.carry.on)}>One press per contact</Button>}
+          {periods.carry?.on && <Button size="sm" variant={periods.carry.repeat ? "default" : "ghost"} aria-pressed={periods.carry.repeat} title="Transmit repeats your CQ until stations answer, at most 20 times. Click the station you want to work, and the CQ goes on after the contact. Stay at the radio." onClick={() => periods.carry?.setRepeat(!periods.carry.repeat)}>Repeat CQ</Button>}
+          {periods.loggers && <Button size="sm" variant={follow ? "default" : "ghost"} aria-pressed={follow} title="Replies use the exchange from FathomLogger, which counts up with each contact. A station keeps the one it got." onClick={onFollow}>{follow ? `Exchange ${periods.loggers}` : "Use FathomLogger's exchange"}</Button>}
         </>
       ) : (
       <>
@@ -180,9 +192,9 @@ export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot,
       )}
       {!pictures && adif && <Button size="sm" variant="ghost" disabled={whyNoLog !== null} title={whyNoLog ?? `Open ${partner} in FathomLogger, with the exchange. Check it and save it there.`} onClick={logIt}>{logged ? `${logged} opened` : "Log contact…"}</Button>}
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit messages…</Button>
-      <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Lets paired phones and computers transmit through this station, with the current mode and frequency. Always off when the app starts." onClick={onTake}>{taking ? "Stop remote transmitting" : "Allow remote transmitting"}</Button>
+      <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Lets FathomLogger's function keys, paired phones and computers transmit through this station, with the current mode and frequency. Always off when the app starts." onClick={onTake}>{taking ? "Stop remote transmitting" : "Allow remote transmitting"}</Button>
       {!pictures && !periods && log.contest?.exchange && <Button size="sm" variant={follow ? "default" : "ghost"} aria-pressed={follow} title="Messages with {myexchange} use the exchange from FathomLogger, which counts up with each contact. A station gets the same one until you press New contact." onClick={onFollow}>{follow ? `Exchange ${exchange}` : "Use FathomLogger's exchange"}</Button>}
-      {!pictures && !follows && other && <Button size="sm" variant="ghost" title={`FathomLogger uses this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
+      {!pictures && !follows && !(periods?.loggers && follow) && other && <Button size="sm" variant="ghost" title={`FathomLogger uses this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
       {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
       {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general message. Received forms are here too" : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `ICS 213 form… (${forms.length} received)` : "ICS 213 form…"}</Button>}
       {pictures ? <p className="text-xs text-muted">Cards use your callsign and grid square from Settings.</p> : <div className="flex min-w-[min(20rem,100%)] flex-1 items-center gap-2">
@@ -200,8 +212,10 @@ export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot,
       <span role="status" className={cn("max-w-40 text-xs", progress ? "text-amber" : "text-muted")}>
         {progress === "asking" ? "Waiting for the transmitter…" : wait !== null ? `Starts in ${wait} s` : left !== null ? <span title={through}>Transmitting, {left} s left</span> : why && text.trim() ? why : anonymous ? <span className="text-amber">{anonymous}</span> : ""}
       </span>
+      {periods?.carry?.words && <span role="status" className="max-w-56 text-xs">{periods.carry.words}</span>}
+      {!progress && periods?.carry?.words && <Button variant="outline" title="Esc" onClick={periods.carry.stop}>Stop</Button>}
       {progress ? (
-        <Button variant="outline" title="Esc" onClick={() => backend.stopSending().catch(fail)}>{wait === null ? "Stop transmitting" : "Cancel"}</Button>
+        <Button variant="outline" title="Esc" onClick={() => { periods?.carry?.stop(); backend.stopSending().catch(fail) }}>{wait === null ? "Stop transmitting" : "Cancel"}</Button>
       ) : (
         <Button disabled={why !== null} title={why ?? (periods?.turn === null ? "Ctrl+Enter. Transmits from the next period on. Long text takes several periods without a break." : periods ? "Ctrl+Enter. Transmits once, in the next matching period." : "Ctrl+Enter")} onClick={send}>Transmit</Button>
       )}
@@ -249,7 +263,7 @@ function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change
             onBlur={(e) => e.target.value.trim() !== (macros.station.myexchange ?? "") && change({ op: "station", field: "myexchange", value: e.target.value })}
           />
         </label>
-        <p className="text-xs text-muted">For FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. Change a serial number after each contact. In other modes the exchange can come from FathomLogger, which counts up for you.</p>
+        <p className="text-xs text-muted">For FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. 007 for European VHF, whose grid needs all six characters. The exchange can also come from FathomLogger, which counts up for you. Otherwise change a serial number after each contact.</p>
         <p className="text-xs text-muted">Your callsign, grid square and name are in Settings, under Station.</p>
       </section>
       <form

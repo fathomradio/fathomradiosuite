@@ -96,7 +96,7 @@ impl Expected {
             let form = match self.contest {
                 Some(Contest::FieldDay) => Some(("1A CT", FIELD_DAY)),
                 Some(Contest::Roundup) => Some(("599 CT", ROUNDUP)),
-                Some(Contest::Grid) | None => None,
+                Some(Contest::Grid | Contest::EuVhf) | None => None,
             };
             if let Some((example, mask)) = form {
                 let bits = pack(&format!("{mine} {other} {example}")).ok();

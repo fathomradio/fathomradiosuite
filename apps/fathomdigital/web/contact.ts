@@ -2,6 +2,7 @@
 // the list, never made up: what was not received stays empty.
 
 import type { Row } from "./decodes.ts"
+import type { Contact } from "./api.ts"
 import { isJs8, PERIOD } from "./settings.ts"
 
 /** One side's message to the other, without the two callsigns. */
@@ -29,6 +30,9 @@ function exchangeOf(list: Said[]): string {
     const words = rest[0] === "R" ? rest.slice(1) : rest
     if (words.length === 1 && isGrid(words[0]!)) return words[0]!
     if (words.length !== 2) continue
+    // European VHF: the report is in front of the serial number.
+    const numbered = /^5[2-9](\d{4})$/.exec(words[0]!)
+    if (numbered) return `${String(Number(numbered[1])).padStart(3, "0")} ${words[1]!}`
     // A roundup's strength is a report. The logger has its own place for one.
     return /^5[2-9]9$/.test(words[0]!) ? words[1]! : words.join(" ")
   }
@@ -69,6 +73,30 @@ export function exchanged(rows: Row[], own: string, call: string, contest: boole
     note: [out && `Report sent ${out}`, back && `received ${back}`].filter(Boolean).join(", "),
   }
 }
+
+/** A contact in FT8 or FT4 for the logger, or null while the dial or the mode is not known. */
+export function contactWith(rows: Row[], own: string, call: string, mode: string, dialHz: number | null, contest: boolean, now: number): Contact | null {
+  const adif = adifMode(mode)
+  if (dialHz === null || !adif) return null
+  const heard = exchanged(rows, own, call, contest, now)
+  return { call, hz: dialHz, mode: adif, utcMs: heard.atMs ?? now, grid: heard.grid, note: heard.note, exchangeSent: heard.sent, exchangeRcvd: heard.rcvd }
+}
+
+const CALL = /^(?:[A-Z0-9]{1,4}\/)?(?:[A-Z]{1,2}|[A-Z]\d|\d[A-Z]{1,2})\d{1,4}[A-Z]{1,5}(?:\/[A-Z0-9]{1,4})*$/
+const PLACE = /^[A-R]{2}\d{2}([A-X]{2})?$/
+
+/** What a word of received text may be for a contact. Null for words that are neither. */
+export function wordOf(word: string): { call: string } | { exchange: string } | null {
+  const plain = word.toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, "")
+  if (CALL.test(plain) && !PLACE.test(plain)) return { call: plain }
+  // `599` is the report, and `599012` has the number behind it.
+  const rest = plain.replace(/^5[1-9N][9N](?=.)/, "").replace(/^-/, "")
+  if (!/^[A-Z0-9/-]{1,10}$/.test(rest) || /^5[1-9]9$/.test(plain) || ["DE", "CQ", "TEST", "TU", "QRZ", "K", "AGN", "BK"].includes(rest)) return null
+  return { exchange: rest }
+}
+
+/** Words clicked shortly after each other are one exchange, such as `14 CT`. */
+export const JOIN_MS = 4_000
 
 /** The message names this station. */
 export const names = (text: string, call: string) => call !== "" && text.toUpperCase().split(/[\s<>;]+/).includes(call)
