@@ -1042,7 +1042,10 @@ async function choices() {
 function kinds() {
   const kind = $("connect-kind").value;
   $("connect-found").hidden = kind !== "managed" || !$("found").childElementCount;
-  $("connect-managed").hidden = $("connect-more").hidden = $("connect-try").hidden = kind !== "managed";
+  $("connect-more").hidden = $("connect-model-label").hidden = kind !== "managed";
+  $("connect-managed").hidden = kind !== "managed" && kind !== "kenwood";
+  $("connect-try").hidden = kind === "rigctld" || kind === "none";
+  $("connect-xmlrpc").hidden = kind !== "xml_rpc";
   $("connect-rigctld").hidden = kind !== "rigctld";
 }
 $("connect-kind").addEventListener("change", kinds);
@@ -1059,11 +1062,14 @@ function wantedRadio() {
   const kind = $("connect-kind").value;
   if (kind === "none") return { kind };
   if (kind === "rigctld") return { kind, at: $("connect-at").value, password: $("connect-password").value };
+  if (kind === "xml_rpc") return { kind, at: $("connect-xmlrpc-at").value };
+  const baud = Number($("connect-baud").value) || null;
+  if (kind === "kenwood") return $("connect-port").value.trim() ? { kind, port: $("connect-port").value, baud } : "Choose a port";
   const typed = $("connect-model").value.trim();
   const model = models.find(([id, name]) => name === typed || String(id) === typed);
   if (!model) return "Choose a model from the list";
   const line = [...document.querySelectorAll("[data-line]")].filter((s) => s.value).map((s) => `${s.dataset.line}=${s.value}`);
-  return { kind, model: model[0], port: $("connect-port").value, baud: Number($("connect-baud").value) || null, civ: $("connect-civ").value, line: line.join(",") };
+  return { kind, model: model[0], port: $("connect-port").value, baud, civ: $("connect-civ").value, line: line.join(","), extra: $("connect-extra").value };
 }
 
 let trying = false;
@@ -1086,7 +1092,7 @@ async function tryRadio() {
       const got = await fetch("try", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ radio: { ...radio, baud } }),
+        body: JSON.stringify({ radio: radio.kind === "xml_rpc" ? radio : { ...radio, baud } }),
         signal: AbortSignal.timeout(40_000),
       });
       if (got.ok) {

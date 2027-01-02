@@ -471,6 +471,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut civ_address = None;
     let mut line = None;
     let mut key_by = None;
+    let mut hamlib_set = None;
     let mut manage = false;
     let mut model = None;
     let mut device = None;
@@ -542,6 +543,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 )
             }
             "--line" => line = Some(line_settings(&value(&args, &mut index, arg)?)?),
+            "--hamlib-set" => {
+                hamlib_set = Some(hamlib_settings(&value(&args, &mut index, arg)?)?);
+            }
             "--key-by" => key_by = Some(key_by_line(&value(&args, &mut index, arg)?)?),
             "--data-mode" => config.data_mode = value(&args, &mut index, arg)?.parse()?,
             "--listen" => config.listen = parse_addr(&value(&args, &mut index, "--listen")?)?,
@@ -799,9 +803,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             _ => return Err("--gps-grid needs --gps".into()),
         }
     }
-    if !manage && (line.is_some() || key_by.is_some()) {
+    if !manage && (line.is_some() || key_by.is_some() || hamlib_set.is_some()) {
         return Err(
-            "--line and --key-by need --manage-rigctld: the program that opens the port sets it up"
+            "--line, --key-by and --hamlib-set need --manage-rigctld: the program that opens the port sets it up"
                 .into(),
         );
     }
@@ -885,6 +889,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             extra: line
                 .iter()
                 .map(|(name, value)| format!("{name}={value}"))
+                .chain(hamlib_set)
                 .collect::<Vec<_>>()
                 .join(","),
             port: rigctld_port.unwrap_or(RigctldConfig::default().port),
@@ -918,8 +923,8 @@ const LINE: [(&str, &str, &[&str]); 6] = [
         "serial_handshake",
         &["None", "XONXOFF", "Hardware"],
     ),
-    ("rts", "rts_state", &["ON", "OFF"]),
-    ("dtr", "dtr_state", &["ON", "OFF"]),
+    ("rts", "rts_state", &["ON", "OFF", "Unset"]),
+    ("dtr", "dtr_state", &["ON", "OFF", "Unset"]),
 ];
 
 /// `stop=2,handshake=None,rts=OFF` as Hamlib's settings.
@@ -944,15 +949,63 @@ fn line_settings(text: &str) -> Result<Vec<(&'static str, String)>, String> {
     Ok(all)
 }
 
-/// `CAT`, `RTS` or `DTR`, the last two also with a port of their own:
-/// `RTS:/dev/ttyUSB1`.
+/// Hamlib's own settings for a radio, as `name=value,name=value`. One with an
+/// option of its own is refused, and so is one that opens a file or the
+/// network.
+fn hamlib_settings(text: &str) -> Result<String, String> {
+    let pairs = RigctldConfig {
+        extra: text.into(),
+        ..RigctldConfig::default()
+    }
+    .conf_pairs()
+    .map_err(|err| format!("--hamlib-set: {err}"))?;
+    if pairs.is_empty() {
+        return Err("--hamlib-set is NAME=VALUE, such as post_write_delay=5".into());
+    }
+    let mut all: Vec<(String, String)> = Vec::new();
+    for (name, value) in pairs {
+        let name = name.to_ascii_lowercase();
+        let own = match name.as_str() {
+            "civaddr" => Some("--civ-address"),
+            "serial_speed" => Some("--baud"),
+            "ptt_type" | "ptt_pathname" => Some("--key-by"),
+            "rig_pathname" => Some("--device"),
+            _ if LINE.iter().any(|(_, setting, _)| *setting == name) => Some("--line"),
+            _ => None,
+        };
+        if let Some(own) = own {
+            return Err(format!("{name} is set with {own}"));
+        }
+        if name.contains("pathname") || name.contains("multicast") {
+            return Err(format!("--hamlib-set does not set {name}"));
+        }
+        if value.is_empty() || value.chars().any(char::is_control) {
+            return Err(format!("{name} needs a value"));
+        }
+        if all.iter().any(|(there, _)| *there == name) {
+            return Err(format!("{name} is there twice"));
+        }
+        all.push((name, value));
+    }
+    let all: Vec<_> = all.iter().map(|(n, v)| format!("{n}={v}")).collect();
+    Ok(all.join(","))
+}
+
+/// `CAT`, or what else keys the radio and where: `RTS` and `DTR` also without
+/// a port of their own, `CM108:/dev/hidraw0`, `GPIO:17`, `GPION:17` for a pin
+/// that is low to key, and `PARALLEL:/dev/parport0`.
 fn key_by_line(text: &str) -> Result<(String, String), String> {
     let (how, port) = text.split_once(':').unwrap_or((text, ""));
     let how = how.trim().to_ascii_uppercase();
     match (how.as_str(), port.trim()) {
         ("CAT", "") => Ok(("RIG".into(), String::new())),
         ("RTS" | "DTR", port) => Ok((how, port.into())),
-        _ => Err("--key-by is CAT, RTS, DTR, RTS:PORT or DTR:PORT".into()),
+        ("GPIO" | "GPION", pin) if pin.parse::<u16>().is_ok() => Ok((how, pin.into())),
+        ("CM108" | "PARALLEL", port) if !port.is_empty() => Ok((how, port.into())),
+        _ => Err(
+            "--key-by is CAT, RTS, DTR, RTS:PORT, DTR:PORT, CM108:DEVICE, GPIO:PIN, GPION:PIN or PARALLEL:DEVICE"
+                .into(),
+        ),
     }
 }
 
@@ -1172,7 +1225,10 @@ Transmitting:
   --max-key-ms N       Longest transmission in milliseconds. Default 120000
   --key-by HOW         How --manage-rigctld switches to transmit: CAT, RTS or
                        DTR, or RTS:PORT or DTR:PORT for a separate serial port.
-                       Default is the Hamlib setting for the model
+                       Also CM108:/dev/hidraw0 for a USB sound device with a
+                       transmit pin, GPIO:17 or GPION:17 for a pin of a small
+                       computer, and PARALLEL:DEVICE. Default is the Hamlib
+                       setting for the model
   --interlock WIRE     Transmit only while a serial input line is on, such as
                        Amplifier=CTS:/dev/ttyUSB1. Also DSR: and DCD:. Can be
                        repeated
@@ -1361,6 +1417,20 @@ mod tests {
                 .unwrap()
                 .contains("-P RTS -p /dev/y")
         );
+        for (how, args) in [
+            ("CM108:/dev/hidraw0", "-P CM108 -p /dev/hidraw0"),
+            ("gpio:17", "-P GPIO -p 17"),
+            ("GPION:17", "-P GPION -p 17"),
+            ("PARALLEL:/dev/parport0", "-P PARALLEL -p /dev/parport0"),
+        ] {
+            let all = rigctld(&format!("--key-by {how}")).unwrap();
+            assert!(all.contains(args), "{all}");
+        }
+        assert!(
+            rigctld("--line rts=unset --hamlib-set post_write_delay=5,ptt_bitnum=3")
+                .unwrap()
+                .ends_with("--set-conf=rts_state=Unset,post_write_delay=5,ptt_bitnum=3")
+        );
         assert!(!rigctld("").unwrap().contains("-P"));
         for bad in [
             "--line stop",
@@ -1368,6 +1438,14 @@ mod tests {
             "--line stop=1,stop=2",
             "--line rts=off,ptt_type=RTS",
             "--key-by VOX",
+            "--key-by CM108",
+            "--key-by GPIO:x",
+            "--hamlib-set retry",
+            "--hamlib-set ptt_type=RTS",
+            "--hamlib-set rts_state=ON",
+            "--hamlib-set multicast_data_addr=224.0.0.1",
+            "--hamlib-set dcd_pathname=/x",
+            "--hamlib-set retry=1,retry=2",
             "--key-by CAT:/dev/y",
             "--key-by RTS --line handshake=hardware",
             "--key-by RTS --line rts=off",

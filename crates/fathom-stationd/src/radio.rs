@@ -361,10 +361,9 @@ impl Radio {
                 Ok(self.snap.clone())
             }
             Kind::XmlRpc(radio) => {
-                radio.set_frequency_hz(freq_hz as f64)?;
+                radio.tune(freq_hz as f64, mode)?;
                 self.snap.freq_hz = freq_hz;
                 if let Some(mode) = mode {
-                    radio.set_mode(mode)?;
                     self.snap.mode = mode.to_string();
                 }
                 Ok(self.snap.clone())
@@ -986,6 +985,9 @@ pub(crate) fn keyed_by(config: &Config) -> String {
         Backend::ManagedRigctld(rigctld) => match rigctld.ptt_type.to_uppercase().as_str() {
             "RTS" => "the RTS line",
             "DTR" => "the DTR line",
+            "CM108" => "a CM108 sound device",
+            "GPIO" | "GPION" => "a GPIO pin",
+            "PARALLEL" => "the parallel port",
             _ => "a command to the radio",
         },
         Backend::Rigctld { .. } => "rigctld, as it was started",

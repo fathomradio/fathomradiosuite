@@ -814,7 +814,8 @@ async fn recent_audio_can_be_copied_again_by_the_page_and_spots_nothing() {
     assert_eq!(about["clips"].as_array().unwrap().len(), 1);
     assert_eq!(about["clips"][0]["tune"]["dialKhz"], 7_030.0);
     let band = load_offline(&body[line + 1..], "wav", rate).unwrap();
-    let copy = fathom_core::analyze_audio(&band.samples, band.sample_rate, &AnalyzeOptions::default());
+    let copy =
+        fathom_core::analyze_audio(&band.samples, band.sample_rate, &AnalyzeOptions::default());
     assert!(
         copy.channels.iter().any(|c| c.text.contains("K1ABC")),
         "{:?}",

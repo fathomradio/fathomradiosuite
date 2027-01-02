@@ -4,9 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use fathom_core::{
-    load_offline, resample_linear, score_practice, PracticeCopy,
-};
+use fathom_core::{load_offline, resample_linear, score_practice, PracticeCopy};
 use serde::Deserialize;
 
 #[derive(Clone, Debug)]

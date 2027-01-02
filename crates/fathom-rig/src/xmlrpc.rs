@@ -156,6 +156,40 @@ fn tag_text(xml: &str, tag: &str) -> Option<String> {
     Some(xml[start..end].to_string())
 }
 
+/// Every text in a list of values.
+fn all_values(xml: &str) -> Vec<String> {
+    xml.split("<value>")
+        .skip(1)
+        .filter_map(|rest| {
+            let text = rest.split("</value>").next()?.trim();
+            let text = text
+                .strip_prefix("<string>")
+                .and_then(|text| text.strip_suffix("</string>"))
+                .unwrap_or(text);
+            (!text.is_empty() && !text.contains('<')).then(|| xml_unescape(text))
+        })
+        .collect()
+}
+
+/// One name for a mode that makers call differently. Another is kept, in
+/// capitals.
+fn mode_name(raw: &str) -> String {
+    let mode = raw.trim().to_ascii_uppercase();
+    let same =
+        match mode.as_str() {
+            "" => "UNKNOWN",
+            "CWU" | "CW-U" => "CW",
+            "CW-R" | "CW_R" | "CWL" | "CW-L" => "CWR",
+            "RTTY-R" | "RTTY_R" => "RTTYR",
+            "PKT-USB" | "USB-D" | "USBD" | "USB-DATA" | "D-USB" | "DATA-U" | "DATA-USB"
+            | "DIGU" => "PKTUSB",
+            "PKT-LSB" | "LSB-D" | "LSBD" | "LSB-DATA" | "D-LSB" | "DATA-L" | "DATA-LSB"
+            | "DIGL" => "PKTLSB",
+            other => return other.to_string(),
+        };
+    same.to_string()
+}
+
 fn untyped_value(xml: &str) -> Option<&str> {
     let start = xml.find("<value>")? + "<value>".len();
     let rest = xml[start..].trim_start();
@@ -260,6 +294,10 @@ impl XmlRpcCat {
     /// One call. On a connection that the server closed it is made once more
     /// on a new one, unless it would key the radio.
     fn call(&mut self, method: &str, param: Option<XmlParam<'_>>) -> Result<String, String> {
+        xml_value(&self.call_xml(method, param)?)
+    }
+
+    fn call_xml(&mut self, method: &str, param: Option<XmlParam<'_>>) -> Result<String, String> {
         let keys = method == "rig.set_ptt" && !matches!(param, Some(XmlParam::Int(0)));
         let mut again = self.stream.is_some() && !keys;
         loop {
@@ -270,7 +308,7 @@ impl XmlRpcCat {
             match exchange(&mut stream, method, param) {
                 Ok(xml) => {
                     self.stream = Some(stream);
-                    return xml_value(&xml);
+                    return Ok(xml);
                 }
                 Err(err) if again && !is_wait(&err) => again = false,
                 Err(err) => return Err(err.to_string()),
@@ -313,23 +351,55 @@ impl XmlRpcCat {
         Ok(())
     }
 
-    /// Current mode name.
+    /// Current mode, by the name the suite uses for it. The server has the
+    /// names of the radio's maker, such as `CW-R` or `USB-D`.
     ///
     /// # Errors
     ///
     /// The server rejected the call.
     pub fn mode(&mut self) -> Result<String, String> {
-        Ok(self.call("rig.get_mode", None)?.trim().to_string())
+        Ok(mode_name(&self.call("rig.get_mode", None)?))
     }
 
-    /// Set the mode name.
+    /// Set the mode. The server is sent its own name for it.
     ///
     /// # Errors
     ///
-    /// The server rejected the call.
+    /// The radio has no such mode, or the server rejected the call.
     pub fn set_mode(&mut self, mode: &str) -> Result<(), String> {
-        self.call("rig.set_mode", Some(XmlParam::String(mode)))?;
+        let name = self.own_name(mode)?;
+        self.call("rig.set_mode", Some(XmlParam::String(&name)))?;
         Ok(())
+    }
+
+    /// Set the dial, then the mode when one is given. A mode that the radio
+    /// does not have is refused before the dial moves.
+    ///
+    /// # Errors
+    ///
+    /// The radio has no such mode, or the server rejected a call.
+    pub fn tune(&mut self, hz: f64, mode: Option<&str>) -> Result<(), String> {
+        let name = mode.map(|mode| self.own_name(mode)).transpose()?;
+        self.set_frequency_hz(hz)?;
+        if let Some(name) = name {
+            self.call("rig.set_mode", Some(XmlParam::String(&name)))?;
+        }
+        Ok(())
+    }
+
+    /// The server's name for `mode`. One without a list gets it as it is.
+    fn own_name(&mut self, mode: &str) -> Result<String, String> {
+        let list = match self.call_xml("rig.get_modes", None)? {
+            xml if xml.contains("<fault>") => Vec::new(),
+            xml => all_values(&xml),
+        };
+        if list.is_empty() || list.iter().any(|own| own == mode) {
+            return Ok(mode.into());
+        }
+        let wanted = mode_name(mode);
+        list.into_iter()
+            .find(|own| mode_name(own) == wanted)
+            .ok_or_else(|| format!("the radio has no mode {mode}"))
     }
 
     /// Radio description.
@@ -466,10 +536,46 @@ mod tests {
         let mut radio = XmlRpcCat::connect(addr).unwrap();
         radio.arm_transmit();
         radio.frequency_hz().unwrap();
-        radio.set_mode("CW").unwrap();
+        radio.mode().unwrap();
         radio.set_ptt(false).unwrap();
         let asked = server.join().unwrap();
-        assert_eq!(asked, ["rig.get_vfo", "rig.set_mode", "rig.set_ptt"]);
+        assert_eq!(asked, ["rig.get_vfo", "rig.get_mode", "rig.set_ptt"]);
+    }
+
+    #[test]
+    fn a_mode_goes_to_the_server_by_its_own_name() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut sent = Vec::new();
+            let mut buf = [0u8; 2048];
+            while let Ok(n @ 1..) = stream.read(&mut buf) {
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let method = tag_text(&request, "methodName").unwrap_or_default();
+                let body = match method.as_str() {
+                    "rig.get_modes" => "<params><param><value><array><data><value>USB</value><value><string>CW-R</string></value><value>USB-D</value></data></array></value></param></params>",
+                    "rig.get_mode" => "<value>CW-R</value>",
+                    _ => "<value><i4>0</i4></value>",
+                };
+                if method.starts_with("rig.set") {
+                    let value = tag_text(&request, "string").or(tag_text(&request, "double"));
+                    sent.push(value.unwrap_or_default());
+                }
+                let length = body.len();
+                let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}");
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+            sent
+        });
+        let mut radio = XmlRpcCat::connect(addr).unwrap();
+        radio.tune(7_030_000.0, Some("CWR")).unwrap();
+        radio.set_mode("PKTUSB").unwrap();
+        assert_eq!(radio.mode().unwrap(), "CWR");
+        // The dial does not move for a mode that is not there.
+        assert!(radio.tune(14_030_000.0, Some("FM")).is_err());
+        drop(radio);
+        assert_eq!(server.join().unwrap(), ["7030000", "CW-R", "USB-D"]);
     }
 
     #[test]
