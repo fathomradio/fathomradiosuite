@@ -7,8 +7,7 @@ publish = false
 repository.workspace = true
 description = "Baseband numeric helpers for the FathomModem modem."
 
-[lints]
-workspace = true
-
 [dependencies]
 libm = "0.2.16"
+
+[lints]

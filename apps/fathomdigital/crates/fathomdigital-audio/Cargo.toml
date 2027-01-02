@@ -11,3 +11,5 @@ readme = "../../README.md"
 [dependencies]
 fathom-audio = { workspace = true, features = ["input-gain"] }
 fathomdigital-core = { workspace = true }
+
+[lints]

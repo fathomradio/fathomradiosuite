@@ -1,11 +1,16 @@
 {
-  "name": "fathom",
+  "name": "fathomradiosuite",
   "private": true,
   "license": "GPL-2.0-or-later",
   "version": "0.1.0",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/fathomlogger",
+    "apps/fathomcw/web",
+    "apps/fathomdigital",
+    "apps/fathomsatellite",
+    "apps/fathomsdr"
   ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",

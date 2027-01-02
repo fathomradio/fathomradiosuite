@@ -13,11 +13,11 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 "$root/scripts/build-wasm.sh"
 
 echo "installing web dependencies"
-(cd "$root/web" && npm run foundation && npm ci)
+(cd "$root/web" && npm ci)
 
 echo "building the desktop app"
 cd "$root/src-tauri"
 cargo tauri build "$@"
 
-echo "binary: $root/src-tauri/target/release/fathom-desktop"
-echo "bundles, if any: $root/src-tauri/target/release/bundle/"
+echo "binary: $root/../../target/release/fathom-desktop"
+echo "bundles, if any: $root/../../target/release/bundle/"

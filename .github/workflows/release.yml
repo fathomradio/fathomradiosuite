@@ -1,0 +1,33 @@
+name: Release sources
+
+# The packages contain code under the GPL, so whoever gets one must be able to
+# get the source it was built from. The archive goes out with every published
+# release. The Windows installer of FathomCW also ships Hamlib's GPL rigctld.exe
+# and LGPL libraries (Hamlib, libusb), so releases of FathomCW get their source
+# archives too. A tag names the app and its version: fathomcw-v0.2.0.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Write the source archive
+        run: scripts/source.sh dist-sources "$TAG"
+      - name: Download and check the sources of Hamlib and libusb
+        if: startsWith(github.event.release.tag_name, 'fathomcw-')
+        run: apps/fathomcw/scripts/third-party-sources.sh dist-sources
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist-sources/* --clobber --repo "$GITHUB_REPOSITORY"

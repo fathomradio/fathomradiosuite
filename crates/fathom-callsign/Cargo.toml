@@ -9,3 +9,5 @@ description = "Callsign normalization, cty.dat and cty.csv DXCC lookup, and Mast
 
 [dependencies]
 thiserror.workspace = true
+
+[lints]

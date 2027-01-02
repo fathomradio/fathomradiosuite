@@ -21,4 +21,3 @@ libloading = "0.9"
 fathom-audio = { workspace = true }
 
 [lints]
-workspace = true

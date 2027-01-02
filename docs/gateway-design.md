@@ -53,7 +53,7 @@ A tuning request is checked again by the station, as from any other client. Ever
 
 ## Sending
 
-The maintainer decided on 2026-12-25 that a device the operator authorized may send all modes. This is the design for texts and recorded messages, of 2026-12-26.
+A device that the operator authorized may send all modes. This is the design for texts and recorded messages, of 2026-12-26.
 
 **The gateway does not transmit. It asks.** It sends the station API's [message request](station-api.md#message-requests), as FathomLogger does for its function keys. An app of the station computer then sends the text: FathomCW, FathomDigital or `fathom-voice`. FathomCW and FathomDigital have to be armed there by the operator, and `fathom-voice` is ready while the operator runs it. The app checks the band and the mode, takes the transmit lease, and stands under the key guard, the watchdog and the interlocks. The gateway still cannot ask for the lease. The other way, a sender inside the gateway, would have put audio and keying into the process that takes untrusted input.
 

@@ -54,3 +54,5 @@ fathom-stationd = { workspace = true }
 futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 tokio-tungstenite = "0.30"
+
+[lints]

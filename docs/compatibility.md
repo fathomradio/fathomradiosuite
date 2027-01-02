@@ -1,18 +1,6 @@
 # Suite compatibility
 
-The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI checks out that same commit with `FATHOM_READ_TOKEN`. Move every `rev` and the CI `ref` together, and record the new commit here and in the app's tracking issue.
-
-## Current pin
-
-Since 2027-01-01 every app uses a foundation commit under GPL-2.0-or-later. Every app that can transmit is at one that keeps telling a radio to stop that did not take its unkey, and releases it when the terminal closes ([#325](https://github.com/fathomradio/fathom/pull/325)). FathomSDR only receives, so it does not need that and stays at an older one. FathomCW, FathomDigital and FathomLogger are further, since a text names its mode from API 1.48 on ([#328](https://github.com/fathomradio/fathom/pull/328)). The others need nothing of that. The newest commit's time zone outlines are under the Open Database License, so each of the three apps with a map ships `licenses/ODbL-1.0.txt` and names the source in `NOTICE.md`.
-
-| Commit | Apps |
-| --- | --- |
-| `2f4fd97fc8b08f4f9e591948685821805fe3e93b` (API 1.48) | FathomCW ([#295](https://github.com/fathomradio/fathomcw/pull/295)), FathomDigital ([#209](https://github.com/fathomradio/fathomdigital/pull/209)), FathomLogger ([#345](https://github.com/fathomradio/fathomlogger/pull/345)) |
-| `55a318f03b6d89a076153a07c760964c9eb4a4cc` (API 1.47) | FathomSatellite ([#92](https://github.com/fathomradio/fathomsatellite/pull/92)), FathomModem ([#106](https://github.com/fathomradio/fathommodem/pull/106)) |
-| `c2ee05ac8a4362323c11de7a507c21cfb862d98f` (API 1.47) | FathomSDR ([#86](https://github.com/fathomradio/fathomsdr/pull/86)) |
-
-The suite check below passed all 16 scenarios on 2027-01-01 UTC on Linux x86_64 with FathomLogger, FathomCW and FathomDigital at commit `0368c438f9b4f8cf4af41625b28cfeb9af89bf33`, using its simulated radio. It has not been repeated since FathomCW and FathomModem moved. It does not start FathomSatellite or FathomSDR.
+The apps use the shared code of the same commit, so they always fit together. Before 2027 the apps were in repositories of their own and pinned a commit of the shared one. The commits named in the older runs below are from there.
 
 | Item | Version |
 | --- | --- |
@@ -23,14 +11,12 @@ The suite check below passed all 16 scenarios on 2027-01-01 UTC on Linux x86_64 
 
 | App | Shared crates used | Toolchain | Station use |
 | --- | --- | --- | --- |
-| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.97.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. Keeps activity notices when the operator asks. Answers a lookup that another app asks for. |
-| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-receivers`, `fathom-audio` (server capture; the desktop keeps its own, [#40](https://github.com/fathomradio/fathom/issues/40)); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Sends CW under a lease, only while the operator armed it, and tells what became of each request from 1.35. |
-| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-ipc`, `fathom-stream`, `fathom-stationd` (tests) | 1.97.0 | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. Tells the station how each file transfer goes. Asks for a lookup after a press. |
+| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | stable | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. Keeps activity notices when the operator asks. Answers a lookup that another app asks for. |
+| FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-receivers`, `fathom-audio` (server capture; the desktop keeps its own); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Sends CW under a lease, only while the operator armed it, and tells what became of each request from 1.35. |
+| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-ipc`, `fathom-stream`, `fathom-stationd` (tests) | stable | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. Tells the station how each file transfer goes. Asks for a lookup after a press. |
 | FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc`, `fathom-stream` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
 | FathomSDR | `fathom-dsp`, `fathom-ipc`, `fathom-stream`, `fathom-receivers`; web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes signals found by a scan as map observations when asked. Receive only. |
 | FathomSatellite | `fathom-ipc`, `fathom-audio`, `fathom-stream`, `fathom-stationd` (tests); web: `@fathom/theme`, `@fathom/ui`, `@fathom/map` | stable | Publishes map observations when asked. Follows a pass with the dial, the antenna and, on an armed station, the uplink, only under a tracking lease the operator allowed on the station's panel. Tells the station when it records. Never keys. |
-
-Apps that pin a different commit are not checked against this table.
 
 ## Daemon present and absent
 
@@ -51,18 +37,10 @@ The station ran passive (no `--arm-tx`) for the CW run, and armed with a 20 s wa
 
 `fathom-suitecheck` starts the station in process with a fake rigctld. It records the rig commands and prints a Markdown report. It does not open a serial port or a sound card, and it never keys a real transmitter.
 
-With sibling checkouts and default Cargo target directories, run from `fathom/`. Build each app from its own directory so Rust selects its toolchain. For custom target directories, pass the actual binary paths.
+Run from the top folder:
 
 ```bash
-(cd ../fathomlogger && cargo build -p fathomlogger-cli)
-(cd ../fathomcw && cargo build -p fathom-server --release)
-(cd ../fathommodem && cargo build -p fathommodem --release)
-(cd ../fathomdigital && cargo build -p fathomdigital-cli)
-cargo run -p fathom-suitecheck -- \
-  --logger ../fathomlogger/target/debug/fathomlogger \
-  --cw ../fathomcw/target/release/fathom \
-  --modem ../fathommodem/target/release/fathommodem \
-  --digital ../fathomdigital/target/debug/fathomdigital
+scripts/check.sh suite
 ```
 
 Run this check separately from the Modem workspace tests, which need the default station port free.
@@ -124,14 +102,15 @@ A stalled radio used to stop the station from serving its clients. Polling and t
 `--portable` runs the apps with no network, radio, station or account. It works on Linux, in a network namespace that has only the loopback interface. A packet for any other computer has no route there, and the kernel counts it. The check fails when an app raises that count or looks up a name. First it sends one such packet itself, to prove that the count works.
 
 ```bash
-cargo build -p fathom-suitecheck
+cargo build -p fathom-suitecheck -p fathomlogger-cli -p fathomdigital-cli -p fathomsatellite-cli -p fathomsdr-cli
+cargo build --release -p fathom-server -p fathommodem
 unshare -rn sh -c 'ip link set lo up && target/debug/fathom-suitecheck --portable \
-  --logger ../fathomlogger/target/debug/fathomlogger \
-  --cw ../fathomcw/target/release/fathom \
-  --modem ../fathommodem/target/release/fathommodem \
-  --digital ../fathomdigital/target/debug/fathomdigital \
-  --satellite ../fathomsatellite/target/debug/fathomsatellite \
-  --sdr ../fathomsdr/target/debug/fathomsdr'
+  --logger target/debug/fathomlogger \
+  --cw target/release/fathom \
+  --modem target/release/fathommodem \
+  --digital target/debug/fathomdigital \
+  --satellite target/debug/fathomsatellite \
+  --sdr target/debug/fathomsdr'
 ```
 
 Logger imports, finds and exports a contact. CW copies a passband from a file and from live audio. Modem carries a file through audio. Digital reads its own RTTY. Satellite predicts passes from a stored file and serves its page. SDR records test signals. Each app gets an empty home folder, so your settings and logs stay as they are.
@@ -142,7 +121,7 @@ Run again on 2026-12-26 with FathomLogger `fd5ba34`, FathomCW `4f3d5f9`, FathomM
 
 ## Not yet covered
 
-- This suite check in hosted CI. Each repository's own checks run there.
+- This suite check in hosted CI. The checks of each app run there.
 - macOS and Windows runs. Modem's non-Linux audio was cross-checked for `x86_64-pc-windows-gnu` only.
-- Real radios, sound cards, and the Raspberry Pi 5. Those belong to [the checks with equipment](https://github.com/fathomradio/fathom/issues/7).
+- Real radios, sound cards, and the Raspberry Pi 5. Those belong to [the checks with equipment](https://github.com/fathomradio/fathomradiosuite/issues/5).
 - The CW desktop shell uses the same spot publisher as the listener. The suite check exercises only the `fathom serve` path.

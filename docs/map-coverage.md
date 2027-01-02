@@ -1,6 +1,6 @@
 # Map and propagation coverage
 
-[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [What was built](https://github.com/fathomradio/fathom/issues/27) · [Sunrise, twilight and greyline windows](https://github.com/fathomradio/fathom/issues/65)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathomradiosuite/issues/1)
 
 The existing [map package](../packages/map/README.md) supplies geometry and an accessible station list. Finish the renderer, layer behavior, reports and display controls here. Logger owns award decisions. Digital and CW own decoded evidence. FathomMap never opens a network connection or moves equipment.
 
@@ -15,7 +15,7 @@ Sorted on 2027-01-01. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | M002, M006, M007, M009, M010, M011, M012, M021, M022, M025, M029, M030 | 12 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M001, M004, M005, M013, M015, M017, M018, M019, M020, M023, M024, M027, M028, M008 | 14 |
+| Built, waits for a check with real equipment or services ([#5](https://github.com/fathomradio/fathomradiosuite/issues/5)) | M001, M004, M005, M013, M015, M017, M018, M019, M020, M023, M024, M027, M028, M008 | 14 |
 | To build | none | 0 |
 | Waits for a document, data, a license or a decision | M003, M014, M026 | 3 |
 | Decided against for now | M016 | 1 |

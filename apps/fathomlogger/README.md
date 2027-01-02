@@ -1,10 +1,10 @@
-<h1><img src="brand/wordmark.svg" alt="FathomLogger" height="56"></h1>
+<h1><img src="../../brand/logger.svg" alt="FathomLogger" height="56"></h1>
 
-FathomLogger is the local-first ham radio logbook and shack command center in the [Fathom Ham Radio Suite](https://github.com/fathomradio/fathom). The log lives in a SQLite file on the machine. Search, dupe checking, award progress, and contest scoring run without a network. LoTW, QRZ Logbook, ClubLog, eQSL, spot feeds, and callsign lookup are designed as optional sync targets that stay off until the operator turns one on.
+FathomLogger is the local-first ham radio logbook and shack command center in the [Fathom Ham Radio Suite](https://github.com/fathomradio/fathomradiosuite). The log lives in a SQLite file on the machine. Search, dupe checking, award progress, and contest scoring run without a network. LoTW, QRZ Logbook, ClubLog, eQSL, spot feeds, and callsign lookup are designed as optional sync targets that stay off until the operator turns one on.
 
-FathomLogger shares the [suite UI contract](docs/shared-ui-spec.md) and station bus with FathomCW, FathomDigital and FathomModem. The bus lets them follow the same radio without opening its COM port twice. See the [suite map](https://github.com/fathomradio/fathom#suite) for repository ownership.
+FathomLogger shares the [suite UI contract](docs/shared-ui-spec.md) and station bus with FathomCW, FathomDigital and FathomModem. The bus lets them follow the same radio without opening its COM port twice. See the [suite map](https://github.com/fathomradio/fathomradiosuite#the-apps) for repository ownership.
 
-This repository contains the logbook engine, CLI and desktop window. See [docs/roadmap.md](docs/roadmap.md).
+This folder has the logbook engine, the command line and the desktop window. See [docs/roadmap.md](docs/roadmap.md).
 
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
@@ -177,7 +177,7 @@ receiver listens at all listed stations in its piece of the band at once, while 
 where it is. The round then leaves out the ones where it hears nothing now. **Scan these stations**
 says how many have a signal, and you can turn this off there, for example when that receiver has a
 worse antenna. It covers CW, SSB, AM, FM and RTTY. It knows that a signal is there and not whose it
-is. See [how to start it](https://github.com/fathomradio/fathomsdr#hear-where-the-loggers-stations-are-on).
+is. See [how to start it](https://github.com/fathomradio/fathomradiosuite/tree/main/apps/fathomsdr#hear-where-the-loggers-stations-are-on).
 
 To stop at any signal on frequencies you keep, use the scan on the Station page.
 
@@ -223,7 +223,7 @@ computer. In **Settings**, **Spots**, turn on **Fill in the station I select in 
 works the other way too: the call goes into the entry line, unless you have started one. It
 never tunes, sends or logs, and it stays out of an unassisted entry.
 
-The [Station page](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#station-panel)
+The [Station page](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/station-api.md#station-panel)
 keeps a theme and units for all apps. **Use station settings** in **Settings**, **Display** takes them.
 
 ## The entry line
@@ -733,7 +733,7 @@ you switch it on, and it only receives.
   quiet around a message is cut off.
 
 The logger never keys the radio. The station's voice sender does, `fathom-voice` from
-[fathom](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#voice-sending).
+[fathom](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/station-api.md#voice-sending).
 It comes with Fathom Station. Under **Voice sender** in the voice panel, choose the sound
 card that feeds the radio and press **Start voice sender**. It never starts by itself, and
 it ends with the logger. Make the first transmission into a dummy load.
@@ -862,7 +862,7 @@ press **Post this contest**, and off again for the next contest.
 
 ### Two radios
 
-With [several radios](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#several-radios)
+With [several radios](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/station-api.md#several-radios)
 on this computer, **Second line for** beside the contest mode gives another radio an entry
 line of its own. Both lines log into this logbook. You type on one, and the other shows its
 dial, call, exchange and serial number. `Alt+X`, or **Type here**, changes over. Each line
@@ -1150,7 +1150,7 @@ devices with the radio, sending and, if you choose it here, this log. It is off 
 **Log** or **Log, and new contacts**, and the device needs **May use the log** on the station's
 controls as well. The rules are the same as for a screen: a contact is asked about when the log has
 it, is not added twice, and is not taken during a contest. FathomLogger has to be open.
-See [the station API](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#devices-on-your-network)
+See [the station API](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/station-api.md#devices-on-your-network)
 for how to add a device.
 
 No request from a screen can tune, correct or delete anything. On a network the
@@ -1193,7 +1193,7 @@ package and the AppImage, and is built but untried for the RPM package, Windows 
 Other copies open the page of the version. Older versions are listed for going back by hand.
 
 No version is published yet and the app has no public key, so for now it installs nothing.
-[New versions and installing them](https://github.com/fathomradio/fathom/blob/main/docs/updates.md)
+[New versions and installing them](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/updates.md)
 says what is missing.
 
 ## Before you go offline
@@ -1238,7 +1238,7 @@ in UTC, and which came from GPS. It stays on this computer.
 A station started with `--gps DEVICE --gps-grid` also says which grid square it is in.
 When that is not the one in your profile, FathomLogger asks: **Use FN32ab** puts it in
 the profile, so that new contacts are logged from there, and **Keep** leaves it. When
-your callsign and grid are kept on the [Station page](https://github.com/fathomradio/fathom), the profile offers them with one button, too. Your
+your callsign and grid are kept on the [Station page](https://github.com/fathomradio/fathomradiosuite), the profile offers them with one button, too. Your
 profile never changes by itself, and the square is sent to nobody until you use it.
 Then it goes with your contacts like any grid in the profile.
 
@@ -1348,9 +1348,9 @@ The crate graph is in [docs/architecture.md](docs/architecture.md).
 On Linux the desktop window also needs ALSA's development files (`libasound2-dev` on
 Debian and Ubuntu), for the voice panel.
 
-Rust 1.97, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
+Stable Rust, as [rust-toolchain.toml](../../rust-toolchain.toml) says. A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
 
-Set up [access to the shared crates](CONTRIBUTING.md#shared-foundation). Run `cargo test --workspace` to check the logbook engine.
+Run `../../scripts/check.sh fathomlogger rust` to check the logbook engine.
 
 Run `cargo run -p fathomlogger-cli -- station` to check station availability. The logger can work standalone when the station daemon is unavailable.
 
@@ -1359,13 +1359,13 @@ The desktop window is in `src-tauri/`, with the React tree in `web/`. With Node 
 ### Linux packages
 
 ```bash
-npm run foundation && npm ci
+npm ci
 cd src-tauri && npx @tauri-apps/cli@2 build --bundles deb,rpm
 ```
 
-This writes a `.deb` and an `.rpm` for the computer it runs on to `src-tauri/target/release/bundle/`. Build on the oldest system that should be able to use them. They are not signed. Installing one, for example with `sudo apt install ./Fathom\ Logger_0.1.0_amd64.deb`, adds the app to the menu. It starts nothing and opens no port.
+This writes a `.deb` and an `.rpm` for the computer it runs on to `../../target/release/bundle/`. Build on the oldest system that should be able to use them. They are not signed. Installing one, for example with `sudo apt install ./Fathom\ Logger_0.1.0_amd64.deb`, adds the app to the menu. It starts nothing and opens no port.
 
-Whoever gets a package must be able to get its source. Commit, then run `scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
+Whoever gets a package must be able to get its source. Commit, then run `../../scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
 
 The `.rpm` needs OpenSSL 3, which Fedora 45 and openSUSE Tumbleweed install with it. Packages built on Ubuntu 24.04 open their window on both. Arch Linux has no package: with `webkit2gtk-4.1`, `alsa-lib`, `openssl-3` and `gst-plugins-base` installed, the program from the `.deb` runs there.
 
@@ -1385,8 +1385,8 @@ cargo run -p fathomlogger-cli -- cabrillo log.adi --call N0CALL --contest TEST -
 cargo run -p fathomlogger-cli -- from-cabrillo contest.log --digital FT8 > contest.adi
 ```
 
-`cargo deny check` enforces the license list in [deny.toml](deny.toml) when cargo-deny is installed. The list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
+`cargo deny check` enforces the license list in [deny.toml](../../deny.toml) when cargo-deny is installed. The list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 ## License
 
-The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.
+The source is under the GNU General Public License, version 2 or later: [LICENSE](../../LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](../../NOTICE.md) has the copyright notice and the parts under other licenses.

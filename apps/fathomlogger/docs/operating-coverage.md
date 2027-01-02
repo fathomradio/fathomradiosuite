@@ -1,6 +1,6 @@
 # Logging and hunting coverage
 
-[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [Related work](https://github.com/fathomradio/fathomlogger/issues/19)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathomradiosuite/issues/1)
 
 Phases 1–2 cover entry and history, 3–4 awards, rosters and activation hunting, 5 delivery and lookup, and 6 station integration. SQLite stays authoritative offline. Keep the ADIF source intact and derive display state separately. A selection never saves, uploads or tunes by itself.
 
@@ -13,7 +13,7 @@ Sorted on 2026-12-24. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | L001, L002, L010, L011, L012, L013, L014, L021, L024, L028, L031, L034, L036, L043, L045, L050, L056, L060, L064, L066, L069 | 21 |
-| Built, waits for a check with real equipment or services ([#144](https://github.com/fathomradio/fathomlogger/issues/144)) | L003, L004, L005, L006, L007, L008, L009, L015, L017, L018, L019, L020, L022, L023, L025, L026, L027, L029, L030, L032, L033, L035, L037, L038, L039, L040, L041, L042, L044, L047, L048, L049, L051, L052, L053, L054, L055, L057, L058, L059, L061, L062, L063, L065, L067, L068 | 46 |
+| Built, waits for a check with real equipment or services ([#6](https://github.com/fathomradio/fathomradiosuite/issues/6)) | L003, L004, L005, L006, L007, L008, L009, L015, L017, L018, L019, L020, L022, L023, L025, L026, L027, L029, L030, L032, L033, L035, L037, L038, L039, L040, L041, L042, L044, L047, L048, L049, L051, L052, L053, L054, L055, L057, L058, L059, L061, L062, L063, L065, L067, L068 | 46 |
 | Waits for a document, data, a license or a decision | L016 | 1 |
 | Decided against for now | L046 | 1 |
 

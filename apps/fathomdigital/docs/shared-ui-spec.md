@@ -1,6 +1,6 @@
 # Shared UI specification
 
-FathomCW, FathomDigital, FathomModem, and FathomLogger share one visual system. An operator with all four windows open should see one family of applications: same type, same colors, same window chrome, same waterfall language. The window title is the only thing that says which program it is. The shared core is [fathomradio/fathom](https://github.com/fathomradio/fathom). The applications are [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger).
+FathomCW, FathomDigital, FathomModem, and FathomLogger share one visual system. An operator with all four windows open should see one family of applications: same type, same colors, same window chrome, same waterfall language. The window title is the only thing that says which program it is. The shared core is in [the shared code](../../../docs/shared-code.md). The applications are [FathomCW](../../fathomcw), [FathomDigital](..), [FathomModem](../../fathommodem), and [FathomLogger](../../fathomlogger).
 
 FathomCW is the reference for chrome that already ships. This document is the contract new screens follow, and the contract a change in any of the four has to update.
 
@@ -181,20 +181,20 @@ The abyss fallback color in that shader is `#07090c`. The WebGL2 baseline uses t
 
 ## Cross-suite parity
 
-A better pattern discovered in one Fathom app is a suite change. Promote the shared piece into [fathomradio/fathom](https://github.com/fathomradio/fathom), which owns the shared UI kit and the canonical suite docs. This document stays aligned with that kit.
+A better pattern discovered in one Fathom app is a suite change. Promote the shared piece into [the shared code](../../../docs/shared-code.md), which owns the shared UI kit and the canonical suite docs. This document stays aligned with that kit.
 
-- **Chrome, type, color, density, focus, drawers.** Update this document and land the shared control in `fathomradio/fathom`. When an existing screen already has a rule and this document disagrees, fix the document, then the apps.
-- **Waterfall shader, palette file, overlay geometry.** One texture layout, one palette file, one overlay model. WebGL2 is the baseline and WebGPU is optional. A shader improvement lands with the app that found it and is promoted into `fathomradio/fathom` against this contract.
-- **DSP primitives** (`Spectrum`, the ring, a window, a FEC block). They live in a leaf crate so another Fathom app can depend on them without taking the mode catalog. An improvement that more than one app needs moves into `fathomradio/fathom`. The pull request names that follow-up.
-- **A local fork** of a token, a shader uniform, or a control variant is a bug. The pull request updates the shared contract in `fathomradio/fathom` and this document together.
+- **Chrome, type, color, density, focus, drawers.** Update this document and land the shared control in the shared code. When an existing screen already has a rule and this document disagrees, fix the document, then the apps.
+- **Waterfall shader, palette file, overlay geometry.** One texture layout, one palette file, one overlay model. WebGL2 is the baseline and WebGPU is optional. A shader improvement lands with the app that found it and is promoted into the shared code against this contract.
+- **DSP primitives** (`Spectrum`, the ring, a window, a FEC block). They live in a leaf crate so another Fathom app can depend on them without taking the mode catalog. An improvement that more than one app needs moves into the shared code. The pull request names that follow-up.
+- **A local fork** of a token, a shader uniform, or a control variant is a bug. The pull request updates the shared contract in the shared code and this document together.
 
 Checklist for a visual or DSP change that is not private to one mode:
 
-1. Does `fathomradio/fathom`, FathomCW, FathomDigital, FathomModem, or FathomLogger already have this pattern?
+1. Does the shared code, FathomCW, FathomDigital, FathomModem, or FathomLogger already have this pattern?
 2. If yes, use it.
-3. If this change is better, update this spec (or the architecture doc, for a DSP contract) in the same change, and promote the shared piece into `fathomradio/fathom`.
+3. If this change is better, update this spec (or the architecture doc, for a DSP contract) in the same change, and promote the shared piece into the shared code.
 4. Name the follow-up for each app that does not have the new pattern yet.
 
-## What is not in this repository yet
+## What is not built yet
 
 The React app, the Tailwind theme file, and the WebGL2 waterfall canvas. WebGPU stays optional. Phase 1 of [modes-roadmap.md](modes-roadmap.md) builds them to this contract. Until that lands, the Rust types `WaterfallFrame` and `PassbandOverlay` are the data the renderer will consume, and this document is the look.

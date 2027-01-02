@@ -1,8 +1,8 @@
-<h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
+<h1><img src="../../brand/sdr.svg" alt="FathomSDR" height="56"></h1>
 
 Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also receive, record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr), from [Airspy, HackRF, SDRplay and others](#receive-through-soapysdr), from a [KiwiSDR](#receive-from-a-kiwisdr) or from a [sound input](#receive-live). None has been tried on real equipment yet.
 
-Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
+Part of the [Fathom suite](https://github.com/fathomradio/fathomradiosuite). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
 ## Try it
 
@@ -51,8 +51,8 @@ The receiver's own program `rtl_tcp` reads the USB stick, and FathomSDR takes th
 
 ```sh
 cargo build --release --locked -p fathomsdr-cli
-target/release/fathomsdr record live:rtl 40m.sigmf-meta --center 7100000 --rate-in 1024000 --gain 30 --seconds 10
-target/release/fathomsdr pipe live:rtl 7074000:3000:usb --center 7100000 --rate-in 1024000 --rate 48000 \
+../../target/release/fathomsdr record live:rtl 40m.sigmf-meta --center 7100000 --rate-in 1024000 --gain 30 --seconds 10
+../../target/release/fathomsdr pipe live:rtl 7074000:3000:usb --center 7100000 --rate-in 1024000 --rate 48000 \
   | aplay -t raw -f S16_LE -c 1 -r 48000
 ```
 
@@ -76,10 +76,10 @@ Tried so far with the code of `rtl_tcp` and a made-up receiver behind it, at 250
 A [KiwiSDR](http://kiwisdr.com) is a shortwave receiver, 0 to 30 MHz, that is reached over the network. FathomSDR takes one of its channels, which is 12 kHz wide:
 
 ```sh
-target/release/fathomsdr inputs live:kiwi=HOST
-target/release/fathomsdr pipe live:kiwi=HOST 7074000:3000:usb --rate 48000 \
+../../target/release/fathomsdr inputs live:kiwi=HOST
+../../target/release/fathomsdr pipe live:kiwi=HOST 7074000:3000:usb --rate 48000 \
   | aplay -t raw -f S16_LE -c 1 -r 48000
-target/release/fathomsdr record live:kiwi=HOST 40m.sigmf-meta --center 7030000 --seconds 60
+../../target/release/fathomsdr record live:kiwi=HOST 40m.sigmf-meta --center 7030000 --seconds 60
 ```
 
 - `HOST` or `HOST:PORT` is the receiver's name or address. The port is 8073 unless told.
@@ -97,10 +97,10 @@ The times in a recording are when the samples arrived, so they are late by the w
 A receiver that FathomSDR can tune, `live:rtl`, `live:kiwi` or `live:soapy`, does what the commands for recordings do:
 
 ```sh
-target/release/fathomsdr stations live:rtl fm --rate-in 2400000 --bank stations.csv
-target/release/fathomsdr broadcast live:rtl 100100000 station.wav --rate-in 1200000 --seconds 30
-target/release/fathomsdr scan live:rtl 7030000:500:cw 14060000:500:cw 145500000:12000:fm --rate-in 1024000
-target/release/fathomsdr audio live:rtl 7100000:2700:lsb net.wav --rate-in 1024000 --seconds 60
+../../target/release/fathomsdr stations live:rtl fm --rate-in 2400000 --bank stations.csv
+../../target/release/fathomsdr broadcast live:rtl 100100000 station.wav --rate-in 1200000 --seconds 30
+../../target/release/fathomsdr scan live:rtl 7030000:500:cw 14060000:500:cw 145500000:12000:fm --rate-in 1024000
+../../target/release/fathomsdr audio live:rtl 7100000:2700:lsb net.wav --rate-in 1024000 --seconds 60
 ```
 
 - `stations` moves the receiver through the whole band, in a few seconds for FM at 2,400,000 samples a second. Use `fm-200` in the Americas.
@@ -113,7 +113,7 @@ target/release/fathomsdr audio live:rtl 7100000:2700:lsb net.wav --rate-in 10240
 Build the page once, as in [App view](#app-view), and start the receiver with it:
 
 ```sh
-target/release/fathomsdr window live:rtl --center 7100000 --rate-in 1024000
+../../target/release/fathomsdr window live:rtl --center 7100000 --rate-in 1024000
 ```
 
 Open http://127.0.0.1:43122 in a browser on the same computer. `live:test`, `live:sound`, `live:kiwi` and `live:soapy` work there too. Keep the program running while you listen, and end it with Ctrl+C.
@@ -131,7 +131,7 @@ Only this computer can reach the page, and a website open in the same browser ca
 `--control stdin` takes changes from the keyboard, one on each line:
 
 ```sh
-target/release/fathomsdr pipe live:rtl 7030000:500:cw --rate-in 1024000 --control stdin --udp 127.0.0.1:7355
+../../target/release/fathomsdr pipe live:rtl 7030000:500:cw --rate-in 1024000 --control stdin --udp 127.0.0.1:7355
 ```
 
 | Line | |
@@ -157,8 +157,8 @@ Tried so far only with made-up receivers.
 ```sh
 sudo apt install libsoapysdr-dev soapysdr-module-airspy soapysdr-module-hackrf
 cargo build --release --locked -p fathomsdr-cli --features soapy
-target/release/fathomsdr inputs
-target/release/fathomsdr record live:soapy=driver=airspy,serial=SERIAL 40m.sigmf-meta --center 7100000 --rate-in 3000000 --seconds 10
+../../target/release/fathomsdr inputs
+../../target/release/fathomsdr record live:soapy=driver=airspy,serial=SERIAL 40m.sigmf-meta --center 7100000 --rate-in 3000000 --seconds 10
 ```
 
 These are the packages of Debian and Ubuntu. For an SDRplay, install the maker's API and then [its driver](https://github.com/pothosware/SoapySDRPlay3). `inputs` lists the receivers it finds under the name that opens them, after the sound inputs. The serial number finds the same receiver on another USB port. With one receiver, `live:soapy` is enough. `inputs live:soapy=driver=airspy` shows what it is: its firmware when the driver tells, what it tunes, its rates, gain and sockets, and where it was last used.
@@ -362,7 +362,7 @@ serving on 127.0.0.1:7312 | I/Q at 24000 S/s | audio at 8000 Hz from 7106000 Hz 
 waiting for 2 client(s)
 ```
 
-`serve` offers the recording as a [receive stream](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md): the capture's I/Q, and one receiver's audio when you name one. It starts once `--clients` programs have connected (1 unless told) and sends in real time, or at `--speed` times that. Programs can join and leave while it runs. `--as "40 m"` gives the stream a name, which FathomCW, FathomDigital and the station panel show, and picks a free port, so several can run at once. One that falls behind loses its own oldest blocks and is told how many. The squelch and noise options are the same as for `audio` and affect only the audio.
+`serve` offers the recording as a [receive stream](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/receive-streams.md): the capture's I/Q, and one receiver's audio when you name one. It starts once `--clients` programs have connected (1 unless told) and sends in real time, or at `--speed` times that. Programs can join and leave while it runs. `--as "40 m"` gives the stream a name, which FathomCW, FathomDigital and the station panel show, and picks a free port, so several can run at once. One that falls behind loses its own oldest blocks and is told how many. The squelch and noise options are the same as for `audio` and affect only the audio.
 
 While a live receiver is overloaded, a line on standard error says so, at most every 10 seconds. Each block of the stream also tells it to the program that reads it.
 
@@ -415,10 +415,9 @@ The frequency is the one you listened on, not the center of the capture. The tim
 
 ## App view
 
-The app view shows a recording or a [live receiver](#see-a-receiver-in-the-browser) as a waterfall, with up to eight receivers you can place on it and hear together. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
+The app view shows a recording or a [live receiver](#see-a-receiver-in-the-browser) as a waterfall, with up to eight receivers you can place on it and hear together. It needs Node 24 and `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`).
 
 ```sh
-npm run foundation   # checks out the pinned waterfall, theme and UI packages
 npm ci
 npm run wasm         # builds the receiver for the browser
 npm run build
@@ -437,13 +436,11 @@ The receivers and the waterfall are worked out on several processor cores, all b
 
 ## Verify
 
-Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.
+Install rustfmt, Clippy and cargo-deny. Run these checks from this folder.
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --locked --all-targets -- -D warnings
-cargo test --workspace --locked
-cargo deny check
+../../scripts/check.sh fathomsdr rust
+../../scripts/check.sh deny
 ```
 
 With the SoapySDR library and a C++ compiler, also check the receivers behind it. The test builds a made-up driver and looks for no others:
@@ -455,4 +452,4 @@ cargo test --locked -p fathomsdr-cli --features soapy --test soapy
 
 For the app view, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` after the steps in [App view](#app-view).
 
-The crates are private to the workspace. The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.
+The crates are private to the workspace. The source is under the GNU General Public License, version 2 or later: [LICENSE](../../LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](../../NOTICE.md) has the copyright notice and the parts under other licenses.

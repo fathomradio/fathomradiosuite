@@ -2,7 +2,6 @@
 name = "fathomdigital-fec"
 version.workspace = true
 edition.workspace = true
-rust-version = "1.97"
 license.workspace = true
 publish = false
 repository.workspace = true
@@ -12,3 +11,5 @@ readme = "../../README.md"
 [dependencies]
 thiserror = { workspace = true }
 fathom-fec = { workspace = true }
+
+[lints]

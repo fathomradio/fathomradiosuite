@@ -10,3 +10,5 @@ description = "Optional spot uploads. Off until the operator turns reporting on.
 [dependencies]
 fathom-callsign.workspace = true
 serde.workspace = true
+
+[lints]

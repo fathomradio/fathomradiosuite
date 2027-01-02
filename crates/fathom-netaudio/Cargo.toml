@@ -18,3 +18,5 @@ socket2 = { version = "0.6", features = ["all"] }
 [dev-dependencies]
 fathom-rig = { workspace = true }
 fathom-stationd = { path = "../fathom-stationd" }
+
+[lints]

@@ -19,3 +19,5 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 hound = { workspace = true }
+
+[lints]

@@ -9,3 +9,5 @@ description = "Shared DSP primitives: windows, FFT and spectrum, FIR, and resamp
 
 [dependencies]
 thiserror.workspace = true
+
+[lints]

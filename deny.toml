@@ -1,4 +1,4 @@
-# License policy for the Fathom shared foundation.
+# License policy for the Fathom Radio suite.
 #
 # The project is GPL-2.0-or-later. A third-party dependency is accepted only
 # when its SPDX expression can be satisfied entirely from the allow list below.
@@ -9,6 +9,9 @@
 #
 # Hamlib is LGPL-2.1-or-later and is not a Rust crate. It is loaded at runtime
 # or runs as a separate rigctld. cargo-deny does not see it.
+
+[graph]
+all-features = true
 
 [advisories]
 version = 2

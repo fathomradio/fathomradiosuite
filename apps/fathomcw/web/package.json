@@ -1,5 +1,5 @@
 {
-  "name": "fathom-web",
+  "name": "fathomcw-web",
   "private": true,
   "license": "GPL-2.0-or-later",
   "version": "0.1.0",
@@ -8,13 +8,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview",
-    "foundation": "node foundation.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@fathom/theme": "file:../.foundation/packages/theme",
-    "@fathom/ui": "file:../.foundation/packages/ui",
-    "@fathom/waterfall": "file:../.foundation/packages/waterfall",
+    "@fathom/theme": "*",
+    "@fathom/ui": "*",
+    "@fathom/waterfall": "*",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@radix-ui/react-slot": "^1.5.4",

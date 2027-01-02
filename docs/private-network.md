@@ -4,7 +4,7 @@ You can watch your station's frequency from a phone or laptop that is away from 
 
 Two examples are below. Any tool, or a routed network of your own, works when it gives the station computer a [private address](gateway-design.md#shape) of its own. At a field event the local network is enough, with no internet at all: follow [Devices on your network](station-api.md#devices-on-your-network).
 
-**Not tried yet on real networks.** This guide follows what the makers of both tools publish and the rules of the gateway. Checking it with two providers is part of [#7](https://github.com/fathomradio/fathom/issues/7).
+**Not tried yet on real networks.** This guide follows what the makers of both tools publish and the rules of the gateway. Checking it with two providers is part of [#5](https://github.com/fathomradio/fathomradiosuite/issues/5).
 
 ## 1. Join both devices to the private network
 

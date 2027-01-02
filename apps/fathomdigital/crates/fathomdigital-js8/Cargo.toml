@@ -10,3 +10,5 @@ readme = "../../README.md"
 
 [dependencies]
 fancy-regex = { workspace = true }
+
+[lints]

@@ -1,10 +1,3 @@
-# Build output
-/target
-**/target
-
-# Checkout of the shared crates
-/.foundation/
-
 # rustfmt backups
 **/*.rs.bk
 

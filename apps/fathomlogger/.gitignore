@@ -1,9 +1,7 @@
-/target
 **/*.rs.bk
 .DS_Store
 node_modules
 dist
-src-tauri/target
 src-tauri/gen
 web/src/pkg
 *.wav
@@ -11,4 +9,3 @@ web/src/pkg
 *.sqlite-wal
 *.sqlite-shm
 
-/.foundation/

@@ -1,4 +1,4 @@
-<h1><img src="brand/wordmark.svg" alt="FathomCW" height="56"></h1>
+<h1><img src="../../brand/cw.svg" alt="FathomCW" height="56"></h1>
 
 FathomCW is a multi-channel CW (Morse) decoder and skimmer. It copies every Morse signal in a receiver passband at the same time, and each carrier keeps its own speed, whether it is sent by machine, paddle, or straight key, from about 12 to 48 WPM.
 
@@ -155,7 +155,7 @@ The desktop app is the web UI in a native window. The macOS, Windows and Linux b
 
 **Its folders.** **Open log folder** and **Open settings folder**, under Settings → System in the desktop app, show this window's own folders in the file manager.
 
-**New versions.** Under Settings → System, **Check for updates once a day** is off at first. With it on, the app asks fathomradio.com for the list of versions and says when a newer one is out. **Download** gets it and checks its signature, and **Install and restart** closes the app and opens the new version. It is refused while transmitting is allowed. This works for the Debian package, and is built but untried for the RPM package, Windows and macOS. Other copies open the page of the version. Older versions are listed for going back by hand. No version is published yet and the app has no public key, so for now it installs nothing: [what is missing](https://github.com/fathomradio/fathom/blob/main/docs/updates.md).
+**New versions.** Under Settings → System, **Check for updates once a day** is off at first. With it on, the app asks fathomradio.com for the list of versions and says when a newer one is out. **Download** gets it and checks its signature, and **Install and restart** closes the app and opens the new version. It is refused while transmitting is allowed. This works for the Debian package, and is built but untried for the RPM package, Windows and macOS. Other copies open the page of the version. Older versions are listed for going back by hand. No version is published yet and the app has no public key, so for now it installs nothing: [what is missing](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/updates.md).
 
 **Several windows at once.** `fathom-desktop --instance "40 m"` opens a second window beside the first, for another receiver. The name has 1 to 24 letters, digits, spaces, `-` or `_`. Each has its own settings, radio and log file. Give the second one another [spot port](#telnet-spot-port), since two cannot listen on `7300`. Starting the same name again, or the usual window again, brings the one that runs to the front.
 
@@ -202,9 +202,9 @@ A listener keeps its own input for its page: 2 minutes by default with `--browse
 ```bash
 sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev
 ./scripts/build-wasm.sh
-cd web && npm run foundation && npm ci && npm run build && cd ..
+cd web && npm ci && npm run build && cd ..
 cargo build -p fathom-server --release
-sudo cp target/release/fathom /usr/local/bin/fathom
+sudo cp ../../target/release/fathom /usr/local/bin/fathom
 sudo cp packaging/fathom.toml /etc/fathom.toml
 fathom serve --config /etc/fathom.toml
 ```
@@ -292,7 +292,7 @@ The default centre is 14.025 MHz, in the 20 m CW segment. `--rtl-gain`, `--rtl-a
 
 ### I/Q streams and several bands
 
-FathomCW can copy the I/Q that another Fathom program receives on the same computer. [FathomSDR](https://github.com/fathomradio/fathomsdr) offers it with `fathomsdr serve`.
+FathomCW can copy the I/Q that another Fathom program receives on the same computer. [FathomSDR](https://github.com/fathomradio/fathomradiosuite/tree/main/apps/fathomsdr) offers it with `fathomsdr serve`.
 
 ```bash
 fathom serve --iq-stream 127.0.0.1:7312 --browser --web web/dist
@@ -485,7 +485,7 @@ the same cluster server as CW with a simulated dial and no radio or audio input.
 
 1. Run `cargo run -p fathom-telnet --example local_cluster` and wait for the ready line.
 2. Connect a logger to `127.0.0.1:7300` with the fictional login `K1AMXT` and no password.
-   For FathomLogger run `cargo run -p fathomlogger-cli -- telnet K1AMXT --practice` from its checkout.
+   For FathomLogger run `cargo run -p fathomlogger-cli -- telnet K1AMXT --practice`.
 3. Type `spot` in the simulator. Check W1AMXY, 7000.4 kHz and the current UTC minute.
    Type `spot` again to check duplicate handling. Use `status` to count connections.
 4. Type `click` to send a skimmer click. Verify the entry fields. Logger practice
@@ -494,19 +494,19 @@ the same cluster server as CW with a simulated dial and no radio or audio input.
 5. For a logger supporting skimmer tuning, send `SKIMMER/QSY 7000.4` only to this
    simulator. Check that its console reports 7000400 Hz. Type `quit` to stop.
 
-For an automated run, build both binaries first. The example assumes sibling
-checkouts with default Cargo target directories. On Windows append `.exe` to
+For an automated run, build both binaries first. Run them from this folder. On Windows append `.exe` to
 both binary paths. The script starts and stops its own simulator.
 
 ```sh
 cargo build -p fathom-telnet --example local_cluster
-cargo build --manifest-path ../fathomlogger/Cargo.toml -p fathomlogger-cli
-python3 scripts/check-local-telnet.py target/debug/examples/local_cluster ../fathomlogger/target/debug/fathomlogger
+cargo build -p fathomlogger-cli
+python3 scripts/check-local-telnet.py ../../target/debug/examples/local_cluster ../../target/debug/fathomlogger
 ```
 
 The script uses a separate socket for the simulated tuning check. The Logger
 client is receive-only. For other clients record the application version, OS,
-spot fields, click result and simulated dial response on issue #125.
+spot fields, click result and simulated dial response in a comment on the
+[checks with real equipment](https://github.com/fathomradio/fathomradiosuite/issues/7).
 
 ### Logger contacts (desktop app)
 
@@ -534,7 +534,7 @@ FathomCW never reports to PSK Reporter unless you turn it on. In the desktop app
 
 ## Building from source
 
-See [shared foundation setup](CONTRIBUTING.md#shared-foundation) for Git access and dependency pins.
+The shared code is in this repository too: see [how to change it](CONTRIBUTING.md#shared-foundation).
 
 Requires Rust (stable) and Node 22.
 
@@ -545,7 +545,7 @@ sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev   # 
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 rustup target add wasm32-unknown-unknown
 ./scripts/build-wasm.sh
-cd web && npm run foundation && npm ci && npm run dev
+cd web && npm ci && npm run dev
 ```
 
 The dev server is at <http://127.0.0.1:43117>. Choose **Offline**, then open or drop a recording.
@@ -563,7 +563,7 @@ Then install the Tauri CLI and build:
 ```bash
 cargo install tauri-cli --version "^2"
 ./scripts/build-wasm.sh
-cd web && npm run foundation && npm ci
+cd web && npm ci
 cd ../src-tauri
 cargo tauri build
 ```
@@ -572,9 +572,9 @@ On macOS and Linux, `./scripts/build-desktop.sh` runs everything after the `carg
 
 On Windows, `scripts\build-desktop.ps1` does the same, and also downloads the Hamlib zip (checked against `packaging/hamlib/sources.sha256`) and builds the `hamlib.lib` import library the linker needs, using `lib.exe` from Visual Studio Build Tools. It takes the same arguments, for example `scripts\build-desktop.ps1 --bundles nsis`. If PowerShell refuses to run scripts, use `powershell -ExecutionPolicy Bypass -File scripts\build-desktop.ps1`.
 
-`cargo tauri dev` opens a window against the Vite dev server. Run `npm run build` in `web/` once before. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.rpm` on Linux). Installers must be built on the matching OS. Release builds are not signed or notarized, so Windows and macOS warn when they are opened for the first time.
+`cargo tauri dev` opens a window against the Vite dev server. Run `npm run build` in `web/` once before. Release bundles are written to `../../target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.rpm` on Linux). Installers must be built on the matching OS. Release builds are not signed or notarized, so Windows and macOS warn when they are opened for the first time.
 
-Whoever gets a package must be able to get its source. Commit, then run `scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
+Whoever gets a package must be able to get its source. Commit, then run `../../scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
 
 The source of the Hamlib files in the Windows installer comes from `scripts/third-party-sources.sh OUT_DIR`. An AppImage is not built: it would hold libraries of the system that it was built on, such as WebKitGTK, and whoever gets it must be able to get their source too. The Debian and RPM packages use the libraries of the system they are installed on.
 
@@ -593,10 +593,10 @@ fathom generate band.wav --station "600:20:CQ DE N0CALL N0CALL K" --station "145
 
 ## Testing and benchmarks
 
-See [Contributing](CONTRIBUTING.md#testing) for required PR checks and platform setup. After building, run the tests for each component from the repository root.
+See [Contributing](CONTRIBUTING.md#testing) for required PR checks and platform setup. After building, run the tests for each component from this folder.
 
 ```bash
-cargo test --workspace
+../../scripts/check.sh fathomcw rust
 (cd src-tauri && cargo test)
 (cd web && node --experimental-strip-types --test *.test.ts)
 scripts/check-example-calls.sh
@@ -646,4 +646,4 @@ The roadmap is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## License
 
-The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses. Hamlib is LGPL-2.1-or-later and is linked dynamically.
+The source is under the GNU General Public License, version 2 or later: [LICENSE](../../LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](../../NOTICE.md) has the copyright notice and the parts under other licenses. Hamlib is LGPL-2.1-or-later and is linked dynamically.

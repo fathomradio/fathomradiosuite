@@ -4,7 +4,7 @@ FathomCW covers the CW decoder and skimmer, telnet spot server, Linux listener, 
 
 ## Workflow
 
-1. Find or open a tracking issue before starting. Link related issues across repositories.
+1. Find or open a tracking issue before starting.
 2. Branch from `main` and keep the PR focused on one topic. Never push directly to `main`, force-push or rewrite history. For a bug, reproduce it and add a regression test where practical. Run focused tests as you work.
 3. Review the diff and run the [local checks](#testing). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
 4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
@@ -13,11 +13,11 @@ Format only touched Rust files with `rustfmt --edition 2021 path/to/file.rs`. Wo
 
 ## Suite
 
-Keep CW here and other digital modes in `fathomdigital`. Modem transport belongs in `fathommodem`, logging in `fathomlogger`, and shared libraries, UI and station services in `fathom`. See the [suite map](https://github.com/fathomradio/fathom#suite).
+Keep CW here and other digital modes in `fathomdigital`. Modem transport belongs in `fathommodem`, logging in `fathomlogger`, and shared libraries, UI and station services in `fathom`. See the [suite map](https://github.com/fathomradio/fathomradiosuite#the-apps).
 
 ## Commits and pull request text
 
-Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
+Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), and generated footers.
 
 ## Public-release style
 
@@ -33,12 +33,12 @@ Fathom is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later.
 Implement from published specifications and papers where they exist. You may also reuse, port or translate code from another project when its license lets us offer it under GPL-2.0-or-later: MIT, BSD, ISC, Zlib, Boost, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 - Read the license in the file itself, since one project can hold several.
-- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](NOTICE.md).
+- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](../../NOTICE.md).
 - Say in the pull request what was taken and from where.
 - Code under Apache-2.0 alone, or under version 3 of the GPL, alone or "or later", needs the maintainer's decision before it is copied. It would put the source of that app under version 3. A library under Apache-2.0 is fine as a dependency.
 - Never use proprietary or leaked source, code without a license, or code under GPL-2.0-only.
 
-Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
+Third-party dependencies must pass `cargo deny check`. [deny.toml](../../deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 Hamlib is LGPL-2.1-or-later. Load it at runtime or talk to a separate `rigctld`, so that operators can replace it. Keep third-party license files with any bundle that ships them, and any Windows release must attach the Hamlib source archive.
 
@@ -50,7 +50,7 @@ Themes are System, Deep (`data-theme="deep"`), Night, and Daylight.
 
 The waterfall's baseline GPU path is WebGL2. WebGPU is an optional extra path. The picture must still draw on WebGL2.
 
-An improvement the other suite applications should share — a crate, a theme token, the waterfall, a station client — goes into `fathomradio/fathom`. Do not leave a divergent copy in this repository.
+An improvement the other suite applications should share — a crate, a theme token, the waterfall, a station client — goes into the shared code. Do not leave a divergent copy in this repository.
 
 ## Product rules
 
@@ -75,37 +75,16 @@ crates/fathom-telnet        the local telnet spot port, shared by the listener a
 crates/fathomcw-pskreporter CW spots for the shared PSK Reporter uploader, off unless the operator turns it on
 crates/fathomcw-station     confirmed spots on the suite station bus, shared by the listener and the desktop app
 web/                        the waterfall UI (React, Vite, Tailwind)
-src-tauri/                  the desktop shell; excluded from the Cargo workspace
+src-tauri/                  the desktop shell; not among the default members of the Cargo workspace
 ```
 
 `cargo test --workspace` does not build `src-tauri`. The desktop shell is built with `cargo tauri`.
 
 ## Shared foundation
 
-Cargo needs read access to the private `fathomradio/fathom` repository. If Git already has credentials, set `CARGO_NET_GIT_FETCH_WITH_CLI=true` to use them. CI uses `FATHOM_READ_TOKEN` for its checkout.
-
-The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins `fathom-callsign`, `fathom-client`, `fathom-ipc`, and `fathom-pskreporter` with `rev = "…"`, and CI checks out the same commit in [.github/actions/foundation/action.yml](.github/actions/foundation/action.yml). When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in that action together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin). `src-tauri` is outside the workspace and reaches the shared crates through its path dependencies.
-
-The web UI uses `@fathom/theme`, `@fathom/ui` and `@fathom/waterfall` from the same commit. Buttons come from `@fathom/ui`, whose stylesheet is the app's only Tailwind entry. Make shared changes in `fathom` first.
+The shared crates and UI packages are in [crates](../../crates) and [packages](../../packages) of this repository, and the apps use them by path. Change both in one pull request. A change there can affect every app, so run the checks of the apps that use it: `scripts/affected.mjs` lists them.
 
 `crates/fathomcw-rig` is the CW app's own CAT layer: the radio link, the band stack, QSY, the Hamlib model list and the managed rigctld. It is built on the shared `fathom-rig`, which supplies the XML-RPC (flrig) codec and the rigctld device and program rules. Move anything another app needs into `fathom-rig` first.
-
-Run `npm run foundation` in `web/` before `npm ci`. It checks the root `.foundation/` checkout against the Cargo pin. If Git needs a separate authenticated clone on first setup, run these commands from the repository root with `REV` set to that pin.
-
-```bash
-git clone --no-checkout https://github.com/fathomradio/fathom.git .foundation
-git -C .foundation checkout --detach "$REV"
-```
-
-For an existing checkout, inspect local edits before switching revisions. Rerun the foundation step to verify the pin.
-
-To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
-
-```bash
-cargo test --workspace --config 'patch."https://github.com/fathomradio/fathom".fathom-pskreporter.path="../fathom/crates/fathom-pskreporter"'
-```
-
-Add one `--config` per crate you are changing. A local override is for development only. A pull request moves the pin to a commit on `fathomradio/fathom` and never commits a `[patch]` section.
 
 The listener and the desktop app publish confirmed spots on the suite station bus (`crates/fathomcw-station`) when `fathom-stationd` answers on `127.0.0.1:7311`. When it does not, spots are dropped, the listener carries on, and the station is tried again after 30 seconds. The skimmer never keys a radio and never asks the station for a PTT lease.
 
@@ -113,20 +92,19 @@ The listener and the desktop app publish confirmed spots on the suite station bu
 
 Use stable Rust with Clippy and rustfmt. Linux workspace tests need `libhamlib-dev`, `pkg-config`, `libasound2-dev` and `libudev-dev`. On macOS use `brew install hamlib pkg-config`. For Windows see [Hamlib setup](#windows-x64-tests-with-hamlib).
 
-Follow the [browser](README.md#browser-ui) or [desktop](README.md#desktop-app) build instructions for platform dependencies. For Linux AppImages also install `patchelf` and `file`. Rebuild WASM after pulling decoder changes. The desktop build scripts do this automatically. Running `cargo tauri build` alone can package a stale decoder.
+Follow the [browser](README.md#browser-ui) or [desktop](README.md#desktop-app) build instructions for platform dependencies. Rebuild WASM after pulling decoder changes. The desktop build scripts do this automatically. Running `cargo tauri build` alone can package a stale decoder.
 
 ## Testing
 
-[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run these checks locally before opening a PR. The callsign check requires Python 3. The radio and listener tests use loopback sockets.
+[CI](../../.github/workflows/ci.yml) runs on pull requests and on pushes to `main`, for the parts that changed. Run these checks locally before opening a PR. The callsign check requires Python 3. The radio and listener tests use loopback sockets.
 
 ```bash
-cargo test --workspace
-cargo clippy
-cargo deny check
+../../scripts/check.sh fathomcw rust
+../../scripts/check.sh deny
 scripts/check-example-calls.sh
 ```
 
-`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked` when it is not already on the path. It reads [`deny.toml`](deny.toml).
+`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked` when it is not already on the path. It reads [`deny.toml`](../../deny.toml).
 
 With the SoapySDR library and a C++ compiler, also check the receivers behind it. The test builds a made-up driver and looks for no others:
 
@@ -144,7 +122,7 @@ When the change touches the desktop shell, the web UI, or the decoder, also run 
   (cd src-tauri && cargo test)
   ```
 
-- **Web UI.** Run `(cd web && npm run foundation && npm ci)` before the tests. `npx tsc --noEmit -p .` in `web/` checks nothing, because `tsconfig.json` only holds project references. Use `tsconfig.app.json`:
+- **Web UI.** Run `(cd web && npm ci)` before the tests. `npx tsc --noEmit -p .` in `web/` checks nothing, because `tsconfig.json` only holds project references. Use `tsconfig.app.json`:
 
   ```bash
   (cd web && node --experimental-strip-types --test *.test.ts)
@@ -162,7 +140,7 @@ When the change touches the desktop shell, the web UI, or the decoder, also run 
 
 ### CI packaging
 
-CI shares the Linux-built WASM decoder with web and desktop jobs. A push builds the Linux app. The macOS and Windows apps are built on the 1st and 15th of each month and when the workflow is started by hand. Pushes limited to `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and Markdown under `docs/` skip desktop packaging when CI can compare revisions. Rust tests, the release server build, web checks and callsign validation still run. Use **Actions → CI → Run workflow** for a full build including Apple Silicon, Windows x64 and Linux x64. The [release workflow](.github/workflows/release-sources.yml) attaches Hamlib sources separately.
+CI shares the Linux-built WASM decoder with web and desktop jobs. A push builds the Linux app. The macOS and Windows apps are built on the 1st and 15th of each month and when the workflow is started by hand. Pushes limited to `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and Markdown under `docs/` skip desktop packaging when CI can compare revisions. Rust tests, the release server build, web checks and callsign validation still run. Use **Actions → CI → Run workflow** for a full build including Apple Silicon, Windows x64 and Linux x64. The [release workflow](../../.github/workflows/release.yml) attaches Hamlib sources separately.
 
 ### Windows x64 tests with Hamlib
 
@@ -192,5 +170,5 @@ Keep the generated library and the unpacked binaries out of Git.
 $hamlib = (Resolve-Path "hamlib/hamlib-w64-4.7.2").Path
 $env:LIB = "$hamlib\lib\msvc;$env:LIB"
 $env:PATH = "$hamlib\bin;$env:PATH"
-cargo test --workspace
+../../scripts/check.sh fathomcw rust
 ```

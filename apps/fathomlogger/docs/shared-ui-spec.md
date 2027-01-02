@@ -1,8 +1,8 @@
 # Shared UI specification
 
-FathomLogger, FathomCW, FathomDigital, and FathomModem are one product family. A person who learned one window should already know the others: the same type, the same chrome, the same themes, the same focus ring, and the same way settings open. The shared kit lives in [fathomradio/fathom](https://github.com/fathomradio/fathom). The apps are [fathomradio/fathomcw](https://github.com/fathomradio/fathomcw), [fathomradio/fathomdigital](https://github.com/fathomradio/fathomdigital), [fathomradio/fathommodem](https://github.com/fathomradio/fathommodem), and [fathomradio/fathomlogger](https://github.com/fathomradio/fathomlogger).
+FathomLogger, FathomCW, FathomDigital, and FathomModem are one product family. A person who learned one window should already know the others: the same type, the same chrome, the same themes, the same focus ring, and the same way settings open. The shared kit lives in [the shared code](../../../docs/shared-code.md). The apps are [FathomCW](../../fathomcw), [FathomDigital](../../fathomdigital), [FathomModem](../../fathommodem), and [FathomLogger](..).
 
-Words, window layout, settings, shortcuts, color meanings and command-line rules for the whole family are in the [interface guide](https://github.com/fathomradio/fathom/blob/main/docs/interface.md). `@fathom/ui` draws the shared parts: the top bar, Settings, Help and the panels. This page holds what is particular to FathomLogger. Where the two differ, the interface guide wins.
+Words, window layout, settings, shortcuts, color meanings and command-line rules for the whole family are in the [interface guide](../../../docs/interface.md). `@fathom/ui` draws the shared parts: the top bar, Settings, Help and the panels. This page holds what is particular to FathomLogger. Where the two differ, the interface guide wins.
 
 ## Stack
 

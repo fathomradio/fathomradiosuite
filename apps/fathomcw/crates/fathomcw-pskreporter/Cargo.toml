@@ -9,3 +9,5 @@ publish = false
 [dependencies]
 fathom-core = { path = "../fathom-core", features = ["serde"] }
 fathom-pskreporter = { workspace = true }
+
+[lints]

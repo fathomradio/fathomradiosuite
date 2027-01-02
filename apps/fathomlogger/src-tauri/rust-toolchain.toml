@@ -1,5 +1,0 @@
-# The engine pins Rust 1.97 (../rust-toolchain.toml). The window
-# follows stable so it can track Tauri, like FathomCW's shell.
-[toolchain]
-channel = "stable"
-components = ["rustfmt", "clippy"]

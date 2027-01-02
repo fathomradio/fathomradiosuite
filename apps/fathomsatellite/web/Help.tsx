@@ -2,7 +2,7 @@ import { Button, HelpWindow, Manual, SupportReport, type HelpTab } from "@fathom
 import { articles } from "@fathom/ui/manual"
 import { useState } from "react"
 
-import CARGO from "../Cargo.toml?raw"
+import CARGO from "../../../Cargo.toml?raw"
 import README from "../README.md?raw"
 
 const VERSION = /^version = "(.+)"/m.exec(CARGO)?.[1] ?? "unknown"

@@ -6,10 +6,6 @@ description = "FathomLogger desktop shell for Windows, macOS and Linux"
 license = "GPL-2.0-or-later"
 publish = false
 
-# Outside the engine workspace, like FathomCW's shell: `cargo test --workspace`
-# stays free of the WebView toolchain.
-[workspace]
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -21,13 +17,13 @@ getrandom = "0.4"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # The sound cards, for listening and replay. Needs ALSA's headers on Linux.
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-audio = { workspace = true }
 # The log for diagnosis.
-fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
-fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
-fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
-fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-recordings = { workspace = true }
+fathom-applog = { workspace = true }
+fathom-instance = { workspace = true }
+fathom-update = { workspace = true }
+fathom-dsp = { workspace = true }
 fathomlogger-core = { path = "../crates/fathomlogger-core" }
 fathomlogger-db = { path = "../crates/fathomlogger-db" }
 fathomlogger-adif = { path = "../crates/fathomlogger-adif" }
@@ -64,3 +60,5 @@ webkit2gtk = "3.1"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[lints]

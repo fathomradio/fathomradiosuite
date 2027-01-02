@@ -85,13 +85,13 @@ package() {
 Package: fathom-station
 Version: ${VERSION/-/\~}
 Architecture: $arch
-Maintainer: Fathom Radio <https://github.com/fathomradio/fathom>
+Maintainer: Fathom Radio <https://github.com/fathomradio/fathomradiosuite>
 Section: hamradio
 Priority: optional
 Installed-Size: $(du -ks "$deb/usr" | cut -f1)
 Depends: libc6 (>= $GLIBC), libasound2 (>= 1.1.0) | libasound2t64
 Recommends: libhamlib-utils
-Homepage: https://github.com/fathomradio/fathom
+Homepage: https://github.com/fathomradio/fathomradiosuite
 Description: owner of the radio for the Fathom apps
  One program owns the radio's control link, transmitter and audio, and the
  other Fathom apps ask it. It listens on this computer only and receives only,
@@ -114,7 +114,7 @@ Version: ${VERSION/-/\~}
 Release: 1
 Summary: ${about^}
 License: GPL-3.0-or-later
-URL: https://github.com/fathomradio/fathom
+URL: https://github.com/fathomradio/fathomradiosuite
 Recommends: hamlib
 %description
 One program owns the radio's control link, transmitter and audio, and the
@@ -145,9 +145,9 @@ pkgname = fathom-station
 pkgbase = fathom-station
 pkgver = ${VERSION/-/}-1
 pkgdesc = ${about^}
-url = https://github.com/fathomradio/fathom
+url = https://github.com/fathomradio/fathomradiosuite
 builddate = $SOURCE_DATE_EPOCH
-packager = Fathom Radio <https://github.com/fathomradio/fathom>
+packager = Fathom Radio <https://github.com/fathomradio/fathomradiosuite>
 size = $(du -bs "$files/usr" | cut -f1)
 arch = $pacarch
 license = GPL-3.0-or-later

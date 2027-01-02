@@ -1,12 +1,12 @@
 # Architecture
 
-FathomDigital owns the digital-mode catalog, codec interfaces, operator sessions and waterfall data. See [suite boundaries](../CONTRIBUTING.md#suite-boundaries) for CW, modem transport and logging. Shared primitives belong in the [foundation](https://github.com/fathomradio/fathom#suite).
+FathomDigital owns the digital-mode catalog, codec interfaces, operator sessions and waterfall data. See [suite boundaries](../CONTRIBUTING.md#suite-boundaries) for CW, modem transport and logging. Shared primitives belong in the [foundation](https://github.com/fathomradio/fathomradiosuite#the-apps).
 
 The desktop shell is the same shape as FathomCW: a Tauri v2 window around a React UI, with a Rust core. See [desktop shell](#desktop-shell). The crates below are the core it links.
 
 ## Outside code
 
-Codecs are written from published specifications, papers, and standards. Code from other projects follows the [rules for outside code](../CONTRIBUTING.md#outside-code). Run `cargo deny check` against the [license policy](../deny.toml).
+Codecs are written from published specifications, papers, and standards. Code from other projects follows the [rules for outside code](../CONTRIBUTING.md#outside-code). Run `cargo deny check` against the [license policy](../../../deny.toml).
 
 Use [shared rig control](../crates/fathomdigital-rig/src/station.rs) for CAT. Hamlib stays dynamic or runs as a separate `rigctld` process.
 
@@ -14,7 +14,7 @@ Proprietary waveforms stop at `TncEndpoint`. The bytes on that socket are whatev
 
 ## Crate graph
 
-Direct dependencies on other Fathom crates, excluding development dependencies. See the [workspace manifest](../Cargo.toml) for shared revisions.
+Direct dependencies on other Fathom crates, excluding development dependencies. See the [workspace manifest](../../../Cargo.toml).
 
 ```mermaid
 flowchart TD

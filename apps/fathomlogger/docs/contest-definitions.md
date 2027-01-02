@@ -487,7 +487,7 @@ A band-change limit is `{ "categories": […], "transmitters": […], "perHour":
 
 An unknown key refuses the whole file, so a misspelt rule is never ignored.
 
-The contests that shall come with the logbook later are [on a list](https://github.com/fathomradio/fathomlogger/issues/226).
+The contests that shall come with the logbook later are [on a list](https://github.com/fathomradio/fathomradiosuite/issues/4).
 
 A contest that has ended for good is taken off that list and out of the logbook. A contest setup keeps a copy of its definition, so one saved with such a contest still opens, scores and exports. The contacts keep their contest name and exchange.
 

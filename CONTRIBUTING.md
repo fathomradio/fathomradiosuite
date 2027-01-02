@@ -1,17 +1,17 @@
-# Contributing to Fathom
+# Contributing to the Fathom Radio suite
 
-Fathom provides the shared Rust crates, UI packages, station daemon and documentation for the GPL-licensed Fathom Ham Radio Suite.
+Each app has its own guide beside it, such as [FathomLogger's](apps/fathomlogger/CONTRIBUTING.md). This one is for the whole suite and for the shared code: the Rust crates, UI packages, station daemon and documentation for the GPL-licensed Fathom Ham Radio Suite.
 
 ## Workflow
 
-1. Find or open a tracking issue before starting. Link related issues across repositories.
+1. Find or open a tracking issue before starting.
 2. Branch from `main` and keep the PR focused on one topic. Add or update tests for changed behavior. Run focused tests as you work.
 3. Review the diff and run the [local checks](#local-verification). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
 4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
 
 ## Boundaries
 
-Check [suite ownership](README.md#suite) before moving code. Keep changes in the owning crate or package. Promote patterns shared by multiple apps here, including reusable UI, DSP and [brand assets](brand/README.md). Keep modes, operator chat, transport and the log database in their respective apps. The shared ADIF codec belongs in `fathom-adif`.
+Check [which app owns what](README.md#the-apps) before moving code. Keep changes in the owning crate or package. Promote patterns shared by multiple apps here, including reusable UI, DSP and [brand assets](brand/README.md). Keep modes, operator chat, transport and the log database in their respective apps. The shared ADIF codec belongs in `fathom-adif`.
 
 ## Outside code
 
@@ -64,13 +64,17 @@ Fixtures, tests, and docs use the fictional set: `N0CALL`, `K1ABC`, `K1AMXT`, `W
 
 `N0CALL` is accepted by the callsign parser. The spot uploader refuses it as the operator's own station, because that placeholder must not be published.
 
-## Public-release style
+## Style of comments and texts
 
-Comments and operator-facing text say what the code does. They use the suite's own names. They do not name other applications, do not compare products, and do not keep review notes or chat links. Commit messages follow the same rule. Do not add a `Co-authored-by` trailer.
+Comments and operator-facing text say what the code does. They use the suite's own names. They do not name other applications, do not compare products, and do not keep review notes. Commit messages follow the same rule. Do not add a `Co-authored-by` trailer.
 
 ## Local verification
 
-[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run both groups locally before opening a PR.
+`scripts/check.sh PART` runs what CI runs, and `scripts/check.sh` without a part lists them. A part is `shared`, one of the apps, `website`, `deny`, `tree` or `suite`. `scripts/affected.mjs` names the parts that your branch affects.
+
+CI runs the same checks for the affected parts only. A change to shared code checks the apps that use it. The commands below are those of the shared code.
+
+[CI](.github/workflows/ci.yml) runs on pull requests and on pushes to `main`, for the parts that changed. Run both groups locally before opening a PR.
 
 Use stable Rust and the platform sound headers for `cpal` (`pkg-config` and `libasound2-dev` on Debian or Ubuntu). The `soapy` line also needs `libsoapysdr-dev`. Tests need loopback sockets. Installing `rigctld` enables the Hamlib dummy radio test. To match CI, install cargo-deny with `cargo install cargo-deny --version 0.22.3 --locked`.
 
@@ -88,7 +92,7 @@ cargo deny check
 
 For changes to station contracts, see the [cross-app check](docs/compatibility.md#suite-check) with a fake radio.
 
-Use Node 22 as in CI. Run the UI checks from the repository root.
+Use Node 24 as in CI. Run the UI checks from the repository root.
 
 ```bash
 npm ci

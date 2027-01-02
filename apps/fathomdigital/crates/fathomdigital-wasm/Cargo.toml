@@ -16,3 +16,5 @@ thiserror = { workspace = true }
 
 [lib]
 crate-type = ["rlib"]
+
+[lints]

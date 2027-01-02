@@ -7,10 +7,9 @@ publish = false
 repository.workspace = true
 description = "Session, acknowledgement, and rate control for the FathomModem modem."
 
-[lints]
-workspace = true
-
 [dependencies]
 fathommodem-fec = { path = "../fathommodem-fec" }
 fathommodem-phy = { path = "../fathommodem-phy" }
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[lints]

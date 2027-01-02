@@ -1,6 +1,6 @@
 # Digital operating coverage
 
-[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [Related work](https://github.com/fathomradio/fathomdigital/issues/16)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathomradiosuite/issues/1) · [Modes that wait for a description](https://github.com/fathomradio/fathomradiosuite/issues/3)
 
 Extend the [mode plan](modes-roadmap.md) with operator workflows, test signals, submodes and recording. Use independent specifications and locally generated vectors. The shared station owns devices. CW owns Morse and SDR owns broadcast reception. Continue offline when Logger is absent. Recordings and test signals cannot reach a live transmitter.
 
@@ -13,7 +13,7 @@ Sorted on 2026-12-31. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | D007, D013 | 2 |
-| Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054, D014, D029, D051, D009, D036, D052, D021, D022, D023, D020, D024, D008, D032, D047, D053, D031 | 52 |
+| Built, waits for a check with real equipment or services ([#8](https://github.com/fathomradio/fathomradiosuite/issues/8)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054, D014, D029, D051, D009, D036, D052, D021, D022, D023, D020, D024, D008, D032, D047, D053, D031 | 52 |
 | Waits for a document, data, a license or a decision | none | 0 |
 | Decided against for now | D038, D039 | 2 |
 

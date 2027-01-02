@@ -92,7 +92,7 @@ Tests run the tracker through the 2008 ISS pass over FN31 with a simulated stati
 
 ### With the station
 
-`fathomsatellite-station` joins the tracker to the station's [tracking lease](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#tracking-lease), on a thread of its own that looks at the orbit once a second.
+`fathomsatellite-station` joins the tracker to the station's [tracking lease](../../../docs/station-api.md#tracking-lease), on a thread of its own that looks at the orbit once a second.
 
 | Matter | Rule |
 | --- | --- |

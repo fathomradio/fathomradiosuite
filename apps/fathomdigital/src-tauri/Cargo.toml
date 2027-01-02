@@ -6,18 +6,14 @@ description = "FathomDigital desktop shell for Windows, macOS and Linux"
 license = "GPL-2.0-or-later"
 publish = false
 
-# Outside the engine workspace, like the other Fathom shells: `cargo test
-# --workspace` stays free of the WebView toolchain.
-[workspace]
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
-fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
-fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
-fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-recordings = { workspace = true }
+fathom-applog = { workspace = true }
+fathom-instance = { workspace = true }
+fathom-update = { workspace = true }
 fathomdigital-audio = { path = "../crates/fathomdigital-audio" }
 fathomdigital-core = { path = "../crates/fathomdigital-core" }
 fathomdigital-files = { path = "../crates/fathomdigital-files" }
@@ -45,3 +41,5 @@ webkit2gtk = "3.1"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[lints]

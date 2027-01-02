@@ -1,55 +1,84 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/fathom-rig",
-    "crates/fathom-audio",
-    "crates/fathom-dsp",
-    "crates/fathom-fec",
-    "crates/fathom-callsign",
-    "crates/fathom-adif",
-    "crates/fathom-pskreporter",
-    "crates/fathom-ipc",
-    "crates/fathom-stationd",
-    "crates/fathom-client",
-    "crates/fathom-voice",
-    "crates/fathom-stream",
-    "crates/fathom-receivers",
-    "crates/fathom-recordings",
-    "crates/fathom-gateway",
-    "crates/fathom-pairing",
-    "crates/fathom-netaudio",
-    "crates/fathom-update",
-    "crates/fathom-instance",
-    "crates/fathom-applog",
-    "crates/fathom-suitecheck",
+    "crates/*",
+    "apps/fathomlogger/crates/*",
+    "apps/fathomcw/crates/*",
+    "apps/fathomdigital/crates/*",
+    "apps/fathommodem/crates/*",
+    "apps/fathomsatellite/crates/*",
+    "apps/fathomsdr/crates/*",
+    "apps/fathomlogger/src-tauri",
+    "apps/fathomcw/src-tauri",
+    "apps/fathomdigital/src-tauri",
+]
+# The desktop windows need a WebView and a built page, so plain `cargo test`
+# leaves them out. scripts/check.sh has the checks of each app.
+default-members = [
+    "crates/*",
+    "apps/fathomlogger/crates/*",
+    "apps/fathomcw/crates/*",
+    "apps/fathomdigital/crates/*",
+    "apps/fathommodem/crates/*",
+    "apps/fathomsatellite/crates/*",
+    "apps/fathomsdr/crates/*",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
-repository = "https://github.com/fathomradio/fathom"
+repository = "https://github.com/fathomradio/fathomradiosuite"
 publish = false
 
 [workspace.dependencies]
+fathom-adif = { path = "crates/fathom-adif" }
+fathom-applog = { path = "crates/fathom-applog" }
 fathom-audio = { path = "crates/fathom-audio" }
 fathom-callsign = { path = "crates/fathom-callsign" }
 fathom-client = { path = "crates/fathom-client" }
 fathom-dsp = { path = "crates/fathom-dsp" }
+fathom-fec = { path = "crates/fathom-fec" }
 fathom-gateway = { path = "crates/fathom-gateway" }
 fathom-instance = { path = "crates/fathom-instance" }
 fathom-ipc = { path = "crates/fathom-ipc" }
 fathom-pairing = { path = "crates/fathom-pairing" }
+fathom-pskreporter = { path = "crates/fathom-pskreporter" }
+fathom-receivers = { path = "crates/fathom-receivers", default-features = false }
 fathom-recordings = { path = "crates/fathom-recordings" }
 fathom-rig = { path = "crates/fathom-rig" }
+fathom-stationd = { path = "crates/fathom-stationd" }
 fathom-stream = { path = "crates/fathom-stream" }
+fathom-update = { path = "crates/fathom-update" }
+fathomlogger-core = { path = "apps/fathomlogger/crates/fathomlogger-core" }
+fathomlogger-adif = { path = "apps/fathomlogger/crates/fathomlogger-adif" }
+fathomlogger-db = { path = "apps/fathomlogger/crates/fathomlogger-db" }
+fathomlogger-spots = { path = "apps/fathomlogger/crates/fathomlogger-spots" }
+fathomlogger-sync = { path = "apps/fathomlogger/crates/fathomlogger-sync" }
+fathomlogger-ipc = { path = "apps/fathomlogger/crates/fathomlogger-ipc" }
+fathomdigital-core = { path = "apps/fathomdigital/crates/fathomdigital-core" }
+fathomdigital-dsp = { path = "apps/fathomdigital/crates/fathomdigital-dsp" }
+fathomdigital-fec = { path = "apps/fathomdigital/crates/fathomdigital-fec" }
+fathomdigital-audio = { path = "apps/fathomdigital/crates/fathomdigital-audio" }
+fathomdigital-files = { path = "apps/fathomdigital/crates/fathomdigital-files" }
+fathomdigital-js8 = { path = "apps/fathomdigital/crates/fathomdigital-js8" }
+fathomdigital-rig = { path = "apps/fathomdigital/crates/fathomdigital-rig" }
+fathomdigital-modes = { path = "apps/fathomdigital/crates/fathomdigital-modes" }
+fathomdigital-server = { path = "apps/fathomdigital/crates/fathomdigital-server" }
+fathomdigital-winlink = { path = "apps/fathomdigital/crates/fathomdigital-winlink" }
 cpal = "0.18"
+fancy-regex = "0.14"
+hound = "3.5"
 libc = "0.2"
 libloading = "0.9"
 md-5 = "0.10"
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
 
 [profile.release]
 lto = "thin"

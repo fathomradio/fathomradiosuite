@@ -30,11 +30,16 @@ while todo:
             seen.add(dep["pkg"])
             todo.append(dep["pkg"])
 
+tree = ["cargo", "tree", "--locked", "-e", "normal", "--target", target, "--prefix", "none", "--format", "{p}"]
+for name in wanted:
+    tree += ["-p", name]
+inside = {" ".join(line.split()[:2]) for line in subprocess.run(tree, check=True, capture_output=True, text=True).stdout.splitlines()}
+
 print("The programs in this package contain these libraries, under their own licences.")
 bare = []
 shown = {}
 for package in sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["version"])):
-    if package["source"] is None:
+    if package["source"] is None or f"{package['name']} v{package['version']}" not in inside:
         continue
     folder = pathlib.Path(package["manifest_path"]).parent
     texts = sorted(

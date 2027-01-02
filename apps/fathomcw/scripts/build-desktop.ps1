@@ -116,7 +116,7 @@ try {
     Invoke-Native "rustup" @("target", "add", "wasm32-unknown-unknown")
     Invoke-Native "cargo" @("build", "-p", "fathom-wasm", "--target", "wasm32-unknown-unknown", "--release")
     Invoke-Native "wasm-bindgen" @("--target", "web", "--out-dir", "web/src/pkg",
-        "target/wasm32-unknown-unknown/release/fathom_wasm.wasm")
+        "../../target/wasm32-unknown-unknown/release/fathom_wasm.wasm")
 } finally {
     Pop-Location
 }
@@ -124,7 +124,6 @@ try {
 Write-Host "installing web dependencies"
 Push-Location (Join-Path $root "web")
 try {
-    Invoke-Native "npm" @("run", "foundation")
     Invoke-Native "npm" @("ci")
 } finally {
     Pop-Location
@@ -148,5 +147,5 @@ try {
     $env:RUSTFLAGS = $savedRustflags
 }
 
-Write-Host "binary: $(Join-Path $root 'src-tauri\target\release\fathom-desktop.exe')"
-Write-Host "bundles, if any: $(Join-Path $root 'src-tauri\target\release\bundle')"
+Write-Host "binary: $(Join-Path $root '..\..\target\release\fathom-desktop.exe')"
+Write-Host "bundles, if any: $(Join-Path $root '..\..\target\release\bundle')"

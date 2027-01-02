@@ -10,3 +10,5 @@ description = "Receive-only I/Q and audio streams between suite programs on one 
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[lints]

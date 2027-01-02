@@ -30,6 +30,6 @@ type AppId = typeof software[number]['id']
 type Release = { id: AppId; version: string; tag: string }
 export const releases: Release[] = []
 
-export function releaseURL({ id, tag }: Release) {
-  return 'https://github.com/fathomradio/fathom' + id + '/releases/tag/' + encodeURIComponent(tag)
+export function releaseURL({ tag }: Release) {
+  return 'https://github.com/fathomradio/fathomradiosuite/releases/tag/' + encodeURIComponent(tag)
 }

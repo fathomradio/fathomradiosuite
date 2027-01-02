@@ -1,6 +1,6 @@
 # Shared station and workspace coverage
 
-[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathomradiosuite/issues/1)
 
 Extend the station, shared UI and gateway. Keep low-latency polling outside the renderer. Route device access through one station owner and enforce opt-in network access, loopback defaults, explicit consent for location sharing and manual override. The [radio plan](fathomrig.md) governs promotion of native drivers.
 
@@ -13,7 +13,7 @@ Sorted on 2027-01-01. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F007, F009, F040, F050 | 4 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024, F027, F043, F016, F019 | 38 |
+| Built, waits for a check with real equipment or services ([#5](https://github.com/fathomradio/fathomradiosuite/issues/5)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024, F027, F043, F016, F019 | 38 |
 | To build | none | 0 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F025 | 4 |
 | Decided against for now | F008, F017, F018, F038, F041 | 5 |
@@ -21,7 +21,7 @@ Sorted on 2027-01-01. The rows below have the details.
 **Built**
 
 - F011: nothing is left to build. Start each app with its switch on and watch that nothing connects.
-- F012, F044: nothing is left to build. They need a real speaker (fathomradio/fathomlogger#144).
+- F012, F044: nothing is left to build. They need a real speaker (#6).
 - F013, F014: nothing is left to build. Open the folder in a real file manager on each system, and look at the log after some days of use.
 - F033, F034: nothing is left to build. They need programs and devices of other makers, and F034 a real network with IPv6.
 - F024: nothing is left to build. It needs a real Icom radio, on USB and on the network.
@@ -29,17 +29,17 @@ Sorted on 2027-01-01. The rows below have the details.
 - F043: nothing is left to build. It needs the real WSJT-X and JTDX, and a display that follows them.
 - F016, F019: nothing is left to build. They need a real TV, tablet or second monitor with a web browser.
 
-**Waits for a document, a computer or the maintainer**
+**Waits for a document, a computer or a key**
 
 - F001, F042: Windows and macOS computers to try the packages on. They stay unsigned.
-- F015: the public key that the maintainer has to make. Installing is built, and [updates.md](updates.md) says how. After that, a try on Windows, macOS and with the RPM package.
+- F015: the public key of the project. Installing is built, and [updates.md](updates.md) says how. After that, a try on Windows, macOS and with the RPM package.
 - F025: a description of the IC-9700's IF output.
 
 **Decided against for now**
 
 - F008, F041: other languages, until somebody can check the translations. Decided on 2027-01-01. The rest of both rows is built.
 - F038: transmitting with a PlutoSDR. Decided on 2027-01-01.
-- F017, F018: casting to TVs and video streams of the map. Decided on 2027-01-01. They were built and taken out again (fathomradio/fathomlogger#341), because TVs take H.264 video, which can need a patent license. Screens show the map in their web browser instead. Roku, Google Cast and AirPlay stay out because of their terms as well.
+- F017, F018: casting to TVs and video streams of the map. Decided on 2027-01-01. They were built and taken out again, because TVs take H.264 video, which can need a patent license. Screens show the map in their web browser instead. Roku, Google Cast and AirPlay stay out because of their terms as well.
 
 ## Workspace and local operation
 

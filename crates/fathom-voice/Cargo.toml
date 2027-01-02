@@ -16,3 +16,5 @@ fathom-rig = { workspace = true }
 
 [dev-dependencies]
 fathom-stationd = { path = "../fathom-stationd" }
+
+[lints]

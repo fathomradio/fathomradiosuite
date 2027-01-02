@@ -1,80 +1,234 @@
 name: CI
 
-# Checks run on a push to main, or when started by hand.
-# Pull requests do not run this workflow. Run the same commands locally
-# before opening a pull request. See CONTRIBUTING.md.
-
+# Pull requests and pushes to main check only the parts that they affect, which
+# scripts/affected.mjs works out. Twice a month, when it is started by hand, and
+# on the first push to a new repository, everything is checked and the macOS and
+# Windows apps are built too. Each job runs scripts/check.sh, which runs the same
+# checks on your computer.
 on:
+  pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 6 1,15 * *"
   workflow_dispatch:
 
-# A newer push to main takes the place of a run that is still going.
+# A newer push takes the place of a run that is still going.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  rust:
-    name: fmt, clippy, test, deny
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+      packages: ${{ steps.parts.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Find the affected parts
+        id: parts
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || 'all' }}
+          FULL: ${{ github.event_name != 'pull_request' && (github.event_name != 'push' || startsWith(github.event.before, '00000000')) }}
+        run: |
+          parts=$(node scripts/affected.mjs "$BASE" --json)
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
+          packages=$(PARTS=$parts node -e '
+            const list = []
+            for (const app of JSON.parse(process.env.PARTS).shell) {
+              list.push({ app, os: "ubuntu-24.04", name: "linux-x64", bundles: "deb,rpm" })
+              if (process.env.FULL === "true") list.push({ app, os: "macos-latest", name: "macos-arm64", bundles: "app" }, { app, os: "windows-latest", name: "windows-x64", bundles: "nsis" })
+            }
+            console.log(JSON.stringify(list))')
+          echo "packages=$packages" | tee -a "$GITHUB_OUTPUT"
+
+  tree:
+    name: Calls, artwork and scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: scripts/check.sh tree
+
+  rust:
+    name: Rust, ${{ matrix.part }}
+    needs: plan
+    if: fromJSON(needs.plan.outputs.parts).rust[0]
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts).rust }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libsoapysdr-dev
-      - name: Format
-        run: cargo fmt --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --workspace
-      - name: Direct ALSA capture
-        run: |
-          cargo clippy -p fathom-audio --features alsa-direct,input-gain --all-targets -- -D warnings
-          cargo test -p fathom-audio --features alsa-direct,input-gain
-      - name: Rig without serial CAT
-        run: |
-          cargo clippy -p fathom-rig --all-targets -- -D warnings
-          cargo test -p fathom-rig
-      - name: Receivers through SoapySDR
-        run: cargo clippy -p fathom-receivers --all-targets --features soapy -- -D warnings
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libhamlib-dev libudev-dev libsoapysdr-dev
+      - run: scripts/check.sh ${{ matrix.part }} rust
       - name: Station on 32-bit ARM
+        if: matrix.part == 'shared'
         run: |
           rustup target add armv7-unknown-linux-gnueabihf
           sudo apt-get install -y gcc-arm-linux-gnueabihf
-          PKG_CONFIG_ALLOW_CROSS=1 cargo clippy -p fathom-stationd --target armv7-unknown-linux-gnueabihf -- -D warnings
-      - name: Install cargo-deny
-        run: cargo install cargo-deny --version 0.22.3 --locked
-      - name: License check
-        run: cargo deny check
+          PKG_CONFIG_ALLOW_CROSS=1 cargo clippy --locked -p fathom-stationd --target armv7-unknown-linux-gnueabihf -- -D warnings
 
   web:
-    name: typecheck and build
+    name: Page, ${{ matrix.part }}
+    needs: plan
+    if: fromJSON(needs.plan.outputs.parts).web[0]
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts).web }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - name: Install
-        run: npm ci
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Build
-        run: npm run build
-      - name: Waterfall palette
-        run: npm run test -w @fathom/waterfall
-      - name: Map geometry and station list
-        run: npm run test -w @fathom/map
-      - name: Interface tests
-        run: npm run test -w @fathom/ui
-      - name: Theme tests
-        run: npm run test -w @fathom/theme
-      - name: List of versions
-        run: node --test scripts/*.test.mjs
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Tool for the decoders
+        if: contains(fromJSON('["fathomcw", "fathomsatellite", "fathomsdr"]'), matrix.part)
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: npm ci
+      - run: scripts/check.sh ${{ matrix.part }} web
+
+  website:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.parts).website
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: scripts/check.sh website
+
+  deny:
+    name: Licenses and security notices
+    needs: plan
+    if: fromJSON(needs.plan.outputs.parts).deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-deny --version 0.22.3 --locked
+      - run: scripts/check.sh deny
+
+  # Unsigned packages, kept with the run for a week. Nothing is released.
+  package:
+    name: ${{ matrix.app }} for ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.packages != '[]' && github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.packages) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Desktop libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev \
+            libhamlib-dev libudev-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev \
+            libpipewire-0.3-dev libjack-jackd2-dev libclang-dev
+      - name: Hamlib (macOS)
+        if: matrix.app == 'fathomcw' && runner.os == 'macOS'
+        run: |
+          brew install hamlib pkg-config
+          echo "LIBRARY_PATH=$(brew --prefix hamlib)/lib" >> "$GITHUB_ENV"
+      - name: Hamlib (Windows)
+        if: matrix.app == 'fathomcw' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest -Uri https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip -OutFile hamlib.zip
+          $want = (Select-String -Path apps/fathomcw/packaging/hamlib/sources.sha256 -Pattern "hamlib-w64-4.7.2.zip").Line.Split(" ")[0]
+          $got = (Get-FileHash hamlib.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "hamlib-w64-4.7.2.zip SHA-256 $got does not match $want" }
+          Expand-Archive hamlib.zip -DestinationPath apps/fathomcw/hamlib
+          $root = "apps/fathomcw/hamlib/hamlib-w64-4.7.2"
+          $def = Join-Path $root "lib/msvc/hamlib.def"
+          "LIBRARY libhamlib-4" | Set-Content -Encoding ascii $def
+          Get-Content (Join-Path $root "lib/msvc/libhamlib-4.def") | Add-Content $def
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          $libOut = Join-Path (Resolve-Path "$root/lib/msvc") "hamlib.lib"
+          cmd /c "call `"$vcvars`" && lib.exe /nologo /DEF:`"$def`" /OUT:`"$libOut`" /MACHINE:X64"
+          $lib = ((Resolve-Path "$root/lib/msvc").Path) -replace '\\','/'
+          Add-Content -Path $env:GITHUB_ENV -Value "RUSTFLAGS=-L native=$lib" -Encoding ascii
+      - name: Decoder of the page
+        if: matrix.app == 'fathomcw'
+        shell: bash
+        run: |
+          RUSTFLAGS= cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          RUSTFLAGS= sh apps/fathomcw/scripts/build-wasm.sh
+      - run: npm ci
+      - name: Tauri bundle
+        working-directory: apps/${{ matrix.app }}/src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-${{ matrix.name }}
+          path: |
+            target/release/bundle/macos
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 7
+      - name: Installer contains the Hamlib runtime
+        if: matrix.app == 'fathomcw' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $seven = @(
+            "C:\Program Files\7-Zip\7z.exe",
+            "C:\Program Files\7-Zip\7za.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $seven) { throw "7-Zip is not installed; cannot inspect $($installer.FullName)" }
+          $listing = (& $seven l $installer.FullName | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip could not list $($installer.Name)" }
+          foreach ($file in @("libhamlib-4.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll", "libusb-1.0.dll", "rigctld.exe", "COPYING.txt", "COPYING.LIB.txt", "LICENSE.txt", "SOURCE.txt", "libusb-COPYING.txt", "gcc-COPYING3.txt", "gcc-COPYING.RUNTIME.txt", "winpthreads-COPYING.txt")) {
+            if ($listing -notlike "*$file*") { throw "$file is not inside $($installer.Name)" }
+            Write-Host "bundled $file"
+          }

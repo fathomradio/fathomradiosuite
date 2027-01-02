@@ -2,11 +2,11 @@
 
 FathomLogger keeps the operator's log on disk and treats the network as an optional follower of that file. The desktop shell, when it exists, is a client of a logbook thread. It never opens SQLite itself, never blocks on a sync attempt, and never opens a COM port that another Fathom app already owns.
 
-Use the [suite map](https://github.com/fathomradio/fathom#suite) to find the owning application for DSP, modems and decoders. Logger follows the [shared UI contract](shared-ui-spec.md) and exchanges rig state through `fathomlogger-ipc`.
+Use the [suite map](https://github.com/fathomradio/fathomradiosuite#the-apps) to find the owning application for DSP, modems and decoders. Logger follows the [shared UI contract](shared-ui-spec.md) and exchanges rig state through `fathomlogger-ipc`.
 
 ## Crate graph
 
-Direct dependencies on other Fathom crates, excluding development dependencies. See the [workspace manifest](../Cargo.toml) for shared revisions.
+Direct dependencies on other Fathom crates, excluding development dependencies. See the [workspace manifest](../../../Cargo.toml).
 
 ```mermaid
 flowchart TD

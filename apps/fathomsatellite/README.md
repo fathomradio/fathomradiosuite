@@ -1,8 +1,8 @@
-<h1><img src="brand/wordmark.svg" alt="FathomSatellite" height="56"></h1>
+<h1><img src="../../brand/satellite.svg" alt="FathomSatellite" height="56"></h1>
 
 Predict satellite passes and check the received frequency of a pass. Orbital elements and transmitter data come from files of yours, or are downloaded when you ask. Everything else runs offline. With `fathom-stationd` running, the app page can track a pass with the receiver and antenna that you lend it. It never transmits.
 
-Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
+Part of the [Fathom suite](https://github.com/fathomradio/fathomradiosuite). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
 ## Try it
 
@@ -31,7 +31,7 @@ ISS (ZARYA) 25544 | 1 passes
 
 The arguments are the elements file, the observer's latitude, longitude and height in meters, the start in Unix seconds, the number of hours to search and an optional horizon mask in degrees. The example observer is the center of grid FN31. The elements are a 2008 ISS set published with the SGP4 documentation, so they say nothing about the satellite today. The file can contain TLE text, OMM JSON or OMM CSV. Records that fail checksums or validation are reported on stderr and skipped. The output warns about aging, stale or future-dated elements. Without `--clock-uncertainty`, it also warns that the clock accuracy is unknown, because acquisition times are no better than the clock. This command downloads nothing. You choose when elements are refreshed.
 
-Add `--publish` to send each pass to `fathom-stationd` (default `127.0.0.1:7311`, loopback only) for FathomMap. Each pass becomes a station API 1.5 `map_observation` on the `satellite` layer, marked as a prediction. It is placed at the point below the satellite at maximum elevation, at that time, with the ground track from acquisition to loss and the footprint where the satellite is above the horizon at that moment. A 1.4 station shows only the point. The pass is keyed by catalog number and acquisition second, so publishing the same search again replaces it. With no station running, the output ends with `not published:` and the reason. Publishing never tunes, points or keys anything. Building the CLI needs read access to the [Fathom foundation](https://github.com/fathomradio/fathom) for `fathom-ipc`.
+Add `--publish` to send each pass to `fathom-stationd` (default `127.0.0.1:7311`, loopback only) for FathomMap. Each pass becomes a station API 1.5 `map_observation` on the `satellite` layer, marked as a prediction. It is placed at the point below the satellite at maximum elevation, at that time, with the ground track from acquisition to loss and the footprint where the satellite is above the horizon at that moment. A 1.4 station shows only the point. The pass is keyed by catalog number and acquisition second, so publishing the same search again replaces it. With no station running, the output ends with `not published:` and the reason. Publishing never tunes, points or keys anything. Building the CLI needs read access to the [Fathom foundation](https://github.com/fathomradio/fathomradiosuite) for `fathom-ipc`.
 
 ### Draw a ground track
 
@@ -258,10 +258,9 @@ This has been tried with a simulated radio and rotator, not yet with real ones.
 
 ## App view
 
-The app view shows the same predictions in a window: the next passes in order, the selected pass on [FathomMap](https://github.com/fathomradio/fathom/tree/main/packages/map) with its ground track, a sky chart, and where the satellite is now. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
+The app view shows the same predictions in a window: the next passes in order, the selected pass on [FathomMap](https://github.com/fathomradio/fathomradiosuite/tree/main/packages/map) with its ground track, a sky chart, and where the satellite is now. It needs Node 24 and `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`).
 
 ```sh
-npm run foundation   # checks out the pinned map, theme and UI packages
 npm ci
 npm run wasm         # builds the predictions for the browser
 npm run build
@@ -310,15 +309,13 @@ It shows predictions only and never tunes or points anything. There is no instal
 
 ## Verify
 
-Install rustfmt, Clippy and cargo-deny. Run these checks from the repository root.
+Install rustfmt, Clippy and cargo-deny. Run these checks from this folder.
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --locked --all-targets -- -D warnings
-cargo test --workspace --locked
-cargo deny check
+../../scripts/check.sh fathomsatellite rust
+../../scripts/check.sh deny
 ```
 
 For the app view, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` after the steps in [App view](#app-view).
 
-The crates are private to the workspace. The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.
+The crates are private to the workspace. The source is under the GNU General Public License, version 2 or later: [LICENSE](../../LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](../../NOTICE.md) has the copyright notice and the parts under other licenses.

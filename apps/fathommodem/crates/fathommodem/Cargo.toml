@@ -23,4 +23,3 @@ fathommodem-rt = { path = "../fathommodem-rt" }
 fathommodem-sim = { path = "../fathommodem-sim" }
 
 [lints]
-workspace = true

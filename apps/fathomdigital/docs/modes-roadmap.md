@@ -20,7 +20,7 @@ JS8Call, fldigi, QSSTV, MMSSTV, and EasyPal are named below as the programs oper
 | VARA | No codec. `vara-bridge` talks to the operator's VARA TNC over TCP. |
 | PACTOR | No codec. `pactor-bridge` talks to the operator's hardware TNC. |
 | CLOVER, G-TOR | No codec. Same kind of TCP bridge. |
-| ARDOP | No waveform in this repo. `ardop` is `ModeStatus::FathomModem`. The session is here; the samples are FathomModem's. |
+| ARDOP | No waveform in this app. `ardop` is `ModeStatus::FathomModem`. The session is here; the samples are FathomModem's. |
 | WINMOR | Not a target. ARDOP replaced it, and FathomModem owns that class of waveform. |
 | EasyPal | The application is closed. HamDRM is written from ETSI ES 201 980 and the GPL parts of QSSTV. Unpublished EasyPal file tricks stay out. |
 | MultiPSK-only modes | A mode enters the catalog only when a public specification exists apart from that program. A menu entry with no independent spec stays out. |
@@ -66,7 +66,7 @@ One decoder instance per slot is the multi-channel case: the scheduler already m
 
 Sources are the authors' specifications: ITU-R M.2034 and the ARRL's published PSK31 specification for PSK31 and QPSK31, the ITA2 alphabet for RTTY, Jalocha for Olivia and MT63, and Greenman and Porcino for MFSK16, DominoEX and THOR. fldigi's user documentation describes on-air behavior of modes that those authors published. fldigi's source is under version 3 or later of the GPL, so it needs the maintainer's decision. The Hell font is drawn for this project.
 
-CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer both live in FathomCW (`fathomradio/fathomcw`).
+CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer both live in FathomCW.
 
 | Mode | Notes | Catalog id |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ The message format is B2F, from the published [Winlink B2F description](https://
 | ARDOP | `ardop` | FathomModem |
 | VARA, PACTOR, CLOVER, G-TOR | `*-bridge` | External TNC. KISS and AGWPE are the open transports (`TncKind`) |
 
-A Winlink session is connect, transfer, disconnect over whichever path the operator picked. It does not key the radio by itself. Compared on 2026-12-30 on one computer: whole sessions with the library of Pat over TCP, the same through two Dire Wolf TNCs joined by their sound, and a session over FathomModem's channel simulator. Compressed files made by another program were read. No Winlink server, account or radio was used. That is a check in [#57](https://github.com/fathomradio/fathomdigital/issues/57). A station that calls is answered while the operator waits for it, and gets only what is for itself. Left out: the list of gateways, because Winlink gives it to programs only with an access key that has to be asked for. Not built: VARA, PACTOR and ARDOP programs as a way to a gateway.
+A Winlink session is connect, transfer, disconnect over whichever path the operator picked. It does not key the radio by itself. Compared on 2026-12-30 on one computer: whole sessions with the library of Pat over TCP, the same through two Dire Wolf TNCs joined by their sound, and a session over FathomModem's channel simulator. Compressed files made by another program were read. No Winlink server, account or radio was used. That is a check in [#8](https://github.com/fathomradio/fathomradiosuite/issues/8). A station that calls is answered while the operator waits for it, and gets only what is for itself. Left out: the list of gateways, because Winlink gives it to programs only with an access key that has to be asked for. Not built: VARA, PACTOR and ARDOP programs as a way to a gateway.
 
 ## Utility
 
@@ -196,7 +196,7 @@ On 2026-12-30 recordings that other programs or stations made, from sigidwiki.co
 
 ## Recorded passes of satellites
 
-On 2026-12-30, recorded passes of the SatNOGS network were tried. For the two recorders they came as live sound through a receive stream on the same computer. This is the recorded half of D047 and D053. Live passes are in [#57](https://github.com/fathomradio/fathomdigital/issues/57).
+On 2026-12-30, recorded passes of the SatNOGS network were tried. For the two recorders they came as live sound through a receive stream on the same computer. This is the recorded half of D047 and D053. Live passes are in [#8](https://github.com/fathomradio/fathomradiosuite/issues/8).
 
 - **This app's recorder:** seven passes with AX.100 satellites, played at four times their speed, with the mode changed twice, a second recording begun on the way, and the source ending by itself. The WAV files hold every sample that was sent. Of 1,506 frames that the passes hold for this app, 1,505 were read again from the files, and the missing one was probably cut in two where one file ended and the next began. An Opus file of one pass gave all 22 of its frames.
 - **FathomSatellite's recorder:** four passes, followed from rise to set with a simulated radio and a clock that ran 30 times as fast. Each file was whole, and all 26 frames of two passes were read from them here. An empty pass went into the `noise-only` folder.

@@ -1,14 +1,14 @@
-<h1><img src="brand/wordmark.svg" alt="FathomDigital" height="56"></h1>
+<h1><img src="../../brand/digital.svg" alt="FathomDigital" height="56"></h1>
 
 [FathomDigital roadmap](docs/roadmap.md)
 
 FathomDigital is the digital-modes application in the Fathom amateur-radio suite. The desktop apps share window chrome, typography, colors and waterfall controls.
 
-- [Fathom](https://github.com/fathomradio/fathom) is the shared core.
-- [FathomCW](https://github.com/fathomradio/fathomcw) is the CW skimmer. Morse stays there; this catalog does not grow a second CW mode.
-- [FathomDigital](https://github.com/fathomradio/fathomdigital) is this repository: the keyboard, weak-signal, image, Winlink, and utility terminal.
-- [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
-- [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
+- [Fathom](https://github.com/fathomradio/fathomradiosuite) is the shared core.
+- [FathomCW](https://github.com/fathomradio/fathomradiosuite/tree/main/apps/fathomcw) is the CW skimmer. Morse stays there; this catalog does not grow a second CW mode.
+- [FathomDigital](https://github.com/fathomradio/fathomradiosuite/tree/main/apps/fathomdigital) is this app: the keyboard, weak-signal, image, Winlink, and utility terminal.
+- [FathomModem](https://github.com/fathomradio/fathomradiosuite/tree/main/apps/fathommodem) is the open HF data modem.
+- [FathomLogger](https://github.com/fathomradio/fathomradiosuite/tree/main/apps/fathomlogger) is the local-first logbook.
 
 **Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, JS8, WSPR, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, JS8, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, writes and exchanges Winlink messages, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
@@ -16,7 +16,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 
 Implementation comes from published specifications, papers, and standards where they exist. Code from other projects may be reused with credit when its license allows that. [Contributing](CONTRIBUTING.md#outside-code) has the rules. `deny.toml` rejects every third-party crate whose license is outside this set: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
-Closed waveforms are not reimplemented. VARA, PACTOR, CLOVER, and G-TOR are TCP bridges to a TNC the operator already runs. ARDOP, and the open modem that stands in for that class of HF data waveform, live in FathomModem. This repo owns the session.
+Closed waveforms are not reimplemented. VARA, PACTOR, CLOVER, and G-TOR are TCP bridges to a TNC the operator already runs. ARDOP, and the open modem that stands in for that class of HF data waveform, live in FathomModem. This app owns the session.
 
 ## Architecture
 
@@ -47,12 +47,12 @@ RTTY at 45.45, 50 and 75 baud is the first on-air codec. AX.25 packet at 300 and
 
 ## Build and test
 
-Use Rust 1.97.0 and follow the [foundation setup](CONTRIBUTING.md#shared-foundation) for private dependencies and Linux audio headers. See [local verification](CONTRIBUTING.md#local-verification) for the pre-PR checks.
+Use stable Rust. Linux also needs the ALSA headers, `libasound2-dev`. See [local verification](CONTRIBUTING.md#local-verification) for the pre-PR checks.
 
 Inspect the catalog and server status locally.
 
 ```bash
-cargo run -p fathomdigital-cli -- --help   # every command; the built program is target/debug/fathomdigital
+cargo run -p fathomdigital-cli -- --help   # every command; the built program is ../../target/debug/fathomdigital
 cargo run -p fathomdigital-cli -- modes
 cargo run -p fathomdigital-server -- status
 ```
@@ -60,20 +60,20 @@ cargo run -p fathomdigital-server -- status
 Open the desktop window. Open **Settings**, then **Audio**, and choose **Test signals** as the source, to try it without a radio.
 
 ```bash
-npm run foundation && npm ci && npm run build
+npm ci && npm run build
 cd src-tauri && cargo run
 ```
 
 ### Linux packages
 
 ```bash
-npm run foundation && npm ci
+npm ci
 cd src-tauri && npx @tauri-apps/cli@2 build --bundles deb,rpm
 ```
 
-This writes a `.deb` and an `.rpm` for the computer it runs on to `src-tauri/target/release/bundle/`. Build on the oldest system that should be able to use them. They are not signed. Installing one, for example with `sudo apt install ./Fathom\ Digital_0.1.0_amd64.deb`, adds the app to the menu. It starts nothing and opens no port.
+This writes a `.deb` and an `.rpm` for the computer it runs on to `../../target/release/bundle/`. Build on the oldest system that should be able to use them. They are not signed. Installing one, for example with `sudo apt install ./Fathom\ Digital_0.1.0_amd64.deb`, adds the app to the menu. It starts nothing and opens no port.
 
-Whoever gets a package must be able to get its source. Commit, then run `scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
+Whoever gets a package must be able to get its source. Commit, then run `../../scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
 
 The `.rpm` needs OpenSSL 3, which Fedora 45 and openSUSE Tumbleweed install with it. Packages built on Ubuntu 24.04 open their window on both. Arch Linux has no package: with `webkit2gtk-4.1`, `alsa-lib`, `openssl-3` and `gst-plugins-base` installed, the program from the `.deb` runs there.
 
@@ -558,7 +558,7 @@ A panel in its own window is still a part of Fathom Digital. Escape there stops 
 
 ### New versions
 
-**Check for updates once a day**, in Settings under **System**, is off at first. With it on, the app asks fathomradio.com for the list of versions and says when a newer one is out. **Download** gets it and checks its signature, and **Install and restart** closes the app and opens the new version. It is refused while a message is being sent. This works for the Debian package and the AppImage, and is built but untried for the RPM package, Windows and macOS. Other copies open the page of the version. Older versions are listed for going back by hand. No version is published yet and the app has no public key, so for now it installs nothing: [what is missing](https://github.com/fathomradio/fathom/blob/main/docs/updates.md).
+**Check for updates once a day**, in Settings under **System**, is off at first. With it on, the app asks fathomradio.com for the list of versions and says when a newer one is out. **Download** gets it and checks its signature, and **Install and restart** closes the app and opens the new version. It is refused while a message is being sent. This works for the Debian package and the AppImage, and is built but untried for the RPM package, Windows and macOS. Other copies open the page of the version. Older versions are listed for going back by hand. No version is published yet and the app has no public key, so for now it installs nothing: [what is missing](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/updates.md).
 
 ### Help inside the app
 
@@ -577,7 +577,7 @@ cargo run -p fathomdigital-cli -- listen
 cargo run -p fathomdigital-cli -- listen --stream
 ```
 
-The first uses the default sound input. Choose another with `--input` and a name from `devices`. The second reads the audio that `fathomsdr serve` offers on `127.0.0.1:7312` through the [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md). A stream with a name is found by it: `--stream "40 m"`. Any address that is not loopback is refused.
+The first uses the default sound input. Choose another with `--input` and a name from `devices`. The second reads the audio that `fathomsdr serve` offers on `127.0.0.1:7312` through the [receive stream contract](https://github.com/fathomradio/fathomradiosuite/blob/main/docs/receive-streams.md). A stream with a name is found by it: `--stream "40 m"`. Any address that is not loopback is refused.
 
 `send` transmits one message and ends. It is the only command that keys a radio itself. `mail send` and `mail ack` ask a TNC to, and `files` asks a running FathomModem.
 
@@ -765,4 +765,4 @@ Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 
 
 ## License
 
-The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.
+The source is under the GNU General Public License, version 2 or later: [LICENSE](../../LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](../../NOTICE.md) has the copyright notice and the parts under other licenses.

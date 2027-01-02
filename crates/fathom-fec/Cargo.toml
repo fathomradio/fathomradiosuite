@@ -6,3 +6,5 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 description = "Forward error correction primitives, including soft-decision K=7 Viterbi."
+
+[lints]

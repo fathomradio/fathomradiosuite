@@ -9,3 +9,5 @@ description = "Lossless ADIF 3.1.8 codec with dual-written POTA fields."
 
 [dependencies]
 thiserror.workspace = true
+
+[lints]

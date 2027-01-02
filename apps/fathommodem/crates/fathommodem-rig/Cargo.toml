@@ -17,4 +17,3 @@ fathom-rig = { workspace = true }
 fathom-ipc = { workspace = true }
 
 [lints]
-workspace = true

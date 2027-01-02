@@ -3,13 +3,7 @@
   "private": true,
   "license": "GPL-2.0-or-later",
   "type": "module",
-  "workspaces": [
-    ".foundation/packages/theme",
-    ".foundation/packages/ui",
-    ".foundation/packages/map"
-  ],
   "scripts": {
-    "foundation": "node web/foundation.mjs",
     "dev": "vite --config web/vite.config.ts",
     "typecheck": "tsc --noEmit -p web",
     "lint": "oxlint web",

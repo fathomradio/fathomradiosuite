@@ -31,3 +31,5 @@ thiserror = { workspace = true }
 [dev-dependencies]
 fathom-stationd = { workspace = true }
 fathom-rig = { workspace = true }
+
+[lints]

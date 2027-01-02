@@ -4,7 +4,7 @@ FathomLogger owns the suite logbook. The Rust workspace contains the engine and 
 
 ## Workflow
 
-1. Find or open a tracking issue before starting. Link related issues across repositories.
+1. Find or open a tracking issue before starting.
 2. Branch from `main` and keep the PR focused on one topic. Never push directly to `main`, force-push or rewrite history. For a bug, reproduce it and add a regression test where practical. Run focused tests as you work.
 3. Review the diff and run the [local checks](#local-verification). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
 4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
@@ -13,13 +13,13 @@ Format with `cargo fmt --all`. Name changes to ADIF, the SQLite schema, contest 
 
 ## Suite
 
-Keep the SQLite log (WAL and FTS5) behind `spawn_logbook`. This repository also owns lossless ADIF 3.1.x, awards, the spot aggregator, sync queue, WSJT-X UDP codec and real-time worked-before and needed index. Dual-write POTA as `SIG` / `SIG_INFO` and `POTA_REF` / `MY_POTA_REF`. Dual-write SOTA the same way with `SOTA_REF` / `MY_SOTA_REF`.
+Keep the SQLite log (WAL and FTS5) behind `spawn_logbook`. This app also owns lossless ADIF 3.1.x, awards, the spot aggregator, sync queue, WSJT-X UDP codec and real-time worked-before and needed index. Dual-write POTA as `SIG` / `SIG_INFO` and `POTA_REF` / `MY_POTA_REF`. Dual-write SOTA the same way with `SOTA_REF` / `MY_SOTA_REF`.
 
-Keep DSP, modems and decoders in their [operating apps](https://github.com/fathomradio/fathom#suite). Reuse the shared crates, UI, waterfall and `fathom-stationd` from `fathom`.
+Keep DSP, modems and decoders in their [operating apps](https://github.com/fathomradio/fathomradiosuite#the-apps). Reuse the shared crates, UI, waterfall and `fathom-stationd` from `fathom`.
 
 ## Commits and pull request text
 
-Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
+Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), and generated footers.
 
 ## Public-release style
 
@@ -39,12 +39,12 @@ FathomLogger is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-la
 Write the logbook, ADIF, Cabrillo, award math, and the WSJT-X UDP codec from published specifications where they exist. You may also reuse, port or translate code from another project when its license lets us offer it under GPL-2.0-or-later: MIT, BSD, ISC, Zlib, Boost, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 - Read the license in the file itself, since one project can hold several.
-- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](NOTICE.md).
+- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](../../NOTICE.md).
 - Say in the pull request what was taken and from where.
 - Code under Apache-2.0 alone, or under version 3 of the GPL, alone or "or later", needs the maintainer's decision before it is copied. It would put the source of that app under version 3. A library under Apache-2.0 is fine as a dependency.
 - Never use proprietary or leaked source, code without a license, or code under GPL-2.0-only.
 
-Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later. Run it when you add or upgrade a crate, and again before you open a pull request.
+Third-party dependencies must pass `cargo deny check`. [deny.toml](../../deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later. Run it when you add or upgrade a crate, and again before you open a pull request.
 
 ## Shared UI
 
@@ -69,33 +69,14 @@ The station computer includes a Raspberry Pi 5. The logger has to run there on i
 
 ## Shared foundation
 
-Cargo needs read access to the private `fathomradio/fathom` repository. If Git already has credentials, set `CARGO_NET_GIT_FETCH_WITH_CLI=true` to use them. CI uses `FATHOM_READ_TOKEN` for its checkout.
+The shared crates and UI packages are in [crates](../../crates) and [packages](../../packages) of this repository, and the apps use them by path. Change both in one pull request. A change there can affect every app, so run the checks of the apps that use it: `scripts/affected.mjs` lists them.
 
-The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin).
-
-Run `npm run foundation` at the repository root before `npm ci`. It checks the root `.foundation/` checkout against the Cargo pin. If Git needs a separate authenticated clone on first setup, run these commands from the repository root with `REV` set to that pin.
-
-```bash
-git clone --no-checkout https://github.com/fathomradio/fathom.git .foundation
-git -C .foundation checkout --detach "$REV"
-```
-
-For an existing checkout, inspect local edits before switching revisions. Rerun the foundation step to verify the pin.
-
-To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
-
-```bash
-cargo test --workspace --config 'patch."https://github.com/fathomradio/fathom".fathom-ipc.path="../fathom/crates/fathom-ipc"'
-```
-
-Add one `--config` per crate you are changing. A local override is for development only. A pull request moves the pin to a commit on `fathomradio/fathom` and never commits a `[patch]` section.
 
 ## Local verification
 
-[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Check the UI from the repository root with Node 24 and [foundation access](#shared-foundation).
+[CI](../../.github/workflows/ci.yml) runs on pull requests and on pushes to `main`, for the parts that changed. Check the UI from this folder with Node 24.
 
 ```bash
-npm run foundation
 npm ci
 npm run typecheck
 npm run lint
@@ -103,26 +84,18 @@ npm test
 npm run build
 ```
 
-Use [Rust 1.97.0](rust-toolchain.toml) and a C compiler for bundled SQLite. The tests need no external services. Install cargo-deny separately with `cargo +stable install cargo-deny --locked` if needed. Run the following with the project toolchain.
+Use [stable Rust](../../rust-toolchain.toml) and a C compiler for bundled SQLite. The tests need no external services. Install cargo-deny separately with `cargo +stable install cargo-deny --locked` if needed. Run the following with the project toolchain.
 
 ```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check
+../../scripts/check.sh fathomlogger rust
+../../scripts/check.sh deny
 ```
 
-The desktop shell has its own workspace on the stable toolchain. Linux needs the WebKitGTK 4.1, ALSA and OpenSSL development packages: `sudo apt-get install libwebkit2gtk-4.1-dev libasound2-dev libssl-dev`. Build the page first with `npm run build`.
+Linux needs the WebKitGTK 4.1, ALSA and OpenSSL development packages: `sudo apt-get install libwebkit2gtk-4.1-dev libasound2-dev libssl-dev`. Build the page first with `npm run build`.
 
 ```bash
-cd src-tauri
-cargo fmt -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo deny check
+../../scripts/check.sh fathomlogger shell
 ```
-
-The shell's [deny.toml](src-tauri/deny.toml) has the same allow list, with one exception for a crate that Tauri brings in.
 
 The `fathomlogger` binary checks ADIF, writes Cabrillo, and validates a QSO:
 

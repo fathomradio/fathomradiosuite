@@ -31,10 +31,10 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "publisher": "fathomradio",
-    "homepage": "https://github.com/fathomradio/fathomdigital",
+    "publisher": "FathomRadio",
+    "homepage": "https://github.com/fathomradio/fathomradiosuite",
     "license": "GPL-3.0-or-later",
-    "resources": { "../LICENSE": "licenses/GPL-2.0.txt", "../NOTICE.md": "licenses/NOTICE.md", "../licenses/GPL-3.0.txt": "licenses/GPL-3.0.txt", "../licenses/ODbL-1.0.txt": "licenses/ODbL-1.0.txt", "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt": "NOTICE.txt", "../brand/OFL.txt": "licenses/OFL.txt", "../dist/third-party-licenses.txt": "licenses/third-party-licenses.txt", "../licenses/Winlink-Compression.txt": "licenses/Winlink-Compression.txt", "../crates/fathomdigital-js8/LICENSE-js8": "licenses/LICENSE-js8.txt", "../crates/fathomdigital-js8/LICENSE-jsc": "licenses/LICENSE-jsc.txt" },
+    "resources": { "../../../LICENSE": "licenses/GPL-2.0.txt", "../../../NOTICE.md": "licenses/NOTICE.md", "../../../licenses/GPL-3.0.txt": "licenses/GPL-3.0.txt", "../../../licenses/ODbL-1.0.txt": "licenses/ODbL-1.0.txt", "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt": "NOTICE.txt", "../../../brand/OFL.txt": "licenses/OFL.txt", "../dist/third-party-licenses.txt": "licenses/third-party-licenses.txt", "../../../licenses/Winlink-Compression.txt": "licenses/Winlink-Compression.txt", "../crates/fathomdigital-js8/LICENSE-js8": "licenses/LICENSE-js8.txt", "../crates/fathomdigital-js8/LICENSE-jsc": "licenses/LICENSE-jsc.txt" },
     "longDescription": "Decodes and sends RTTY, PSK, packet, FT8, FT4 and slow-scan pictures, with a waterfall. Receives digital voice. Sending is off until you set it up.",
     "shortDescription": "Amateur radio digital modes",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
@@ -46,12 +46,12 @@
           "libssl3t64 | libssl3"
         ],
         "desktopTemplate": "linux/fathom.desktop",
-        "files": { "/usr/share/doc/fathom-digital/copyright": "../NOTICE.md", "/usr/share/doc/fathom-digital/GPL-2.0.txt": "../LICENSE", "/usr/share/doc/fathom-digital/GPL-3.0.txt": "../licenses/GPL-3.0.txt", "/usr/share/doc/fathom-digital/ODbL-1.0.txt": "../licenses/ODbL-1.0.txt", "/usr/share/doc/fathom-digital/NOTICE.txt": "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt" }
+        "files": { "/usr/share/doc/fathom-digital/copyright": "../../../NOTICE.md", "/usr/share/doc/fathom-digital/GPL-2.0.txt": "../../../LICENSE", "/usr/share/doc/fathom-digital/GPL-3.0.txt": "../../../licenses/GPL-3.0.txt", "/usr/share/doc/fathom-digital/ODbL-1.0.txt": "../../../licenses/ODbL-1.0.txt", "/usr/share/doc/fathom-digital/NOTICE.txt": "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt" }
       },
       "rpm": {
         "depends": ["libasound.so.2()(64bit)", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)"],
         "desktopTemplate": "linux/fathom.desktop",
-        "files": { "/usr/share/doc/fathom-digital/copyright": "../NOTICE.md", "/usr/share/doc/fathom-digital/GPL-2.0.txt": "../LICENSE", "/usr/share/doc/fathom-digital/GPL-3.0.txt": "../licenses/GPL-3.0.txt", "/usr/share/doc/fathom-digital/ODbL-1.0.txt": "../licenses/ODbL-1.0.txt", "/usr/share/doc/fathom-digital/NOTICE.txt": "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt" }
+        "files": { "/usr/share/doc/fathom-digital/copyright": "../../../NOTICE.md", "/usr/share/doc/fathom-digital/GPL-2.0.txt": "../../../LICENSE", "/usr/share/doc/fathom-digital/GPL-3.0.txt": "../../../licenses/GPL-3.0.txt", "/usr/share/doc/fathom-digital/ODbL-1.0.txt": "../../../licenses/ODbL-1.0.txt", "/usr/share/doc/fathom-digital/NOTICE.txt": "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt" }
       }
     }
   },

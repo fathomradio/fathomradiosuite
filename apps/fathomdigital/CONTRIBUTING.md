@@ -4,7 +4,7 @@ FathomDigital is the human-facing digital QSO and messaging application in the [
 
 ## Workflow
 
-1. Find or open a tracking issue before starting. Link related issues across repositories.
+1. Find or open a tracking issue before starting.
 2. Branch from `main` and keep the PR focused on one topic. Never push directly to `main`, force-push or rewrite history. For a bug, reproduce it and add a regression test where practical. Run focused tests as you work.
 3. Review the diff and run the [local checks](#local-verification). Open a pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
 4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
@@ -15,11 +15,11 @@ Leave unrelated files alone. Name the affected mode, audio path or UI contract i
 
 FathomDigital owns weak-signal and keyboard modes, SSTV, FreeDV, operator chat and HF email sessions. FathomModem owns ARDOP and the open HF data modem. Use its raw TCP interface on `127.0.0.1` with `8300` for commands, `8301` for data, `8302` for KISS and `8303` for newline-delimited JSON.
 
-Keep all CW code, catalog entries and Morse tables in FathomCW. FathomLogger owns completed contacts and ADIF storage. If the logger is down, keep decoding without creating a second log. See the [suite map](https://github.com/fathomradio/fathom#suite).
+Keep all CW code, catalog entries and Morse tables in FathomCW. FathomLogger owns completed contacts and ADIF storage. If the logger is down, keep decoding without creating a second log. See the [suite map](https://github.com/fathomradio/fathomradiosuite#the-apps).
 
 ## Commits and pull request text
 
-Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
+Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), and generated footers.
 
 ## Outside code
 
@@ -30,7 +30,7 @@ Implement modes from published specifications, papers, and standards where they 
 You may also reuse, port or translate code from another project when its license lets us offer it under GPL-2.0-or-later: MIT, BSD, ISC, Zlib, Boost, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 - Read the license in the file itself, since one project can hold several.
-- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](NOTICE.md).
+- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](../../NOTICE.md).
 - Say in the pull request what was taken and from where.
 - Code under Apache-2.0 alone, or under version 3 of the GPL, alone or "or later", needs the maintainer's decision before it is copied. It would put the source of that app under version 3. A library under Apache-2.0 is fine as a dependency.
 - Never use proprietary or leaked source, code without a license, or code under GPL-2.0-only.
@@ -39,7 +39,7 @@ The same rules hold for test recordings, fonts and lookup tables. fldigi is unde
 
 Proprietary modem implementations are not inputs. VARA, PACTOR, CLOVER, and G-TOR are closed. They stay external TNC bridges in `fathomdigital-rig`. A mode that exists only as a menu entry in a closed program, with no public specification or usable source, does not get a catalog row.
 
-Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
+Third-party dependencies must pass `cargo deny check`. [deny.toml](../../deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 Hamlib is LGPL-2.1-or-later. Load it at runtime or talk to a separate `rigctld`, so that operators can replace it.
 
@@ -55,7 +55,7 @@ Themes are System, Deep (`data-theme="deep"`), Night, and Daylight. Token notes 
 
 The GPU waterfall baseline is WebGL2. WebGPU is optional. A software GL rasterizer (llvmpipe and the same class of CPU rasterizer) fails the GPU probe, and the column is drawn on the CPU. One waterfall design serves the suite.
 
-A better DSP primitive, waterfall shader, theme token, or chrome convention is a suite change. Promote it into [`fathomradio/fathom`](https://github.com/fathomradio/fathom), which owns the shared kit and the canonical suite docs. Update the note in this repository in the same change, and name the follow-up. Ship one look across the suite.
+A better DSP primitive, waterfall shader, theme token, or chrome convention is a suite change. Promote it into [the shared code](../../docs/shared-code.md), which owns the shared kit and the canonical suite docs. Update the note in this repository in the same change, and name the follow-up. Ship one look across the suite.
 
 ## Station, safety, and Raspberry Pi 5
 
@@ -85,43 +85,28 @@ RTTY is the first catalog codec in the tree. The channel probe (`probe`) is an a
 
 ## Shared foundation
 
-Cargo needs read access to the private `fathomradio/fathom` repository. If Git already has credentials, set `CARGO_NET_GIT_FETCH_WITH_CLI=true` to use them. CI uses `FATHOM_READ_TOKEN` for its checkout.
-
-The shared crates come from `fathomradio/fathom` at one reviewed commit. `[workspace.dependencies]` in [Cargo.toml](Cargo.toml) pins it with `rev = "…"`, and CI checks out the same commit. When you move the pin, change every foundation `rev` in `Cargo.toml` and the `ref` in [.github/workflows/ci.yml](.github/workflows/ci.yml) together, and record the commit in the tracking issue and [compatibility guide](https://github.com/fathomradio/fathom/blob/main/docs/compatibility.md#current-pin).
+The shared crates and UI packages are in [crates](../../crates) and [packages](../../packages) of this repository, and the apps use them by path. Change both in one pull request. A change there can affect every app, so run the checks of the apps that use it: `scripts/affected.mjs` lists them.
 
 On Linux, `fathom-audio` builds `cpal`, which needs the ALSA headers: `sudo apt-get install pkg-config libasound2-dev`.
 
-To build against a local checkout of `fathomradio/fathom`, override the pin on the command line and leave `Cargo.toml` unchanged:
-
-```bash
-cargo test --workspace --config 'patch."https://github.com/fathomradio/fathom".fathom-rig.path="../fathom/crates/fathom-rig"'
-```
-
-Add one `--config` per crate you are changing. A local override is for development only. A pull request moves the pin to a commit on `fathomradio/fathom` and never commits a `[patch]` section.
-
 ## Local verification
 
-[CI](.github/workflows/ci.yml) runs on pushes to `main` and manual dispatch. Run these checks locally before opening a PR. The station tests use loopback sockets.
+[CI](../../.github/workflows/ci.yml) runs on pull requests and on pushes to `main`, for the parts that changed. Run these checks locally before opening a PR. The station tests use loopback sockets.
 
 ```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check
+../../scripts/check.sh fathomdigital rust
+../../scripts/check.sh deny
 ```
 
-The page needs Node 24. The shell in `src-tauri/` is a separate Cargo workspace. On Linux it needs the WebKitGTK headers: `sudo apt-get install libwebkit2gtk-4.1-dev libssl-dev`.
+The page needs Node 24. On Linux it needs the WebKitGTK headers: `sudo apt-get install libwebkit2gtk-4.1-dev libssl-dev`.
 
 ```bash
-npm run foundation   # checks out the pinned shared UI into .foundation
 npm ci
 npm run typecheck && npm run lint && npm test && npm run build
-cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo deny check
+../../scripts/check.sh fathomdigital shell
 ```
 
-`npm run foundation` reads the pin from `Cargo.toml`.
-
-`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust 1.97.0.
+`cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked`.
 
 - A new codec ships with a golden WAV under `crates/fathomdigital-modes/tests/vectors/`, generated by this tree's encoder, plus a text file of the expected decode. A recording from another project follows the [rules for outside code](#outside-code).
 - A second check, when you have one, is audio you recorded yourself or audio from an independent generator. The expected text is the message you sent.

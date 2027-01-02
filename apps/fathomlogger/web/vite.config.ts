@@ -2,7 +2,7 @@ import tailwind from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
-import { licenses } from "./licenses.ts"
+import { licenses } from "../../../scripts/licenses/licenses.ts"
 
 // The page the window loads. The dev server binds loopback only, on the
 // logger's own port from the shared UI spec.

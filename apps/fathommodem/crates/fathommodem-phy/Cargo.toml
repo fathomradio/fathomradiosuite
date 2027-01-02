@@ -7,11 +7,10 @@ publish = false
 repository.workspace = true
 description = "OFDM physical layer for the FathomModem modem."
 
-[lints]
-workspace = true
-
 [dependencies]
 libm = "0.2.16"
 fathommodem-dsp = { path = "../fathommodem-dsp" }
 fathommodem-fec = { path = "../fathommodem-fec" }
 fathom-fec = { workspace = true }
+
+[lints]

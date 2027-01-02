@@ -10,3 +10,5 @@ description = "A desktop app's log for diagnosis: a few small files in its own f
 [dependencies]
 log = "0.4"
 serde = { workspace = true }
+
+[lints]

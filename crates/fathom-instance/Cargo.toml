@@ -6,3 +6,5 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 description = "Named instances of a desktop app, each with its own data, and one window for each."
+
+[lints]

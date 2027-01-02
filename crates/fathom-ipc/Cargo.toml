@@ -11,3 +11,5 @@ description = "Loopback IPC for the Fathom suite, and a WSJT-X UDP codec."
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[lints]

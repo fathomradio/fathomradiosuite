@@ -32,3 +32,5 @@ alsa-direct = ["dep:alsa"]
 # The input gain of the sound card itself, through ALSA's mixer. Linux only;
 # without it `input_gain` says that there is none.
 input-gain = ["dep:alsa"]
+
+[lints]

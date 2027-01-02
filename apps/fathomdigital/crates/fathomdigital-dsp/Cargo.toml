@@ -19,3 +19,5 @@ rayon = "1"
 [[bench]]
 name = "spectrum"
 harness = false
+
+[lints]

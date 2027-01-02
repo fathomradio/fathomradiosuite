@@ -1,6 +1,6 @@
 # Files over the modem
 
-`fathomdigital files` sends and receives files through a running [FathomModem](https://github.com/fathomradio/fathommodem). The modem owns the radio and must be started first. Start it with `--save-sessions DIR` on both stations if you want to resume a transfer that breaks. That option uses a draft of its next on-air format, which has only been tested on a simulator.
+`fathomdigital files` sends and receives files through a running [FathomModem](../../fathommodem). The modem owns the radio and must be started first. Start it with `--save-sessions DIR` on both stations if you want to resume a transfer that breaks. That option uses a draft of its next on-air format, which has only been tested on a simulator.
 
 ```sh
 fathomdigital files listen

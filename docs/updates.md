@@ -22,9 +22,9 @@ An older version is never installed by the app. **Go back to an older version** 
 
 Until an app has a public key, it only tells of new versions and opens their page. The key costs nothing. One key serves all three apps.
 
-1. The maintainer runs `npx @tauri-apps/cli@latest signer generate -w fathom.key` on their own computer and chooses a password.
+1. A maintainer runs `npx @tauri-apps/cli@latest signer generate -w fathom.key` on their own computer and chooses a password.
 2. The text of `fathom.key.pub` goes into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` of each app. It is public.
-3. `fathom.key` and the password go into the Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` of each app's repository, and nowhere else online. Keep a copy of both offline.
+3. `fathom.key` and the password go into the Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` of this repository, and nowhere else online. Keep a copy of both offline.
 
 Whoever has the private key can put a program on every computer that runs the apps. If it is lost, installed copies can never install an update again, and every operator has to download the next version by hand.
 
@@ -34,14 +34,14 @@ This signature is not the one that Windows and macOS look for. Without a paid ce
 
 1. Raise the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
 2. Build on each system with the two secrets set: `npx @tauri-apps/cli@2 build --config '{"bundle":{"createUpdaterArtifacts":true}}'`. This writes a `.sig` file beside each package. On macOS, put the processor into the name of the archive and its `.sig`, as in `FathomCW_0.2.0_aarch64.app.tar.gz`.
-3. Publish the packages where they can be downloaded without an account. A private repository does not work.
+3. Publish the packages in a GitHub release of this repository. The tag names the app and its version, such as `fathomcw-v0.2.0`. They have to be downloadable without an account.
 4. Add the version to the list, and merge that change to the site. The script checks every signature the way the apps do.
 
    ```bash
-   node scripts/update-list.mjs fathomcw ../fathomcw/src-tauri/tauri.conf.json PACKAGES \
-     https://github.com/fathomradio/fathomcw/releases/download/v0.2.0 \
-     https://github.com/fathomradio/fathomcw/releases/tag/v0.2.0 \
-     ../fathomradio.com --notes notes.txt
+   node scripts/update-list.mjs fathomcw apps/fathomcw/src-tauri/tauri.conf.json PACKAGES \
+     https://github.com/fathomradio/fathomradiosuite/releases/download/fathomcw-v0.2.0 \
+     https://github.com/fathomradio/fathomradiosuite/releases/tag/fathomcw-v0.2.0 \
+     website --notes notes.txt
    ```
 
 No workflow does this yet.

@@ -26,3 +26,5 @@ serde = ["dep:serde"]
 
 [target.'cfg(unix)'.dev-dependencies]
 serial2 = { version = "0.2.41", features = ["unix"] }
+
+[lints]
