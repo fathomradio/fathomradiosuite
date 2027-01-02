@@ -44,7 +44,7 @@ use crate::rules::{Fired, Rules};
 use crate::signal;
 use crate::tracking::{Answer, Tracking};
 use crate::tx::{KeyView, Tx};
-use crate::worker::{Done, Job, Worker};
+use crate::worker::{Done, Job, Worker, TRANSMITS};
 use crate::ClockConfig;
 use crate::Config;
 
@@ -294,19 +294,24 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         scope,
         networked,
     )?;
+    // Whether an unkey reaches a radio. One that is missing may still come.
+    let there = Arc::new(AtomicBool::new(false));
     let (tx, view) = if config.passive_rx {
         (None, KeyView::detached())
     } else {
-        let real = ptt.is_some() || first_snap.radio != "none";
+        there.store(
+            ptt.is_some() || first_snap.radio != "none",
+            Ordering::SeqCst,
+        );
         let ptt = match ptt {
             Some(ptt) => ptt,
             None => Box::new(RadioPtt {
                 radio: Arc::clone(&radio),
             }) as Box<dyn Ptt>,
         };
-        let ptt = interlocks.guard(ptt, real);
+        let ptt = interlocks.guard(ptt, Arc::clone(&there));
         let ptt = match &radios {
-            Some(radios) => radios.guard(ptt, real),
+            Some(radios) => radios.guard(ptt, Arc::clone(&there)),
             None => ptt,
         };
         let ptt = rules.guard(ptt);
@@ -372,6 +377,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 started: Instant::now(),
                 max_key,
                 radio_reason,
+                there,
                 cat,
                 clock,
                 grid_told: None,
@@ -472,6 +478,8 @@ struct World {
     started: Instant,
     max_key: Duration,
     radio_reason: String,
+    /// An unkey reaches a radio.
+    there: Arc<AtomicBool>,
     cat: CatTrack,
     /// The clock reference, when one is configured.
     clock: Option<Arc<Mutex<ClockState>>>,
@@ -680,6 +688,16 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         for done in world.worker.drain() {
             match done {
                 Done::PollFailed => world.cat.answering = false,
+                Done::Opened(snap, no_uplink) => {
+                    world.cat.radio.clone_from(&snap.radio);
+                    world.radio_reason.clone_from(&snap.radio);
+                    world.no_uplink = no_uplink;
+                    world.there.store(true, Ordering::SeqCst);
+                    if let Some(tx) = &world.tx {
+                        tx.opened();
+                    }
+                }
+                Done::StillGone(why) => world.radio_reason = why,
                 Done::Transmits(on) => {
                     // An answer that was on its way when the lease ended.
                     let on = on && world.tracking.gate.lease() != 0;
@@ -1842,10 +1860,14 @@ fn make_way(clients: &mut [Client], world: &mut World) {
     broadcast(clients, &SuiteEvent::Fault { text });
 }
 
-/// Note that the radio is about to move, and refuse it when it transmits
-/// beside another radio and would leave its band.
+/// Note that the radio is about to move, and refuse it while it transmits.
 fn refuse_move(index: usize, clients: &mut [Client], world: &World, hz: u64) -> bool {
-    let Some(Err(text)) = world.radios.as_ref().map(|r| r.moving(hz)) else {
+    let allowed = if world.view.is_keyed() {
+        Err(TRANSMITS.into())
+    } else {
+        world.radios.as_ref().map_or(Ok(()), |r| r.moving(hz))
+    };
+    let Err(text) = allowed else {
         return false;
     };
     send_one(clients, index, &SuiteEvent::Fault { text });

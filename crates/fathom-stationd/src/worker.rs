@@ -19,9 +19,50 @@ use fathom_ipc::{
 use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
+use crate::radios::band;
 use crate::rules::{Fired, Meter, Rules};
 use crate::scope::{ScopeBoard, Watch};
 use crate::tracking::Gate;
+use crate::Config;
+
+/// How long another band has to show the mode and the dial it remembers.
+const LANDS_WITHIN: Duration = Duration::from_secs(2);
+
+/// A dial that was just set on another band. The radio can load what it
+/// remembers of that band afterwards, over what was asked for. Nothing waits
+/// for that: the next polls look, and set it again once.
+struct Landing {
+    freq_hz: u64,
+    /// The mode that was asked for.
+    asked: Option<String>,
+    /// The mode before the move.
+    was: String,
+    until: Instant,
+}
+
+impl Landing {
+    /// None when the dial stayed on its band.
+    fn after(from: &RigSnapshot, now: &RigSnapshot, asked: bool) -> Option<Self> {
+        let left = band(from.freq_hz);
+        (left.is_some() && left != band(now.freq_hz)).then(|| Self {
+            freq_hz: now.freq_hz,
+            asked: asked.then(|| now.mode.clone()),
+            was: from.mode.clone(),
+            until: Instant::now() + LANDS_WITHIN,
+        })
+    }
+
+    /// Whether the band brought something else.
+    fn is_off(&self, now: &RigSnapshot) -> bool {
+        match &self.asked {
+            Some(mode) => now.mode != *mode,
+            None => now.mode != self.was && now.freq_hz != self.freq_hz,
+        }
+    }
+}
+
+/// Why nothing moves the radio while it is keyed.
+pub(crate) const TRANSMITS: &str = "the radio transmits, so it stays where it is";
 
 /// A tuning request from a client.
 #[derive(Debug)]
@@ -99,6 +140,11 @@ pub enum Done {
     Polled(RigSnapshot),
     /// The radio did not answer a poll.
     PollFailed,
+    /// A radio that was missing is open now: its first report, and why it
+    /// takes no uplink.
+    Opened(RigSnapshot, Option<&'static str>),
+    /// A radio that is missing is still not there, and why.
+    StillGone(String),
     /// Whether the radio says that it transmits. Asked only while a tracking
     /// lease lasts.
     Transmits(bool),
@@ -131,6 +177,9 @@ pub enum Done {
 /// the radio does not answer. While it transmits there is no limit.
 const RESTORE_EVERY: Duration = Duration::from_millis(250);
 const RESTORE_WITHIN: Duration = Duration::from_secs(30);
+
+/// How long after a look for a missing radio the next one follows.
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
 /// How often the meters are read, and how often while the station transmits
 /// and a rule watches one of them.
@@ -175,7 +224,12 @@ impl Worker {
         let (done_tx, done) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
-        let waits = scope.is_some() || networked;
+        // A missing radio may just be opened when the station stops.
+        let missing = radio
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .wanted();
+        let waits = scope.is_some() || networked || missing.is_some();
         let run = move || {
             run(
                 &radio,
@@ -186,6 +240,7 @@ impl Worker {
                 &gate,
                 &rules,
                 scope.as_deref(),
+                missing,
             );
         };
         let thread = thread::Builder::new()
@@ -229,10 +284,11 @@ fn run(
     gate: &Gate,
     rules: &Rules,
     scope: Option<&ScopeBoard>,
+    missing: Option<Config>,
 ) {
     let mut watch = Watch::default();
     poll(
-        radio, jobs, done, stop, every, gate, rules, scope, &mut watch,
+        radio, jobs, done, stop, every, gate, rules, scope, missing, &mut watch,
     );
     let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(source) = radio.scope() {
@@ -250,9 +306,12 @@ fn poll(
     gate: &Gate,
     rules: &Rules,
     scope: Option<&ScopeBoard>,
+    mut missing: Option<Config>,
     watch: &mut Watch,
 ) {
     let mut next_poll = Instant::now();
+    let mut landing: Option<Landing> = None;
+    let mut next_look = Instant::now() + LOOK_AGAIN;
     // Since when the radio has refused to have its uplink put back.
     let mut restoring: Option<Option<Instant>> = None;
     let mut next_restore = Instant::now();
@@ -267,6 +326,7 @@ fn poll(
         let job = jobs.recv_timeout(wait);
         if job.as_ref().is_ok_and(Job::moves) {
             rules.moving();
+            landing = None;
         }
         match job {
             Ok(Job::RestoreUplink) => {
@@ -335,6 +395,12 @@ fn poll(
                 let (outcome, second) = {
                     let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
                     let outcome = match job {
+                        // Keying waits for the lock this thread holds.
+                        Job::SetDial { .. } | Job::Qsy { .. } | Job::SetSplit { .. }
+                            if gate.is_keyed() =>
+                        {
+                            Err(TRANSMITS.into())
+                        }
                         Job::SetSecond { freq_hz, mode } => {
                             radio.set_second(freq_hz, mode.as_deref())
                         }
@@ -343,7 +409,14 @@ fn poll(
                             freq_hz,
                             mode,
                             passband_hz,
-                        } => radio.set_dial(freq_hz, mode.as_deref(), passband_hz),
+                        } => {
+                            let from = radio.snapshot();
+                            let set = radio.set_dial(freq_hz, mode.as_deref(), passband_hz);
+                            if let Ok(now) = &set {
+                                landing = Landing::after(&from, now, mode.is_some());
+                            }
+                            set
+                        }
                         Job::Qsy { freq_hz, mode } => {
                             radio.qsy(freq_hz, mode.as_deref(), BAND_MEMORY_SETTLE)
                         }
@@ -369,6 +442,25 @@ fn poll(
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if let Some(config) = missing.as_ref().filter(|_| Instant::now() >= next_look) {
+            let found = Radio::look_for(config);
+            let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+            let told = match found.and_then(|found| radio.adopt(found)) {
+                Ok(()) => {
+                    missing = None;
+                    next_poll = Instant::now();
+                    Done::Opened(radio.snapshot(), radio.no_uplink())
+                }
+                Err(why) => {
+                    radio.still_gone(why.clone());
+                    Done::StillGone(why)
+                }
+            };
+            if done.send(told).is_err() {
+                return;
+            }
+            next_look = Instant::now() + LOOK_AGAIN;
         }
         if let Some(since) = restoring.filter(|_| Instant::now() >= next_restore) {
             next_restore = Instant::now() + RESTORE_EVERY;
@@ -448,7 +540,17 @@ fn poll(
         if Instant::now() >= next_poll {
             let mut held = radio.lock().unwrap_or_else(PoisonError::into_inner);
             let before = held.snapshot();
-            let polled = held.poll();
+            let mut polled = held.poll();
+            landing = landing.filter(|l| Instant::now() < l.until);
+            // Keying waits for the lock this thread holds.
+            if let Some(off) = landing
+                .take_if(|l| polled.as_ref().is_some_and(|now| l.is_off(now)))
+                .filter(|_| !gate.is_keyed())
+            {
+                if let Ok(now) = held.set_dial(off.freq_hz, off.asked.as_deref(), None) {
+                    polled = Some(now);
+                }
+            }
             let extras = if polled.is_some() && gate.is_busy() {
                 // Nothing may hold up the keying.
                 None

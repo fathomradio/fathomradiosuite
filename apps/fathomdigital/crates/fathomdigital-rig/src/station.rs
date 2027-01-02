@@ -193,10 +193,7 @@ impl Cat for RigLink {
         let token = match &mut self.link {
             Link::Standalone { reason } => return Err(RigError::Standalone(reason.clone())),
             Link::Rigctld { client, .. } => client.mode().map_err(io_error)?.0,
-            Link::Kenwood(radio) => {
-                let code = radio.mode().map_err(io_error)?;
-                return kenwood_emission(&code).ok_or(RigError::Mode(code));
-            }
+            Link::Kenwood(radio) => radio.mode().map_err(io_error)?,
             Link::XmlRpc(radio) => radio.mode().map_err(RigError::Cat)?,
             Link::Hamlib(radio) => radio.mode_name().map_err(RigError::Cat)?,
         };
@@ -210,7 +207,7 @@ impl Cat for RigLink {
                 .command(&format!("M {} 0", rigctl_name(emission)), 1)
                 .map(|_| ())
                 .map_err(io_error),
-            Link::Kenwood(radio) => radio.set_mode(kenwood_code(emission)).map_err(io_error),
+            Link::Kenwood(radio) => radio.set_mode(rigctl_name(emission)).map_err(io_error),
             Link::XmlRpc(radio) => radio.set_mode(rigctl_name(emission)).map_err(RigError::Cat),
             Link::Hamlib(_) => Err(RigError::Cat(
                 "mode changes through the Hamlib library are not supported; use rigctld".into(),
@@ -274,31 +271,6 @@ fn emission_from_name(name: &str) -> Option<Emission> {
         "PKTLSB" | "LSB-D" | "DIGL" | "DATA-L" | "D-LSB" => Emission::DigiL,
         "FM" | "PKTFM" | "FM-D" => Emission::Fm,
         "AM" | "PKTAM" => Emission::Am,
-        _ => return None,
-    })
-}
-
-/// Kenwood `MD` code. Kenwood CAT has no separate data mode, so a data
-/// emission uses the sideband it rides on.
-fn kenwood_code(emission: Emission) -> &'static str {
-    match emission {
-        Emission::Lsb | Emission::DigiL => "1",
-        Emission::Usb | Emission::DigiU => "2",
-        Emission::Cw => "3",
-        Emission::Fm => "4",
-        Emission::Am => "5",
-        Emission::CwR => "7",
-    }
-}
-
-fn kenwood_emission(code: &str) -> Option<Emission> {
-    Some(match code.trim() {
-        "1" => Emission::Lsb,
-        "2" => Emission::Usb,
-        "3" => Emission::Cw,
-        "4" => Emission::Fm,
-        "5" => Emission::Am,
-        "7" => Emission::CwR,
         _ => return None,
     })
 }

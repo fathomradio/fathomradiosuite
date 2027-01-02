@@ -227,7 +227,11 @@ impl Interlocks {
 
     /// Look at the wires around every key of `ptt`. `real` is false when no
     /// radio is behind it, so that its unkey proves nothing.
-    pub(crate) fn guard(self: &Arc<Self>, ptt: Box<dyn Ptt>, real: bool) -> Box<dyn Ptt> {
+    pub(crate) fn guard(
+        self: &Arc<Self>,
+        ptt: Box<dyn Ptt>,
+        real: Arc<AtomicBool>,
+    ) -> Box<dyn Ptt> {
         Box::new(Interlocked {
             ptt,
             all: Arc::clone(self),
@@ -269,7 +273,7 @@ impl Interlocks {
 struct Interlocked {
     ptt: Box<dyn Ptt>,
     all: Arc<Interlocks>,
-    real: bool,
+    real: Arc<AtomicBool>,
 }
 
 impl Ptt for Interlocked {
@@ -291,7 +295,7 @@ impl Ptt for Interlocked {
         // The radio first: nothing here may delay it. A refused key comes by
         // here too, which puts the line up again.
         self.ptt.set(false)?;
-        if self.real {
+        if self.real.load(Ordering::SeqCst) {
             for other in self.all.others() {
                 // A line that stays down blocks the other one, and the report
                 // says that the port fails.
@@ -331,7 +335,7 @@ mod tests {
         }])
         .unwrap();
         let fake = FakePtt::new();
-        let ptt = all.guard(Box::new(fake.clone()), real);
+        let ptt = all.guard(Box::new(fake.clone()), Arc::new(AtomicBool::new(real)));
         let switch = PttSwitch::new(ptt, Duration::from_secs(20)).unwrap();
         (switch, fake, all)
     }
@@ -427,7 +431,10 @@ mod tests {
         let all = Interlocks::start(&[config]).unwrap();
         assert!(!wire.output(), "nobody knows yet what the radio does");
         let stuck = Arc::new(AtomicBool::new(false));
-        let ptt = all.guard(Box::new(Stuck(Arc::clone(&stuck))), true);
+        let ptt = all.guard(
+            Box::new(Stuck(Arc::clone(&stuck))),
+            Arc::new(AtomicBool::new(true)),
+        );
         let switch = PttSwitch::new(ptt, Duration::from_secs(20)).unwrap();
         assert!(wire.output());
         let guard = switch.key().unwrap();

@@ -158,35 +158,48 @@ impl Kenwood {
         Ok(())
     }
 
-    /// Mode token, such as `3` for CW on the common Kenwood map.
+    /// Mode name, such as `CW`. A number that is not in the common Kenwood
+    /// map reads as `UNKNOWN`.
     ///
     /// # Errors
     ///
     /// The radio did not answer.
     pub fn mode(&mut self) -> io::Result<String> {
-        Ok(self.query("MD")?[2..].to_string())
+        Ok(mode_name(&self.query("MD")?[2..]).to_string())
     }
 
-    /// Set the mode token, then read it back.
+    /// Set the mode by name, then read it back.
     ///
     /// # Errors
     ///
-    /// The radio refused, did not answer, or reads back another mode.
+    /// The mode has no number, and nothing was sent. Or the radio refused,
+    /// did not answer, or reads back another mode.
     pub fn set_mode(&mut self, mode: &str) -> io::Result<()> {
-        if mode.is_empty() || !mode.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("Kenwood mode {mode:?} is not a mode token"),
-            ));
-        }
-        self.send(&format!("MD{mode}"))?;
+        let number = mode_number(mode)?;
+        self.send(&format!("MD{number}"))?;
         let got = self.mode()?;
-        if got != mode {
+        if got != mode_name(number) {
             return Err(io::Error::other(format!(
                 "Kenwood stayed in mode {got} after setting {mode}"
             )));
         }
         Ok(())
+    }
+
+    /// Set the dial, then the mode when one is given, and return the name of
+    /// the mode that was set. A mode without a number is refused before the
+    /// dial moves.
+    ///
+    /// # Errors
+    ///
+    /// The mode has no number, or the radio refused or did not answer.
+    pub fn tune(&mut self, hz: u64, mode: Option<&str>) -> io::Result<Option<&'static str>> {
+        let number = mode.map(mode_number).transpose()?;
+        self.set_frequency_hz(hz)?;
+        if let Some(number) = number {
+            self.set_mode(number)?;
+        }
+        Ok(number.map(mode_name))
     }
 
     /// Whether this session has been told to transmit.
@@ -320,6 +333,45 @@ impl Kenwood {
             self.pending.extend_from_slice(&buf[..n]);
         }
     }
+}
+
+/// The `MD` numbers and the names the suite uses for them.
+const MODES: [(&str, &str); 8] = [
+    ("1", "LSB"),
+    ("2", "USB"),
+    ("3", "CW"),
+    ("4", "FM"),
+    ("5", "AM"),
+    ("6", "RTTY"),
+    ("7", "CWR"),
+    ("9", "RTTYR"),
+];
+
+fn mode_name(number: &str) -> &'static str {
+    MODES
+        .iter()
+        .find(|(n, _)| *n == number)
+        .map_or("UNKNOWN", |(_, name)| name)
+}
+
+/// The number of a mode name. A number is taken as it is. `MD` has no data
+/// modes, so those use the sideband they ride on.
+fn mode_number(mode: &str) -> io::Result<&'static str> {
+    let wanted = match mode.to_ascii_uppercase().as_str() {
+        "PKTUSB" => "USB".to_string(),
+        "PKTLSB" => "LSB".to_string(),
+        other => other.to_string(),
+    };
+    MODES
+        .iter()
+        .find(|(number, name)| wanted == *name || wanted == *number)
+        .map(|(number, _)| *number)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("this radio connection cannot set the mode {mode:?}"),
+            )
+        })
 }
 
 /// The port is there, and nothing came in time.
@@ -494,7 +546,7 @@ mod tests {
         let mut radio = Kenwood::connect(fake.addr()).unwrap();
         assert!(radio.is_passive_rx());
         assert_eq!(radio.frequency_hz().unwrap(), 14_025_000);
-        assert_eq!(radio.mode().unwrap(), "3");
+        assert_eq!(radio.mode().unwrap(), "CW");
         assert!(radio.set_ptt(true).is_err());
         radio.set_frequency_hz(7_074_000).unwrap();
         assert!(!fake.state().ptt);
@@ -520,7 +572,7 @@ mod tests {
         assert_eq!(radio.frequency_hz().unwrap(), 14_025_000);
         assert!(fake.state().ptt);
         radio.set_ptt(false).unwrap();
-        assert_eq!(radio.mode().unwrap(), "3");
+        assert_eq!(radio.mode().unwrap(), "CW");
         assert!(!fake.state().ptt);
     }
 
@@ -557,8 +609,8 @@ mod tests {
         let mut radio = Kenwood::connect(fake.addr()).unwrap();
         fake.state().chatter = Some("IF00014025000     000000000030000000;".into());
         assert_eq!(radio.frequency_hz().unwrap(), 14_025_000);
-        radio.set_mode("7").unwrap();
-        assert_eq!(radio.mode().unwrap(), "7");
+        radio.set_mode("CWR").unwrap();
+        assert_eq!(radio.mode().unwrap(), "CWR");
     }
 
     #[test]
@@ -566,10 +618,32 @@ mod tests {
         let fake = fake::FakeKenwood::start();
         fake.state().refuse_modes.push("9".into());
         let mut radio = Kenwood::connect(fake.addr()).unwrap();
-        assert!(radio.set_mode("9").is_err());
-        assert_eq!(radio.mode().unwrap(), "3");
+        assert!(radio.set_mode("RTTYR").is_err());
+        assert_eq!(radio.mode().unwrap(), "CW");
         assert!(radio.set_mode("3;TX").is_err());
         assert!(!fake.state().commands.iter().any(|c| c.contains("TX")));
+    }
+
+    #[test]
+    fn modes_are_set_and_read_by_name() {
+        let fake = fake::FakeKenwood::start();
+        let mut radio = Kenwood::connect(fake.addr()).unwrap();
+        for (number, name) in MODES {
+            radio.tune(7_030_000, Some(name)).unwrap();
+            assert_eq!(fake.state().mode, number);
+            assert_eq!(radio.mode().unwrap(), name);
+        }
+        assert_eq!(radio.tune(7_074_000, Some("PKTUSB")).unwrap(), Some("USB"));
+        fake.state().mode = "8".into();
+        assert_eq!(radio.mode().unwrap(), "UNKNOWN");
+    }
+
+    #[test]
+    fn a_mode_without_a_number_leaves_the_dial_alone() {
+        let fake = fake::FakeKenwood::start();
+        let mut radio = Kenwood::connect(fake.addr()).unwrap();
+        assert!(radio.tune(7_074_000, Some("DSTAR")).is_err());
+        assert_eq!(radio.frequency_hz().unwrap(), 14_025_000);
     }
 
     #[test]

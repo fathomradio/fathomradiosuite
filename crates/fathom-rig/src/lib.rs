@@ -294,13 +294,10 @@ impl Link {
                 }
                 Ok(())
             }
-            Self::Kenwood(radio) => {
-                radio.set_frequency_hz(hz).map_err(|err| err.to_string())?;
-                match mode {
-                    Some(mode) => radio.set_mode(mode).map_err(|err| err.to_string()),
-                    None => Ok(()),
-                }
-            }
+            Self::Kenwood(radio) => radio
+                .tune(hz, mode)
+                .map(drop)
+                .map_err(|err| err.to_string()),
             Self::XmlRpc(radio) => {
                 #[allow(clippy::cast_precision_loss)]
                 radio.set_frequency_hz(hz as f64)?;
