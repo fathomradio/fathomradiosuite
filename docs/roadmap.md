@@ -53,6 +53,8 @@ Built for these four contests and CQ WPX, and waiting for a dummy load:
 - A contact from FathomDigital brings its contest exchange to the logger.
 - One switch for an unassisted entry, which hides spots and copied CW in FathomLogger and FathomCW.
 - Spots that show what a station brings to the contest, in FathomLogger.
+- RTTY, PSK and typed text from the function keys of FathomLogger, and phone messages that say calls and serial numbers from the operator's own recordings.
+- FT8 and FT4 contacts that one press carries through with a chosen station, and a CQ that repeats while the operator sits there, in FathomDigital.
 - One continuous recording of a contest, in FathomLogger.
 - A change of CW speed, and a corrected call, in the middle of a message, in FathomCW.
 - Two radios with an entry line and an ear each, and practice against made-up stations, in FathomLogger.
