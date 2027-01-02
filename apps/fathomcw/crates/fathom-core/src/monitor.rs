@@ -105,6 +105,8 @@ pub struct Monitor {
     channels: Vec<ChannelResult>,
     /// Calls already reported: call, 50 Hz RF bucket, when, most copies in one window.
     seen: Vec<(String, i64, u64, u32)>,
+    /// Where audio is missing from the decoder's window, in samples decoded.
+    holes: Vec<u64>,
     /// One entry per station heard recently, keyed by RF so it survives a retune.
     tracks: Vec<Track>,
     next_track_id: u32,
@@ -157,6 +159,7 @@ impl Monitor {
             since_scan: 0,
             channels: Vec::new(),
             seen: Vec::new(),
+            holes: Vec::new(),
             tracks: Vec::new(),
             next_track_id: 1,
             scans: 0,
@@ -324,6 +327,9 @@ impl Monitor {
     /// Audio was skipped between the last push and the next one (the caller
     /// fell behind and dropped it). Nobody's copy runs on across the hole.
     pub fn note_gap(&mut self) {
+        if !self.preroll_i.is_empty() {
+            self.holes.push(self.total);
+        }
         for track in &mut self.tracks {
             track.word_break = true;
         }
@@ -334,6 +340,7 @@ impl Monitor {
         self.pending_q.clear();
         self.preroll_i.clear();
         self.preroll_q.clear();
+        self.holes.clear();
         self.channels.clear();
         self.since_scan = 0;
         // New audio does not continue the last word of anyone's copy.
@@ -766,9 +773,22 @@ impl Monitor {
         };
         self.scans += 1;
         let (channels, spots) = self.squelch(analysis.channels, analysis.spots);
+        let start = self.total.saturating_sub(i.len() as u64);
+        self.holes.retain(|at| *at > start);
+        let seconds = |at: &u64| (at - start) as f32 / rate as f32;
+        let holes: Vec<f32> = self.holes.iter().map(seconds).collect();
+        // Copies of each spot's call that no hole runs through.
+        let whole: Vec<Option<u32>> = spots
+            .iter()
+            .map(|spot| whole_copies(&channels, spot, &holes))
+            .collect();
         self.channels = self.follow(channels);
         let mut fresh = Vec::new();
-        for spot in spots {
+        for (spot, whole) in spots.into_iter().zip(whole) {
+            // What is left of a call around missing audio spells another one.
+            if whole == Some(0) {
+                continue;
+            }
             // The window ends mid-transmission. A call that is still the last word
             // may be missing its tail (`DE K6AXS` while the second S is keyed), so
             // wait for the rescan that shows a word gap after it.
@@ -782,6 +802,7 @@ impl Monitor {
             // window has moved wholly past the last report, a new report is a new
             // transmission, and the copy ledger counts it as another copy.
             let copies = call_occurrences(&spot.text, &spot.callsign).max(1);
+            let copies = whole.map_or(copies, |whole| copies.min(whole));
             let window = (f64::from(self.cfg.sample_rate) * REPORT_AGAIN_SEC) as u64;
             let total = self.total;
             self.seen
@@ -1089,6 +1110,33 @@ fn call_is_finished(text: &str, call: &str) -> bool {
         .any(|word| crate::callsign::base_call(word).eq_ignore_ascii_case(want))
 }
 
+/// How many times `spot`'s call was heard without missing audio in it or right
+/// beside it, where it may have cost a letter. None when nothing is missing.
+fn whole_copies(channels: &[ChannelResult], spot: &Spot, holes: &[f32]) -> Option<u32> {
+    if holes.is_empty() {
+        return None;
+    }
+    let apart = |c: &&ChannelResult| (c.frequency_hz - spot.frequency_hz).abs();
+    let channel = channels
+        .iter()
+        .min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+    // A character is stamped at its end and lasts up to 22 dits. Two word gaps
+    // are left on either side.
+    let dit = 1.2 / channel.wpm.max(5.0);
+    let want = crate::callsign::base_call(&spot.callsign);
+    let words = channel.chars.split(|c| c.ch == ' ');
+    let whole = words.filter(|word| {
+        let (Some(first), Some(last)) = (word.first(), word.last()) else {
+            return false;
+        };
+        let text: String = word.iter().map(|c| c.ch).collect();
+        let span = first.time_sec - 36.0 * dit..=last.time_sec + 16.0 * dit;
+        crate::callsign::base_call(&text).eq_ignore_ascii_case(want)
+            && !holes.iter().any(|at| span.contains(at))
+    });
+    Some(whole.count() as u32)
+}
+
 fn push_char(text: &mut String, ch: char) {
     if ch == ' ' && (text.is_empty() || text.ends_with(' ')) {
         return;
@@ -1161,6 +1209,29 @@ mod tests {
             spots.extend(update.spots);
         }
         (channels, spots)
+    }
+
+    /// Lost audio and the operator's own transmissions cut into calls, and the
+    /// pieces spell others: `K1A`, or a third when half of the B is left.
+    #[test]
+    fn a_call_cut_by_missing_audio_is_not_spotted() {
+        let text = "CQ TEST K1ABC K1ABC TEST CQ TEST K1ABC K1ABC TEST";
+        let mut station = Station::new(text, 900.0, 28.0, 15.0);
+        station.seed = 4;
+        let audio = render_audio(&[station], RATE, 22.0, 0.02, 3);
+        for cut in [4.3, 4.6, 4.9, 14.2] {
+            for lost in [0.3, 1.0] {
+                let mut m = monitor(0.0);
+                let at = (cut * RATE as f32) as usize;
+                let (_, mut spots) = feed(&mut m, &audio[..at]);
+                m.note_gap();
+                spots.extend(feed(&mut m, &audio[at + (lost * RATE as f32) as usize..]).1);
+                assert!(!spots.is_empty());
+                for spot in spots {
+                    assert_eq!(spot.callsign, "K1ABC", "{lost} s lost at {cut} s");
+                }
+            }
+        }
     }
 
     fn rf_of(m: &Monitor, ch: &ChannelResult) -> f64 {

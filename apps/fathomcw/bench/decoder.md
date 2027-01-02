@@ -149,37 +149,36 @@ Knowing the true phase and speed beforehand was worth about 1.5 dB with made-up 
 
 ## Code-practice recordings
 
-Public code-practice recordings, decoded as whole files at their native sample rate (8 kHz MP3, tone at 750 Hz). Speeds of 15 WPM and below use Farnsworth timing with 15 WPM characters; 18 WPM and above use standard timing. `scripts/fetch-practice.sh` downloads the set listed in `bench/practice/manifest.json`.
+Public code-practice recordings at their native sample rate (8 kHz MP3, tone at 750 Hz), decoded the way every recording is: in overlapping 45 second slices that share 10 seconds and are joined where both copies pause. Speeds of 15 WPM and below use Farnsworth timing with 15 WPM characters; 18 WPM and above use standard timing. `scripts/fetch-practice.sh` downloads the set listed in `bench/practice/manifest.json`. All 13 files, two hours and 40 minutes, take about five minutes on a 4-core machine.
 
 | File | Speed | Timing | CER | Word accuracy | Speed heard |
 | --- | ---: | --- | ---: | ---: | ---: |
 | 2026-03-04-05 | 5 | Farnsworth | 1% | 98% | 15 WPM |
 | 2026-03-04-7.5 | 7.5 | Farnsworth | 0% | 99% | 15 WPM |
 | 2026-03-04-10 | 10 | Farnsworth | 0% | 99% | 15 WPM |
-| 2026-03-04-13 | 13 | Farnsworth | 0% | 99% | 15 WPM |
+| 2026-03-04-13 | 13 | Farnsworth | 1% | 98% | 15 WPM |
 | 2026-03-04-15 | 15 | Farnsworth | 0% | 100% | 15 WPM |
 | 2026-03-04-18 | 18 | standard | 0% | 100% | 18 WPM |
-| 2026-03-03-20 | 20 | standard | 0% | 99% | 19 WPM |
+| 2026-03-03-20 | 20 | standard | 0% | 99% | 20 WPM |
 | 2026-03-03-25 | 25 | standard | 0% | 99% | 25 WPM |
-| 2026-03-03-30 | 30 | standard | 0% | 100% | 29 WPM |
-| 2026-03-03-35 | 35 | standard | 0% | 100% | 33 WPM |
-| 2026-03-03-40 | 40 | standard | 0% | 100% | 38 WPM |
-| 2026-01-07-05 | 5 | Farnsworth | 1% | 98% | 15 WPM |
-| 2026-01-06-20 | 20 | standard | 0% | 99% | 19 WPM |
+| 2026-03-03-30 | 30 | standard | 0% | 100% | 30 WPM |
+| 2026-03-03-35 | 35 | standard | 0% | 100% | 35 WPM |
+| 2026-03-03-40 | 40 | standard | 0% | 100% | 40 WPM |
+| 2026-01-07-05 | 5 | Farnsworth | 2% | 97% | 15 WPM |
+| 2026-01-06-20 | 20 | standard | 0% | 99% | 20 WPM |
 
-Decoded the way an upload is, in overlapping 90 second slices, 28 made-up recordings of 400 s (plain words, 15 dB SNR in 500 Hz) read as follows. The slices now share 12 seconds and are joined where both copies pause, and the last slice is full length. Words that a reader broke into single letters because of stretched pauses are joined again.
+What slices this short need from the decoder:
 
-| Character / overall WPM | CER before | CER now |
-| --- | ---: | ---: |
-| 22 / 22 | 0.37% | 0% |
-| 12 / 12 | 0.71% | 0% |
-| 8 / 8 | 1.07% | 0% |
-| 20 / 12 | 55.94% | 0% |
-| 18 / 8 | 44.74% | 0.08% |
-| 13 / 5 | 37.03% | 1.95% |
-| 18 / 5 | 7.31% | 3.29% |
+- **A cut character.** A slice, like the live decoder's window, mostly starts and stops inside a character. The piece that is left spells nothing, and one such piece at the edge used to send a perfect copy to the readers for weak signals. Those read a clear 13 WPM station as `TTE GATT RUM` for `THE GAME RUM`. The piece is left out now.
+- **Silence between the elements.** Compressed audio has noise only while the key is down. A carrier that stands 20 dB over its neighbours is no longer measured against that noise. Before, 45 seconds at 5 WPM often showed no station at all.
+- **Signs of plain text.** The letter reader knows the full stop, comma, `=` and `+` on a clear signal. Before, they came out as `AK`, `0`, `Y` and `AR`. Near the noise it still looks only for what calls are made of.
+- **Word gaps.** When most looks at a steady signal are sure of the same copy, the letter reader, which holds gaps to three and seven dits, is not asked.
 
-The public practice files above were not decoded again for this change.
+On 275 seconds of a busy 80 m contest band, recorded off the air and cut into five 3 kHz parts, 45 second slices confirm 27 calls in about one minute. Read as one piece, the same parts took several times longer and listed about 19. Slices of 12 to 90 seconds confirmed 23 to 25.
+
+## Missing audio
+
+Audio can be lost, and the decoder hears nothing while the operator transmits or retunes. Joined around the hole, the rest of a call spells another one, such as `K1A` for `K1ABC`. With 0.3 or 1 second cut out of a CQ at 84 different moments, the live decoder listed 17 wrong calls. It now leaves out a call that has a hole in it or right beside it, and in 52 tries listed one.
 
 ## Synthetic scenarios
 

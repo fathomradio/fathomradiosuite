@@ -457,7 +457,13 @@ fn best_real(
     if !agreed {
         back_repeats(&mut reads);
     }
-    let mut read = letter_read_real(samples, sample_rate, freq_hz, speed, agreed);
+    let mut read = letter_read_real(
+        samples,
+        sample_rate,
+        freq_hz,
+        speed,
+        agreed || settled(&reads),
+    );
     if let Some(read) = &mut read {
         apply_prior(&mut read.decoded, prior);
     }
@@ -1111,6 +1117,21 @@ fn letter_look(read: LetterRead, prior: &[String], level: Option<f32>) -> (i32, 
     (score, decoded)
 }
 
+/// Most of the looks are sure of one and the same copy, spaces included. The
+/// letter reader holds the gaps to three and seven dits, so on a steady
+/// signal it could only make the words worse.
+fn settled(reads: &[(i32, DecodedStream)]) -> bool {
+    const LEAST_LETTERS: usize = 6;
+    const SURE: f32 = 0.85;
+    reads.iter().any(|(_, a)| {
+        let same = reads.iter().filter(|(_, b)| a.text == b.text).count();
+        same * 2 > reads.len()
+            && a.confidence >= SURE
+            && !a.text.contains(UNKNOWN)
+            && a.text.chars().filter(|c| !c.is_whitespace()).count() >= LEAST_LETTERS
+    })
+}
+
 fn has_agreed_call(reads: &[(i32, DecodedStream)]) -> bool {
     let calls: Vec<Vec<String>> = reads
         .iter()
@@ -1310,7 +1331,7 @@ fn best_iq(
     if !agreed {
         back_repeats(&mut reads);
     }
-    let read = letter_read_iq(i, q, sample_rate, freq_hz, speed, agreed);
+    let read = letter_read_iq(i, q, sample_rate, freq_hz, speed, agreed || settled(&reads));
     pick_backed(reads, &WIDTHS, read, prior, level)
 }
 
@@ -2027,6 +2048,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::generate::{render_audio, Station};
 
     fn channel(text: &str, call: &str) -> ChannelResult {
         ChannelResult {
@@ -2074,6 +2096,57 @@ mod tests {
         let spots = spots_from(&[channel("CQ DE W1AMXY K", "W1AMXY")], &opts);
         assert_eq!(spots.len(), 1);
         assert_eq!(spots[0].callsign, "W1AMXY");
+    }
+
+    /// The live decoder and every slice of a recording start and stop where
+    /// they like, mostly inside a character.
+    #[test]
+    fn a_clear_copy_survives_a_cut_through_its_first_character() {
+        let mut st = Station::new(
+            "QUEEN AND SO ON. THE GAME RUNNER AND THE PLAYER PRACTICE",
+            750.0,
+            15.0,
+            25.0,
+        );
+        st.start_sec = 0.0;
+        let audio = render_audio(&[st], 8_000, 40.0, 0.01, 8);
+        // Cuts all through the first letters.
+        for cut in 1..12 {
+            let from = cut * 8_000 / 5;
+            let heard = &audio[from..from + 20 * 8_000];
+            let read = analyze_audio(heard, 8_000, &AnalyzeOptions::default());
+            let text = &read.channels[0].text;
+            assert!(text.contains(" AND SO ON. THE GAM"), "cut {cut}: {text}");
+        }
+    }
+
+    /// A practice recording is silent between the elements, and the noise that
+    /// its compression adds comes and goes with them. Its zero is a little off.
+    #[test]
+    fn slow_morse_in_silence_is_found() {
+        for wpm in [15.0, 20.0, 25.0] {
+            let mut st = Station::new("NOW THE TEXT IS HERE", 750.0, wpm, 45.0);
+            st.spacing = 3.0;
+            let mut audio = render_audio(&[st], 8_000, 40.0, 0.01, 8);
+            let loud = audio.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+            let mut last = usize::MAX / 2;
+            for x in &mut audio {
+                last = if x.abs() > loud * 0.3 { 0 } else { last + 1 };
+                if last > 300 {
+                    *x = 0.0;
+                }
+                *x += 0.004;
+            }
+            let read = analyze_audio(&audio, 8_000, &AnalyzeOptions::default());
+            assert!(
+                read.channels.iter().any(|c| c.text.contains("THE TEXT")),
+                "{wpm} WPM: {:?}",
+                read.channels
+                    .iter()
+                    .map(|c| (c.frequency_hz, &c.text))
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]

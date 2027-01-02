@@ -232,15 +232,21 @@ struct Tree {
     parent: Vec<usize>,
 }
 
+/// Letters, figures and the signs found in calls. Near the noise a longer
+/// alphabet only offers more ways to misread a call.
+const IN_CALLS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/?";
+/// Signs of plain text. Without them a clear full stop reads as "AK".
+const IN_TEXT: &str = ".,=+";
+
 impl Tree {
-    fn new() -> Self {
+    fn new(signs: &str) -> Self {
         let mut t = Self {
             kids: vec![[0, 0]],
             letter: vec![None],
             dah: vec![false],
             parent: vec![0],
         };
-        for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/?".chars() {
+        for ch in signs.chars() {
             let mut node = 0;
             for e in encode_morse(&ch.to_string()).chars() {
                 let k = usize::from(e == '-');
@@ -1368,13 +1374,13 @@ const OWN_SPEED_DITS: f64 = 30.0;
 
 fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Option<LetterRead> {
     let lv = levels(bb)?;
-    let tree = Tree::new();
-    let pass = |wpm: f32, offset: f32, weak: bool| {
+    let mut tree = Tree::new(IN_CALLS);
+    let pass = |wpm: f32, offset: f32, weak: bool, tree: &Tree| {
         let bin_ms = 1_200.0 / f64::from(wpm) / BINS_PER_DIT as f64;
         let bins = bb.bins(bin_ms, offset);
         let keyed = Keyed::new(&bins, bin_ms, &lv, weak);
         (
-            read_bins(keyed.len(), |a, b| keyed.mark(a, b), &tree),
+            read_bins(keyed.len(), |a, b| keyed.mark(a, b), tree),
             bin_ms,
         )
     };
@@ -1393,7 +1399,7 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
     let best_speed = |weak: bool| {
         let mut best: Option<(Read, f64, f32)> = None;
         for &wpm in &speeds {
-            let (read, bin_ms) = pass(wpm, 0.0, weak);
+            let (read, bin_ms) = pass(wpm, 0.0, weak, &tree);
             if best.as_ref().is_none_or(|b| read.score > b.0.score) {
                 best = Some((read, bin_ms, wpm));
             }
@@ -1402,7 +1408,7 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
     };
     let mut best = best_speed(false);
     let (steady, speed) = best.as_ref().map(|b| (b.0.score, b.2))?;
-    let (allowed, _) = pass(speed, 0.0, true);
+    let (allowed, _) = pass(speed, 0.0, true, &tree);
     let letters = allowed.letters.len().max(1) as f64;
     let (each, gain) = (steady / letters, (allowed.score - steady) / letters);
     let mut fades = false;
@@ -1418,12 +1424,19 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
     if fading_only && !fades && !faint && !slow {
         return None;
     }
+    if !faint {
+        tree = Tree::new(&[IN_CALLS, IN_TEXT].concat());
+        if let Some((_, _, wpm)) = best {
+            let (read, bin_ms) = pass(wpm, 0.0, fades, &tree);
+            best = Some((read, bin_ms, wpm));
+        }
+    }
     // The letters tell the speed more closely than the scores do, as long as
     // the signal stands above the noise in the loud part of its fade.
     if let Some((read, bin_ms, wpm)) = best.as_ref().filter(|_| fades) {
         let closer = own_speed(&read.letters, *bin_ms, *wpm);
         if speed_range.contains(closer) {
-            let (read, bin_ms) = pass(closer, 0.0, fades);
+            let (read, bin_ms) = pass(closer, 0.0, fades, &tree);
             best = Some((read, bin_ms, closer));
         }
     }
@@ -1433,7 +1446,7 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
         if step == 0 {
             continue;
         }
-        let (read, bin_ms) = pass(speed, step as f32 * TONE_STEP_HZ, fades);
+        let (read, bin_ms) = pass(speed, step as f32 * TONE_STEP_HZ, fades, &tree);
         if best.as_ref().is_none_or(|b| read.score > b.0.score) {
             best = Some((read, bin_ms, speed));
             tone = step as f32 * TONE_STEP_HZ;
@@ -1528,6 +1541,15 @@ mod tests {
             }
         }
         assert!(copied >= 3, "copied {copied}/4");
+    }
+
+    #[test]
+    fn reads_the_signs_of_plain_text() {
+        let text = "= NOW HERE, AND THERE. +";
+        let st = Station::new(text, 750.0, 20.0, 20.0);
+        let audio = render_audio(&[st], 8_000, 20.0, 0.02, 3);
+        let read = letter_read_real(&audio, 8_000, 750.0, SpeedRange::ANY, false).unwrap();
+        assert_eq!(read.decoded.text, text);
     }
 
     #[test]
@@ -1798,7 +1820,7 @@ mod slip_tests {
     #[test]
     fn other_text_is_left_alone() {
         for read in [
-            "K1AMXE EK1AAMXR DE K",
+            "K1AMXE EK1AMXR DE K",
             "CQ EK1ABC K1ABC",
             "CQ W1AMXYT T",
             "K1ABCE K1ABC",

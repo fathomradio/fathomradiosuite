@@ -191,6 +191,7 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         .collect();
     let noise = noise_floor(floor_vals);
     let local = local_floor(&p50, stft, noise);
+    let around = level.as_ref().map(|_| local_floor(&p90, stft, noise));
 
     // A 100 ms FFT window swallows a dit, so keyed CW often looks like a
     // steady peak. Prominence above the noise floor finds those carriers.
@@ -216,7 +217,10 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
         if keyed < NOISE_KEYED && p90[k] < local[k] * STEADY_OVER_LOCAL {
             continue;
         }
-        if let Some((scale, typical)) = &level {
+        let stands_out = around
+            .as_ref()
+            .is_some_and(|around| p90[k] >= around[k] * OVER_NEIGHBOURS);
+        if let Some((scale, typical)) = level.as_ref().filter(|_| !stands_out) {
             let typical = *typical;
             column.clear();
             column.extend(frames.iter().zip(scale).map(|(f, s)| f[k] * s));
@@ -342,6 +346,13 @@ fn keys_with_band(frames: &[Vec<f32>], k: usize, scale: &[f32]) -> bool {
     r >= f64::from(FOLLOWS_BAND)
 }
 
+/// A crash or an AGC change lifts neighbouring bins alike. A bin whose 90th
+/// percentile is this many times its neighbours' (20 dB) is a carrier by
+/// itself and is not measured against the passband. Audio that is silent
+/// between the keyed elements has no receiver noise to measure against: its
+/// passband level is the carrier's own splatter, and levelling against it
+/// would cancel the carrier.
+const OVER_NEIGHBOURS: f32 = 10.0;
 /// Only a bin whose levelled 90th percentile stays under this many times
 /// the passband's typical level (20 dB) is tested against the passband.
 /// Noise reaches about three times it; a carrier loud enough to move the

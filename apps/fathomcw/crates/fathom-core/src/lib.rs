@@ -29,6 +29,7 @@ mod morse;
 mod practice;
 mod quality;
 mod send;
+mod slices;
 mod spot;
 mod timing;
 mod tune;
@@ -59,10 +60,11 @@ pub use monitor::{Monitor, MonitorConfig, MonitorUpdate, SpectrumColumn};
 pub use morse::{decode_morse, encode_morse};
 pub use practice::{
     normalize_practice, practice_cer, practice_word_accuracy, resample_linear, score_practice,
-    score_practice_chunked, PracticeCopy,
+    PracticeCopy,
 };
 pub use quality::{ConfirmConfig, CopyLedger, MasterList, QualityUpdate};
 pub use send::{SendError, SendEvent, SendSpeed, Sender, MIN_EFFECTIVE_WPM, SEND_WPM_RANGE};
+pub use slices::{copy_recording, slice_starts, SliceCopy};
 pub use spot::{
     activity_tag, band_name, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix,
     parse_skimmer_spot, spotter_id, ParsedSpot, SkimQuality, Spot,

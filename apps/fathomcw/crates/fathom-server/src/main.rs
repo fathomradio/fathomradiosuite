@@ -25,7 +25,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use fathom_core::{
-    analyze_audio, analyze_iq, format_cluster_spot, format_cluster_spot_now, load_offline,
+    copy_recording, format_cluster_spot, format_cluster_spot_now, load_offline,
     write_wav, Analysis, AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger,
     DialChoice, DialReference, IqImbalance, MasterList, Monitor, MonitorConfig, QualityUpdate,
     SampleLayout, Sideband, Spot, Tune,
@@ -395,12 +395,9 @@ enum Command {
         /// Decode only the first N seconds of each file.
         #[arg(long)]
         seconds: Option<f32>,
-        /// Resample to 48 kHz and decode in 20 second slices, as a browser upload is decoded.
+        /// Resample to 48 kHz first, as a browser does with a file it opens.
         #[arg(long)]
         browser_path: bool,
-        /// Decode in slices of this many seconds at the file's own sample rate.
-        #[arg(long)]
-        chunk_secs: Option<f32>,
         /// Print this many characters of the copy and the answer.
         #[arg(long, default_value_t = 0)]
         preview: usize,
@@ -556,7 +553,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             manifest,
             seconds,
             browser_path,
-            chunk_secs,
             preview,
         } => {
             let table = if practice {
@@ -566,7 +562,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         cache: practice_dir,
                         limit_secs: seconds,
                         browser_path,
-                        chunk_secs,
                         preview_chars: preview,
                     },
                 )?
@@ -658,18 +653,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tune,
                 ..AnalyzeOptions::default()
             };
-            let analysis = analyze_audio(&file.samples, file.sample_rate, &opts);
+            let master = MasterList::open(master_scp.as_deref())?;
+            let confirm = confirm_config(copies, master_copies, confirm_secs, confirm_khz);
+            let (analysis, _) = copy_recording(
+                &file.samples,
+                None,
+                file.sample_rate,
+                &opts,
+                &mut CopyLedger::default(),
+                unix_now(),
+                &master,
+                &confirm,
+            );
             for channel in &analysis.channels {
                 println!(
                     "{:7.1} Hz  {:4.1} WPM  {:4.1} dB  {}",
                     channel.frequency_hz, channel.wpm, channel.snr_db, channel.text
                 );
             }
-            let master = MasterList::open(master_scp.as_deref())?;
-            let confirm = confirm_config(copies, master_copies, confirm_secs, confirm_khz);
-            let judged =
-                CopyLedger::default().observe(&analysis.spots, unix_now(), &master, &confirm);
-            print_judged(&call, &judged);
+            print_judged(&call, &analysis.spots);
         }
         Command::Serve(args) => {
             let ServeArgs {
@@ -888,15 +890,22 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
             tune,
             ..AnalyzeOptions::default()
         };
-        let mut decoded = analyze_audio(&file.samples, file.sample_rate, &opts);
-        let judged = quality.observe(&decoded.spots, unix_now(), &master, &confirm);
-        for spot in &judged.publish {
+        let (decoded, publish) = copy_recording(
+            &file.samples,
+            None,
+            file.sample_rate,
+            &opts,
+            &mut quality,
+            unix_now(),
+            &master,
+            &confirm,
+        );
+        for spot in &publish {
             let line = format_cluster_spot_now(&args.call, spot);
             println!("{line}");
             spot_history.lock().push(line.clone());
             let _ = spots_tx.send(line);
         }
-        decoded.spots = judged.spots;
         analysis = Some(serde_json::to_value(&decoded)?);
         source = format!("file {}", path.display());
         println!(
@@ -2143,8 +2152,7 @@ async fn analyze_body(
         tune: current_tune(&state, false),
         ..AnalyzeOptions::default()
     };
-    let decoded = analyze_audio(&wav.samples, wav.sample_rate, &opts);
-    Ok(Json(store_local(&state, decoded)?))
+    copy_upload(state, wav.samples, None, wav.sample_rate, opts).await
 }
 
 #[derive(Deserialize)]
@@ -2170,24 +2178,38 @@ async fn offline_body(
         ..AnalyzeOptions::default()
     };
     let (real, imag) = recording.channels();
-    let decoded = match recording.layout {
-        SampleLayout::Real => analyze_audio(&real, recording.sample_rate, &opts),
-        SampleLayout::Iq => analyze_iq(
-            &real,
-            imag.as_deref().unwrap_or(&[]),
-            recording.sample_rate,
+    let imag = (recording.layout == SampleLayout::Iq).then(|| imag.unwrap_or_default());
+    copy_upload(state, real, imag, recording.sample_rate, opts).await
+}
+
+/// Copy an uploaded recording off the web server's own threads: a long one
+/// takes minutes.
+async fn copy_upload(
+    state: Arc<AppState>,
+    i: Vec<f32>,
+    q: Option<Vec<f32>>,
+    sample_rate: u32,
+    opts: AnalyzeOptions,
+) -> Result<Json<Value>, ApiError> {
+    let copied = tokio::task::spawn_blocking(move || {
+        let (decoded, _) = copy_recording(
+            &i,
+            q.as_deref(),
+            sample_rate,
             &opts,
-        ),
-    };
-    Ok(Json(store_local(&state, decoded)?))
+            &mut CopyLedger::default(),
+            unix_now(),
+            &state.master,
+            &state.confirm,
+        );
+        store_local(&state, &decoded)
+    });
+    Ok(Json(copied.await.map_err(|err| err.to_string())??))
 }
 
 /// Uploads are shown to the caller. They never join the telnet or cluster log.
-fn store_local(state: &AppState, mut decoded: Analysis) -> Result<Value, String> {
-    let mut ledger = CopyLedger::default();
-    let judged = ledger.observe(&decoded.spots, unix_now(), &state.master, &state.confirm);
-    decoded.spots = judged.spots;
-    let value = serde_json::to_value(&decoded).map_err(|err| err.to_string())?;
+fn store_local(state: &AppState, decoded: &Analysis) -> Result<Value, String> {
+    let value = serde_json::to_value(decoded).map_err(|err| err.to_string())?;
     let streaming = state.input.lock().state == "running";
     if !streaming {
         *state.analysis.lock() = Some(value.clone());
@@ -2547,8 +2569,8 @@ fn send_cluster(state: &AppState, spots: &[Spot]) {
     state.station.offer(spots);
 }
 
-fn print_judged(spotter: &str, judged: &QualityUpdate) {
-    for spot in &judged.spots {
+fn print_judged(spotter: &str, spots: &[Spot]) {
+    for spot in spots {
         if spot.confirmed {
             println!("{}", format_cluster_spot(spotter, spot));
         } else {

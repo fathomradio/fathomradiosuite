@@ -4,8 +4,10 @@
 //! the keyer sends as prosigns. `=` and 0x89 are BT, `<` and 0x83 are AR.
 //! Morse has no case, so the comparison is uppercase.
 
-use crate::analyze::{analyze_audio, AnalyzeOptions, ChannelResult};
+use crate::analyze::{AnalyzeOptions, ChannelResult};
 use crate::decode::levenshtein;
+use crate::quality::{ConfirmConfig, CopyLedger, MasterList};
+use crate::slices::copy_recording;
 
 #[derive(Clone, Debug)]
 pub struct PracticeCopy {
@@ -182,76 +184,6 @@ pub fn resample_linear(input: &[f32], from_hz: u32, to_hz: u32) -> Vec<f32> {
     out
 }
 
-/// Same slices the offline worker uses. Each slice overlaps the next by a
-/// few seconds, and only the characters away from the cut are kept, so a
-/// word that straddles the boundary is not torn in half.
-#[must_use]
-pub fn score_practice_chunked(
-    samples: &[f32],
-    sample_rate: u32,
-    expected: &str,
-    chunk_secs: f32,
-) -> PracticeCopy {
-    let chunk_secs = chunk_secs.max(2.0);
-    let overlap = (4.0f32).min(chunk_secs * 0.25);
-    let step_secs = (chunk_secs - overlap).max(1.0);
-    let chunk = (chunk_secs * sample_rate as f32).round().max(1.0) as usize;
-    let step = (step_secs * sample_rate as f32).round().max(1.0) as usize;
-    let mut text = String::new();
-    let mut wpm = 0.0f32;
-    let mut frequency_hz = 0.0f32;
-    let mut frame = 0usize;
-    while frame < samples.len() {
-        let end = (frame + chunk).min(samples.len());
-        let duration = (end - frame) as f32 / sample_rate as f32;
-        let first = frame == 0;
-        let last = end == samples.len();
-        let keep_from = if first { 0.0 } else { overlap * 0.5 };
-        let keep_to = if last {
-            duration + 1.0
-        } else {
-            duration - overlap * 0.5
-        };
-        if let Some(channel) = decode_practice_channel(&samples[frame..end], sample_rate) {
-            let mut piece = String::new();
-            for timed in &channel.chars {
-                if timed.time_sec >= keep_from && timed.time_sec < keep_to {
-                    piece.push(timed.ch);
-                }
-            }
-            if !text.is_empty()
-                && !piece.is_empty()
-                && !text.ends_with(' ')
-                && !piece.starts_with(' ')
-            {
-                text.push(' ');
-            }
-            text.push_str(&piece);
-            if channel.wpm > 0.0 {
-                wpm = channel.wpm;
-            }
-            frequency_hz = channel.frequency_hz;
-        }
-        if last {
-            break;
-        }
-        let next = frame + step;
-        if next <= frame {
-            break;
-        }
-        frame = next;
-    }
-    let want = normalize_practice(expected);
-    let got = normalize_practice(&text);
-    PracticeCopy {
-        text,
-        wpm,
-        frequency_hz,
-        cer: practice_cer(&got, &want),
-        word_accuracy: practice_word_accuracy(&got, &want),
-    }
-}
-
 fn decode_practice_channel(samples: &[f32], sample_rate: u32) -> Option<ChannelResult> {
     let opts = AnalyzeOptions {
         time_utc: Some("0000".into()),
@@ -259,7 +191,16 @@ fn decode_practice_channel(samples: &[f32], sample_rate: u32) -> Option<ChannelR
         max_channels: 6,
         ..AnalyzeOptions::default()
     };
-    let analysis = analyze_audio(samples, sample_rate, &opts);
+    let (analysis, _) = copy_recording(
+        samples,
+        None,
+        sample_rate,
+        &opts,
+        &mut CopyLedger::default(),
+        0,
+        &MasterList::default(),
+        &ConfirmConfig::default(),
+    );
     pick_practice_channel(&analysis.channels).cloned()
 }
 

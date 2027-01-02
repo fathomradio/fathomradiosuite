@@ -341,8 +341,8 @@ fn w1amxy() -> Spot {
 fn a_confirmed_upload_stays_off_the_cluster() {
     let state = test_state();
     let mut decoded = analyze_placeholder();
-    decoded.spots = vec![w1amxy()];
-    let value = store_local(&state, decoded).unwrap();
+    decoded.spots = vec![w1amxy_confirmed()];
+    let value = store_local(&state, &decoded).unwrap();
     let spots = value["spots"].as_array().unwrap();
     assert!(spots
         .iter()
@@ -814,7 +814,7 @@ async fn recent_audio_can_be_copied_again_by_the_page_and_spots_nothing() {
     assert_eq!(about["clips"].as_array().unwrap().len(), 1);
     assert_eq!(about["clips"][0]["tune"]["dialKhz"], 7_030.0);
     let band = load_offline(&body[line + 1..], "wav", rate).unwrap();
-    let copy = analyze_audio(&band.samples, band.sample_rate, &AnalyzeOptions::default());
+    let copy = fathom_core::analyze_audio(&band.samples, band.sample_rate, &AnalyzeOptions::default());
     assert!(
         copy.channels.iter().any(|c| c.text.contains("K1ABC")),
         "{:?}",

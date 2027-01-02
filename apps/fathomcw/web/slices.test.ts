@@ -91,11 +91,18 @@ test("copy heard by one slice only is kept", () => {
 test("stations stay apart and untimed copy falls back to text", () => {
   const copy = new SliceCopy()
   copy.add([channel(timed("CQ DE K1ABC", 0)), channel(timed("TEST K1AMXT", 1), 1500)], 0, 90)
-  let out = copy.add([channel(timed("K1ABC K", 20), 930)], 78, 168)
+  let out = copy.add([channel(timed("K1ABC K", 20), 915)], 78, 168)
   assert.deepEqual(out.map((c) => [c.id, c.text]), [[1, "CQ DE K1ABC K1ABC K"], [2, "TEST K1AMXT"]])
   out = copy.add([{ ...channel(timed("TU", 20), 1490), chars: undefined }], 156, 246)
   assert.equal(out[1].text, "TEST K1AMXT TU")
   assert.equal(out[1].chars, undefined)
+})
+
+test("two stations side by side keep their own copy", () => {
+  const copy = new SliceCopy()
+  copy.add([channel(timed("CQ DE K1ABC", 0), 900), channel(timed("TEST K1AMXT", 1), 925)], 0, 90)
+  const out = copy.add([channel(timed("K1AMXT", 20), 920), channel(timed("K1ABC", 20), 903)], 78, 168)
+  assert.deepEqual(out.map((c) => c.text), ["CQ DE K1ABC K1ABC", "TEST K1AMXT K1AMXT"])
 })
 
 test("a call in the shared seconds counts as one sending", () => {

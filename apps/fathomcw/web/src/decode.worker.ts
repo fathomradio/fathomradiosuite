@@ -3,8 +3,8 @@ import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
 import type { Analysis, Channel, Keying, Spectrogram, Spot } from "./types"
 import { SliceCopy, sliceStarts } from "./slices.ts"
 
-const CHUNK_SECONDS = 90
-const OVERLAP_SECONDS = 12
+const CHUNK_SECONDS = 45
+const OVERLAP_SECONDS = 10
 const MAX_COLUMNS = 900
 /** Keying is measured over this much, of this many stations. */
 const KEYING_SECONDS = 30

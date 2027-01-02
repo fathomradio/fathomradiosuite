@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fathom_core::{
-    load_offline, resample_linear, score_practice, score_practice_chunked, PracticeCopy,
+    load_offline, resample_linear, score_practice, PracticeCopy,
 };
 use serde::Deserialize;
 
@@ -14,10 +14,8 @@ pub struct PracticeOptions {
     pub manifest: PathBuf,
     pub cache: PathBuf,
     pub limit_secs: Option<f32>,
-    /// Reproduce the browser fallback: resample to 48 kHz and decode 20 second slices.
+    /// Resample to 48 kHz first, the rate a browser decodes a file to.
     pub browser_path: bool,
-    /// Slice the file at its own sample rate. `browser_path` uses 20 seconds at 48 kHz.
-    pub chunk_secs: Option<f32>,
     pub preview_chars: usize,
 }
 
@@ -75,16 +73,11 @@ pub fn practice_table(opts: &PracticeOptions) -> Result<String, String> {
                 samples.truncate(n);
             }
         }
-        let copy = if opts.browser_path {
-            let up = resample_linear(&samples, rate, 48_000);
+        if opts.browser_path {
+            samples = resample_linear(&samples, rate, 48_000);
             rate = 48_000;
-            samples = up;
-            score_practice_chunked(&samples, rate, &expected, opts.chunk_secs.unwrap_or(90.0))
-        } else if let Some(chunk) = opts.chunk_secs {
-            score_practice_chunked(&samples, rate, &expected, chunk)
-        } else {
-            score_practice(&samples, rate, &expected)
-        };
+        }
+        let copy = score_practice(&samples, rate, &expected);
         let audio_secs = samples.len() as f32 / rate as f32;
         eprintln!(
             "cer {:.0}% words {:.0}%",

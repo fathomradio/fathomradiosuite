@@ -941,6 +941,15 @@ pub fn decode_envelope_at(
     let bits = binarize_window(&flat, window);
     let runs = bits_to_runs(&bits);
     let (mut text, mut chars, mut wpm, mut confidence) = decode_runs(&runs, rate_hz, speed);
+    // Audio that starts or stops in the middle of a character leaves a piece
+    // of it. That says nothing about how well the rest was read.
+    let letter_gap = (3.0 * 1.2 * rate_hz / wpm.max(5.0)) as usize;
+    drop_cut_characters(
+        &mut text,
+        &mut chars,
+        start < letter_gap,
+        env.len() - end < letter_gap,
+    );
     let bits_for_mend = bits.clone();
     let mut snr_bits = bits;
     // Sample-by-sample slicing falls apart near the noise floor. Integrate
@@ -1096,6 +1105,30 @@ pub fn decode_envelope_at(
         confidence,
         chars,
     }
+}
+
+/// Take out a first or last character that spells nothing, where the audio cut
+/// it.
+fn drop_cut_characters(
+    text: &mut String,
+    chars: &mut Vec<TimedChar>,
+    cut_first: bool,
+    cut_last: bool,
+) {
+    let known = |c: &TimedChar| c.ch != UNKNOWN && c.ch != ' ';
+    if cut_last && chars.last().is_some_and(|c| c.ch == UNKNOWN) && chars.iter().any(known) {
+        chars.pop();
+        while chars.last().is_some_and(|c| c.ch == ' ') {
+            chars.pop();
+        }
+    }
+    if cut_first && chars.first().is_some_and(|c| c.ch == UNKNOWN) {
+        let Some(from) = chars.iter().skip(1).position(|c| c.ch != ' ') else {
+            return;
+        };
+        chars.drain(..=from);
+    }
+    *text = chars.iter().map(|c| c.ch).collect();
 }
 
 /// The sending speed measured from the keying the copy was read from.

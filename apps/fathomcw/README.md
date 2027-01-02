@@ -82,7 +82,7 @@ Offline mode does not need a radio. Open a recording and FathomCW copies it in t
 | Complex I/Q (`.cf32`, `.cs16`, `.cu8`) | Rust. Set the sample rate; the file is the passband around the dial |
 | Stereo I/Q WAV (left I, right Q) named `*-iq.wav`, `*_IQ.wav`, `*_RF.wav`, or `*baseband*.wav`, or tagged `CHAN=I/Q` | Rust |
 
-A dial in the file name (`7025.000kHz`, `7025kHz`, or `7025000Hz`) sets the dial when no radio is connected. Long files are decoded in overlapping 90 second slices, joined where the station pauses, so the page stays responsive.
+A dial in the file name (`7025.000kHz`, `7025kHz`, or `7025000Hz`) sets the dial when no radio is connected. Long files are decoded in overlapping 45 second slices, joined where the station pauses, so the page stays responsive.
 
 With browser access on (`--browser`), the headless listener accepts the same upload:
 
