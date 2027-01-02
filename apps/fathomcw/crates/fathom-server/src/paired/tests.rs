@@ -405,6 +405,7 @@ async fn messages_other_apps_ask_for_are_not_sent_for_a_page() {
         text: "CQ".into(),
         wpm: None,
         label: "F1".into(),
+        mode: String::new(),
         client: String::new(),
     };
     logger

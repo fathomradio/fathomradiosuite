@@ -182,6 +182,7 @@ impl Bench {
             text: text.into(),
             wpm: None,
             label: "F2".into(),
+            mode: String::new(),
             client: String::new(),
         };
         self.logger
@@ -447,6 +448,7 @@ fn a_lost_station_ends_the_message_and_it_never_resumes() {
         text: "TU".into(),
         wpm: Some(50),
         label: String::new(),
+        mode: String::new(),
         client: String::new(),
     };
     logger
@@ -623,6 +625,7 @@ fn the_end_of_a_stopped_message_is_not_heard_in_the_next() {
         text: "TU".into(),
         wpm: None,
         label: String::new(),
+        mode: String::new(),
         client: String::new(),
     };
     other.send(&SuiteEvent::MessageRequest { request }).unwrap();
@@ -679,6 +682,7 @@ fn another_radio_stops_the_message_and_only_it_is_keyed_afterwards() {
         text: "K1ABC".into(),
         wpm: None,
         label: "F2".into(),
+        mode: String::new(),
         client: String::new(),
     };
     until("the keyer to listen at the second radio", || {
