@@ -7,6 +7,8 @@
 use std::io;
 use std::net::SocketAddr;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, LeasePtt, StationLink, SuiteEvent, SuitePeer};
@@ -36,6 +38,8 @@ impl Source for Station {
 struct Args {
     setup: Setup,
     station: SocketAddr,
+    /// End when the standard input does.
+    with_app: bool,
 }
 
 fn args(given: &[String]) -> Result<Option<Args>, String> {
@@ -47,7 +51,8 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
         live: false,
         monitor: None,
     };
-    let (mut station, mut send) = (fathom_client::default_addr(), false);
+    let mut station = fathom_client::default_addr();
+    let (mut send, mut with_app) = (false, false);
     let mut given = given.iter();
     while let Some(flag) = given.next() {
         let mut value = || {
@@ -75,6 +80,7 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
             }
             "--live" => setup.live = true,
             "--send" => send = true,
+            "--until-stdin-ends" => with_app = true,
             "--devices" | "--help" | "-h" | "--version" | "-V" => return Ok(None),
             other => return Err(format!("unknown option {other}. See fathom-voice --help")),
         }
@@ -94,7 +100,11 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
     if !send {
         return Err("this program transmits when an app asks. Add --send to allow it".into());
     }
-    Ok(Some(Args { setup, station }))
+    Ok(Some(Args {
+        setup,
+        station,
+        with_app,
+    }))
 }
 
 fn devices() -> Result<(), String> {
@@ -142,7 +152,22 @@ fn main() -> ExitCode {
     }
 }
 
+/// True once the app that started this program has ended, however it did: its
+/// end of the standard input closes with it.
+fn ended(with_app: bool) -> Arc<AtomicBool> {
+    let ended = Arc::new(AtomicBool::new(false));
+    if with_app {
+        let over = Arc::clone(&ended);
+        std::thread::spawn(move || {
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            over.store(true, Ordering::SeqCst);
+        });
+    }
+    ended
+}
+
 fn run(args: Args) -> ExitCode {
+    let ended = ended(args.with_app);
     let who = Identity::new(SuitePeer::FathomLogger, CLIENT, env!("CARGO_PKG_VERSION"));
     let longest = LONGEST_OVER.max(Duration::from_secs(args.setup.most_s.into()));
     let source = Station {
@@ -166,23 +191,39 @@ fn run(args: Args) -> ExitCode {
                 } else {
                     say("ready, but the station is older than API 1.13, so other apps cannot see what this does");
                 }
-                let why = serve(&mut session, &mut voice);
+                let why = serve(&mut session, &mut voice, &ended);
                 voice.hear(Heard::Lost, Instant::now());
+                if ended.load(Ordering::SeqCst) {
+                    return ExitCode::SUCCESS;
+                }
                 say(&format!("the station went away: {why}"));
             }
             Ok(StationLink::Standalone { reason }) => say(&reason),
             Err(why) => say(&why.to_string()),
         }
-        std::thread::sleep(RETRY);
+        let again = Instant::now() + RETRY;
+        while Instant::now() < again {
+            if ended.load(Ordering::SeqCst) {
+                return ExitCode::SUCCESS;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
 /// Follow the station until it goes away. Says why it did.
-fn serve(session: &mut fathom_client::Session, voice: &mut Voice<Cards, Station>) -> io::Error {
+fn serve(
+    session: &mut fathom_client::Session,
+    voice: &mut Voice<Cards, Station>,
+    ended: &AtomicBool,
+) -> io::Error {
     let tells = session.peer_api().supports(ApiVersion::VOICE);
     let (mut told, mut told_at) = (None, Instant::now());
     let (mut dial, mut live) = ((0, String::new()), false);
     loop {
+        if ended.load(Ordering::SeqCst) {
+            return io::Error::other("the app that started this program ended");
+        }
         let event = match session.recv_timeout(Duration::from_millis(3)) {
             Ok(event) => event,
             Err(why) => return why,
@@ -277,6 +318,8 @@ Options:
                      station gateway
   --max-seconds N    Longest message, 1 to 90 seconds. Default 60
   --station ADDR     Address of the station. Default 127.0.0.1:7311
+  --until-stdin-ends End with the app that started this program, when its end
+                     of the standard input closes
   --devices          List sound inputs and outputs
   -h, --help         Show this help
   -V, --version      Show the version"
