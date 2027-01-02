@@ -1,6 +1,6 @@
 # Contributing to FathomLogger
 
-FathomLogger owns the suite logbook. The Rust workspace contains the engine and CLI. The [web package](web/index.tsx) builds the theme picker for the [planned desktop shell](docs/shared-ui-spec.md).
+FathomLogger owns the suite logbook. The Rust workspace contains the engine and CLI. The [web package](web/main.tsx) is the page that the [desktop shell](src-tauri) shows, as the [UI contract](docs/shared-ui-spec.md) describes it.
 
 ## Workflow
 
