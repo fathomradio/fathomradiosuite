@@ -28,11 +28,11 @@ jobs:
       parts: ${{ steps.parts.outputs.parts }}
       packages: ${{ steps.parts.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: Find the affected parts
@@ -56,10 +56,10 @@ jobs:
     name: Calls, artwork and scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: scripts/check.sh tree
@@ -74,7 +74,7 @@ jobs:
         part: ${{ fromJSON(needs.plan.outputs.parts).rust }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -100,10 +100,10 @@ jobs:
         part: ${{ fromJSON(needs.plan.outputs.parts).web }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -121,10 +121,10 @@ jobs:
     if: fromJSON(needs.plan.outputs.parts).website
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: scripts/check.sh website
@@ -135,7 +135,7 @@ jobs:
     if: fromJSON(needs.plan.outputs.parts).deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -153,13 +153,13 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.packages) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -205,7 +205,7 @@ jobs:
       - name: Tauri bundle
         working-directory: apps/${{ matrix.app }}/src-tauri
         run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.app }}-${{ matrix.name }}
           path: |
