@@ -35,6 +35,8 @@ pub struct Radio {
     second: Second,
     extras: Extras,
     data_mode: DataMode,
+    /// How to open a radio that was asked for and did not answer yet.
+    waiting: Option<Box<Config>>,
 }
 
 enum Kind {
@@ -69,7 +71,61 @@ impl Radio {
         radio.second = Second::new(&config.second_vfo);
         radio.extras = Extras::new(config.antennas.clone());
         radio.data_mode = config.data_mode.clone();
+        radio.waiting = (matches!(radio.kind, Kind::Shadow) && may_come(config))
+            .then(|| Box::new(config.clone()));
         Ok(radio)
+    }
+
+    /// The radio that was asked for and is not there yet, for
+    /// [`look_for`](Self::look_for).
+    pub(crate) fn wanted(&self) -> Option<Config> {
+        self.waiting.as_deref().cloned()
+    }
+
+    /// Try to open the radio in `config` again. This can take seconds, so the
+    /// caller holds no lock.
+    ///
+    /// # Errors
+    ///
+    /// Why it is still not there.
+    pub(crate) fn look_for(config: &Config) -> Result<Self, String> {
+        let found = Self::open_kind(config).map_err(|err| err.to_string())?;
+        if matches!(found.kind, Kind::Shadow) {
+            Err(found.reason)
+        } else {
+            Ok(found)
+        }
+    }
+
+    /// Use the radio that [`look_for`](Self::look_for) found. An armed
+    /// station unkeys it first, as it does with a radio that is there when it
+    /// starts.
+    ///
+    /// # Errors
+    ///
+    /// The radio did not take the unkey, and is not used.
+    pub(crate) fn adopt(&mut self, mut found: Self) -> Result<(), String> {
+        if !found.passive {
+            found.set_keyed(false).map_err(|err| err.to_string())?;
+        }
+        self.kind = found.kind;
+        self.snap = found.snap;
+        self.reason = found.reason;
+        self.waiting = None;
+        Ok(())
+    }
+
+    /// Say why the radio is still not there.
+    pub(crate) fn still_gone(&mut self, reason: String) {
+        self.reason = reason;
+    }
+
+    /// An error while the radio that was asked for is not there.
+    fn check_there(&self) -> Result<(), String> {
+        match &self.waiting {
+            Some(_) => Err(format!("the radio is not there: {}", self.reason)),
+            None => Ok(()),
+        }
     }
 
     fn open_kind(config: &Config) -> io::Result<Self> {
@@ -135,6 +191,7 @@ impl Radio {
             second: Second::default(),
             extras: Extras::default(),
             data_mode: DataMode::default(),
+            waiting: None,
         }
     }
 
@@ -152,6 +209,7 @@ impl Radio {
             second: Second::default(),
             extras: Extras::default(),
             data_mode: DataMode::default(),
+            waiting: None,
         }
     }
 
@@ -169,6 +227,7 @@ impl Radio {
 
     /// Read the dial and the mode. Does not send PTT or the rigctl `t` command.
     pub fn poll(&mut self) -> Option<RigSnapshot> {
+        self.check_there().ok()?;
         // What is selected now may be the other dial.
         self.come_home().ok()?;
         match &mut self.kind {
@@ -237,6 +296,7 @@ impl Radio {
         if let Some(mode) = mode {
             check_mode(mode)?;
         }
+        self.check_there()?;
         self.come_home()?;
         match &mut self.kind {
             Kind::Shadow => {
@@ -274,13 +334,10 @@ impl Radio {
                 Ok(self.snap.clone())
             }
             Kind::Kenwood(radio) => {
-                radio
-                    .set_frequency_hz(freq_hz)
-                    .map_err(|err| err.to_string())?;
+                let set = radio.tune(freq_hz, mode).map_err(|err| err.to_string())?;
                 self.snap.freq_hz = freq_hz;
-                if let Some(mode) = mode {
-                    radio.set_mode(mode).map_err(|err| err.to_string())?;
-                    self.snap.mode = mode.to_string();
+                if let Some(mode) = set {
+                    self.snap.mode = mode.into();
                 }
                 Ok(self.snap.clone())
             }
@@ -328,6 +385,7 @@ impl Radio {
         if let Some(mode) = mode {
             check_mode(mode)?;
         }
+        self.check_there()?;
         let settle = if matches!(self.kind, Kind::Shadow) {
             Duration::ZERO
         } else {
@@ -371,6 +429,7 @@ impl Radio {
         if let Some(hz) = tx_freq_hz {
             check_freq(hz)?;
         }
+        self.check_there()?;
         self.come_home()?;
         match &mut self.kind {
             Kind::Shadow => {
@@ -680,6 +739,7 @@ impl Radio {
             ));
         }
         if on {
+            self.check_there().map_err(io::Error::other)?;
             // It would transmit where the other dial is.
             self.come_home().map_err(io::Error::other)?;
         }
@@ -692,6 +752,16 @@ impl Radio {
             Kind::Hamlib(radio) => radio.set_ptt(on).map_err(io::Error::other),
         }
     }
+}
+
+/// Whether a radio that is missing now can still turn up with `config`.
+fn may_come(config: &Config) -> bool {
+    config.native.is_some()
+        || match config.rig.backend {
+            Backend::None => false,
+            Backend::ManagedRigctld(_) => config.manage_rigctld,
+            _ => true,
+        }
 }
 
 /// The addresses and devices of the radio and the rotator in `config`. No two

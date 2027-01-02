@@ -296,7 +296,7 @@ fn two_transmit_together_only_when_both_may_and_nothing_is_shared() {
         SuiteEvent::Fault { text } => Some(text.clone()),
         _ => None,
     });
-    assert!(why.contains("stays on its band"), "{why}");
+    assert!(why.contains("the radio transmits"), "{why}");
     assert_eq!(b.rig.state().frequency, 7_025_000);
 
     // Somebody at the knob does. The one that moved gives way.

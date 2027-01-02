@@ -572,6 +572,12 @@ It is a hint about receiving. A decoder changes its mode for it only when the op
 
 The station polls every 500 ms on its own thread. A radio that stops answering is stale 2 s after its last answer, however long its CAT timeout is.
 
+A radio that was asked for and is missing when the station starts is looked for every 5 seconds. Until it is there `radio` is `none`, tuning and keying are refused, and `radio_reason` in the [report](#diagnostics) says why. An armed station unkeys it before it uses it.
+
+While the radio is keyed, `qsy`, `set_dial` and `set_split` are refused with a `fault`, whoever sends them. Holding the lease without keying refuses nobody.
+
+After a `set_dial` to another band the station looks for 2 seconds whether the radio loaded that band's own mode or dial over it, and sets it again once.
+
 ## Diagnostics
 
 A 1.1 client sends `{"type": "diagnostics_request", "client": "..."}`. The station answers that client only with `{"type": "diagnostics", "report": {...}}`. `Session::report` does both, and keeps any other event that arrives meanwhile queued.

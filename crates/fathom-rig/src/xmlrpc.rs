@@ -12,6 +12,7 @@ use std::net::{SocketAddr, TcpStream};
 use crate::{require_loopback, CONNECT_TIMEOUT, IO_TIMEOUT};
 
 /// One XML-RPC parameter.
+#[derive(Clone, Copy)]
 pub enum XmlParam<'a> {
     /// A number, sent as `<double>`.
     Double(f64),
@@ -74,17 +75,25 @@ fn call(
     method: &str,
     param: Option<XmlParam<'_>>,
 ) -> Result<String, String> {
+    let xml = exchange(stream, method, param).map_err(|err| err.to_string())?;
+    xml_value(&xml)
+}
+
+/// Send one request and read the whole answer. An error means that the
+/// connection is of no more use: an answer may be lost or still on its way.
+fn exchange(
+    stream: &mut (impl Read + Write),
+    method: &str,
+    param: Option<XmlParam<'_>>,
+) -> io::Result<String> {
     let body = envelope(method, param);
     let request = format!(
         "POST /RPC2 HTTP/1.1\r\nUser-Agent: Fathom\r\nHost: 127.0.0.1\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
         body.len()
     );
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|err| err.to_string())?;
-    stream.flush().ok();
-    let xml = read_http_body(stream)?;
-    xml_value(&xml)
+    stream.write_all(request.as_bytes())?;
+    stream.flush()?;
+    read_http_body(stream)
 }
 
 fn envelope(method: &str, param: Option<XmlParam<'_>>) -> String {
@@ -165,7 +174,7 @@ fn xml_unescape(text: &str) -> String {
         .replace("&amp;", "&")
 }
 
-fn read_http_body(stream: &mut impl Read) -> Result<String, String> {
+fn read_http_body(stream: &mut impl Read) -> io::Result<String> {
     let mut buf = Vec::new();
     let mut tmp = [0_u8; 2048];
     loop {
@@ -177,7 +186,10 @@ fn read_http_body(stream: &mut impl Read) -> Result<String, String> {
                 if let Some(body) = split_http(&buf).or_else(|| body_until_close(&buf)) {
                     return Ok(body);
                 }
-                return Err("connection closed".into());
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "connection closed",
+                ));
             }
             Ok(n) => buf.extend_from_slice(&tmp[..n]),
             Err(err)
@@ -187,12 +199,12 @@ fn read_http_body(stream: &mut impl Read) -> Result<String, String> {
                 if let Some(body) = split_http(&buf) {
                     return Ok(body);
                 }
-                return Err(err.to_string());
+                return Err(err);
             }
-            Err(err) => return Err(err.to_string()),
+            Err(err) => return Err(err),
         }
         if buf.len() > 65_536 {
-            return Err("XML-RPC response is too large".into());
+            return Err(io::Error::other("XML-RPC response is too large"));
         }
     }
 }
@@ -221,8 +233,12 @@ fn split_http(buf: &[u8]) -> Option<String> {
 }
 
 /// An XML-RPC CAT session on loopback. It starts passive.
+///
+/// A connection that was lost, such as a server that was started again, is
+/// opened again with the next call.
 pub struct XmlRpcCat {
-    stream: TcpStream,
+    addr: SocketAddr,
+    stream: Option<TcpStream>,
     passive_rx: bool,
 }
 
@@ -234,14 +250,32 @@ impl XmlRpcCat {
     /// The address is not loopback, or the server does not accept.
     pub fn connect(addr: SocketAddr) -> io::Result<Self> {
         require_loopback(addr)?;
-        let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)?;
-        stream.set_read_timeout(Some(IO_TIMEOUT))?;
-        stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        stream.set_nodelay(true)?;
         Ok(Self {
-            stream,
+            addr,
+            stream: Some(dial(addr)?),
             passive_rx: true,
         })
+    }
+
+    /// One call. On a connection that the server closed it is made once more
+    /// on a new one, unless it would key the radio.
+    fn call(&mut self, method: &str, param: Option<XmlParam<'_>>) -> Result<String, String> {
+        let keys = method == "rig.set_ptt" && !matches!(param, Some(XmlParam::Int(0)));
+        let mut again = self.stream.is_some() && !keys;
+        loop {
+            let mut stream = match self.stream.take() {
+                Some(stream) => stream,
+                None => dial(self.addr).map_err(|err| err.to_string())?,
+            };
+            match exchange(&mut stream, method, param) {
+                Ok(xml) => {
+                    self.stream = Some(stream);
+                    return xml_value(&xml);
+                }
+                Err(err) if again && !is_wait(&err) => again = false,
+                Err(err) => return Err(err.to_string()),
+            }
+        }
     }
 
     /// Passive receive refuses PTT methods.
@@ -266,7 +300,7 @@ impl XmlRpcCat {
     ///
     /// The server did not answer.
     pub fn frequency_hz(&mut self) -> Result<f64, String> {
-        get_vfo_hz(&mut self.stream)
+        parse_hz(&self.call("rig.get_vfo", None)?)
     }
 
     /// Set the VFO.
@@ -275,7 +309,8 @@ impl XmlRpcCat {
     ///
     /// The server rejected the call.
     pub fn set_frequency_hz(&mut self, hz: f64) -> Result<(), String> {
-        set_frequency_hz(&mut self.stream, hz)
+        self.call("rig.set_frequency", Some(XmlParam::Double(hz)))?;
+        Ok(())
     }
 
     /// Current mode name.
@@ -284,7 +319,7 @@ impl XmlRpcCat {
     ///
     /// The server rejected the call.
     pub fn mode(&mut self) -> Result<String, String> {
-        get_mode(&mut self.stream)
+        Ok(self.call("rig.get_mode", None)?.trim().to_string())
     }
 
     /// Set the mode name.
@@ -293,7 +328,8 @@ impl XmlRpcCat {
     ///
     /// The server rejected the call.
     pub fn set_mode(&mut self, mode: &str) -> Result<(), String> {
-        set_mode(&mut self.stream, mode)
+        self.call("rig.set_mode", Some(XmlParam::String(mode)))?;
+        Ok(())
     }
 
     /// Radio description.
@@ -302,7 +338,7 @@ impl XmlRpcCat {
     ///
     /// The server rejected the call.
     pub fn info(&mut self) -> Result<String, String> {
-        get_info(&mut self.stream)
+        Ok(self.call("rig.get_info", None)?.trim().to_string())
     }
 
     /// PTT state. Refused while passive, before a request is written.
@@ -314,7 +350,7 @@ impl XmlRpcCat {
         if self.passive_rx {
             return Err(passive_error());
         }
-        let text = call(&mut self.stream, "rig.get_ptt", None)?;
+        let text = self.call("rig.get_ptt", None)?;
         Ok(text.trim() != "0")
     }
 
@@ -327,13 +363,25 @@ impl XmlRpcCat {
         if self.passive_rx {
             return Err(passive_error());
         }
-        let _ = call(
-            &mut self.stream,
-            "rig.set_ptt",
-            Some(XmlParam::Int(i32::from(on))),
-        )?;
+        self.call("rig.set_ptt", Some(XmlParam::Int(i32::from(on))))?;
         Ok(())
     }
+}
+
+fn dial(addr: SocketAddr) -> io::Result<TcpStream> {
+    let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)?;
+    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    stream.set_nodelay(true)?;
+    Ok(stream)
+}
+
+/// The server is there, and did not answer in time.
+fn is_wait(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
 }
 
 fn passive_error() -> String {
@@ -385,6 +433,54 @@ mod tests {
         assert!(request.contains("rig.get_vfo"), "{request}");
         assert!(!request.contains("rig.set_ptt"), "{request}");
         assert!(!request.contains("rig.get_ptt"), "{request}");
+    }
+
+    /// Answers one call on each connection, then closes it. Returns the
+    /// methods it was asked for.
+    fn one_call_each(answers: usize) -> (SocketAddr, std::thread::JoinHandle<Vec<String>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut asked = Vec::new();
+            for stream in listener.incoming().flatten().take(answers) {
+                let mut stream = stream;
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                asked.push(tag_text(&request, "methodName").unwrap_or_default());
+                let body = "<value><string>14025000</string></value>";
+                let length = body.len();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}"
+                );
+            }
+            asked
+        });
+        (addr, server)
+    }
+
+    #[test]
+    fn a_lost_connection_is_opened_again() {
+        let (addr, server) = one_call_each(3);
+        let mut radio = XmlRpcCat::connect(addr).unwrap();
+        radio.arm_transmit();
+        radio.frequency_hz().unwrap();
+        radio.set_mode("CW").unwrap();
+        radio.set_ptt(false).unwrap();
+        let asked = server.join().unwrap();
+        assert_eq!(asked, ["rig.get_vfo", "rig.set_mode", "rig.set_ptt"]);
+    }
+
+    #[test]
+    fn a_key_is_not_sent_twice() {
+        let (addr, server) = one_call_each(2);
+        let mut radio = XmlRpcCat::connect(addr).unwrap();
+        radio.arm_transmit();
+        radio.frequency_hz().unwrap();
+        assert!(radio.set_ptt(true).is_err());
+        radio.frequency_hz().unwrap();
+        assert_eq!(server.join().unwrap(), ["rig.get_vfo", "rig.get_vfo"]);
     }
 
     #[test]

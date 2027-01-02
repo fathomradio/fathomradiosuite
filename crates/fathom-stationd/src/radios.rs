@@ -537,7 +537,7 @@ impl Radios {
     /// Ask here before every key of `ptt`, and take the mark back after it.
     /// `real` is false when no radio is behind it, so that its unkey proves
     /// nothing.
-    pub(crate) fn guard(&self, ptt: Box<dyn Ptt>, real: bool) -> Box<dyn Ptt> {
+    pub(crate) fn guard(&self, ptt: Box<dyn Ptt>, real: Arc<AtomicBool>) -> Box<dyn Ptt> {
         Box::new(Guarded {
             ptt,
             shared: Arc::clone(&self.shared),
@@ -686,7 +686,7 @@ impl Shared {
 struct Guarded {
     ptt: Box<dyn Ptt>,
     shared: Arc<Shared>,
-    real: bool,
+    real: Arc<AtomicBool>,
 }
 
 impl Ptt for Guarded {
@@ -697,7 +697,7 @@ impl Ptt for Guarded {
         }
         // The radio first: nothing here may delay it.
         self.ptt.set(false)?;
-        self.shared.done(self.real);
+        self.shared.done(self.real.load(Ordering::SeqCst));
         Ok(())
     }
 

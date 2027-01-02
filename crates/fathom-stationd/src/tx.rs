@@ -55,6 +55,8 @@ enum Cmd {
         reply: Sender<io::Result<()>>,
     },
     Unkey(Sender<()>),
+    /// A radio that was missing is there now.
+    Opened,
     Stop,
 }
 
@@ -131,6 +133,12 @@ impl Tx {
         let _ = self.commands.send(Cmd::Unkey(tx));
     }
 
+    /// The radio turned up after the start: unkey it, as
+    /// [`start`](Self::start) does, without waiting for it.
+    pub fn opened(&self) {
+        let _ = self.commands.send(Cmd::Opened);
+    }
+
     /// Drop the guard. The transmitter is unkeyed when this returns.
     pub fn unkey(&self) {
         let (tx, rx) = mpsc::channel();
@@ -202,6 +210,11 @@ fn owner(switch: PttSwitch, rx: Receiver<Cmd>, keyed: Arc<AtomicBool>, trips: Ar
                 stop_live(&mut held, &mut live, &keyed, &trips);
                 keyed.store(false, Ordering::SeqCst);
                 let _ = reply.send(());
+            }
+            Ok(Cmd::Opened) => {
+                if let Some(switch) = held.as_ref() {
+                    let _ = switch.release();
+                }
             }
             Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => {
                 stop_live(&mut held, &mut live, &keyed, &trips);
