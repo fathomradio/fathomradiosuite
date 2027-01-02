@@ -129,7 +129,11 @@ fn offer(addr: SocketAddr, request: DraftRequest) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let mut session = match link {
         StationLink::Live(session) => session,
-        StationLink::Standalone { reason } => return Err(format!("no draft was sent: no Fathom Station answers ({reason})")),
+        StationLink::Standalone { reason } => {
+            return Err(format!(
+                "no draft was sent: no Fathom Station answers ({reason})"
+            ))
+        }
     };
     if !has_logger(&mut session)? {
         return Err("no draft was sent: FathomLogger is not connected to the station".into());
