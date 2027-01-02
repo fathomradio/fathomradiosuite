@@ -6,7 +6,7 @@
 //! * `kenwood:127.0.0.1:5001`: Kenwood CAT on a TCP port.
 //! * `kenwood:/dev/ttyUSB0,9600` or `kenwood:COM3,38400`: Kenwood CAT on a
 //!   serial port. The baud rate defaults to 9600.
-//! * `xmlrpc:127.0.0.1:12345`: an XML-RPC CAT server.
+//! * `xmlrpc:127.0.0.1:12345`: an XML-RPC CAT server. `flrig:` is the same.
 //! * `hamlib:1`, `hamlib:3073@/dev/ttyUSB0,115200` or
 //!   `hamlib:2036@127.0.0.1:7809`: the dynamically loaded Hamlib, with a
 //!   model number, then an optional device and baud rate.
@@ -53,7 +53,7 @@ pub fn parse_link(text: &str) -> Result<Backend, String> {
             }
             Ok(Backend::KenwoodSerial { path, baud })
         }
-        "xmlrpc" => Ok(Backend::XmlRpc {
+        "xmlrpc" | "flrig" => Ok(Backend::XmlRpc {
             addr: loopback_addr(rest)?,
         }),
         "hamlib" => parse_hamlib(rest).map(Backend::Hamlib),
@@ -192,7 +192,7 @@ mod tests {
         );
         assert_eq!(round_trip("kenwood:COM3,38400"), "kenwood:COM3,38400");
         assert_eq!(
-            round_trip("xmlrpc:127.0.0.1:12345"),
+            round_trip("flrig:127.0.0.1:12345"),
             "xmlrpc:127.0.0.1:12345"
         );
         assert_eq!(round_trip("hamlib:1"), "hamlib:1");

@@ -95,6 +95,8 @@
             <label>Connect through
               <select id="connect-kind">
                 <option value="managed">a cable or network address (Hamlib)</option>
+                <option value="kenwood">a cable, with Kenwood commands</option>
+                <option value="xml_rpc">an XML-RPC server that is already running</option>
                 <option value="rigctld">a rigctld that is already running</option>
                 <option value="none">nothing, no radio</option>
               </select>
@@ -105,7 +107,7 @@
             <p id="found" class="buttons" role="group" aria-labelledby="found-title"></p>
           </div>
           <div id="connect-managed" class="fields">
-            <label>Model <input id="connect-model" list="models" autocomplete="off" placeholder="Search by brand or model" /></label>
+            <label id="connect-model-label">Model <input id="connect-model" list="models" autocomplete="off" placeholder="Search by brand or model" /></label>
             <datalist id="models"></datalist>
             <label>Port <input id="connect-port" list="ports" autocomplete="off" spellcheck="false" placeholder="Serial port, or address:port" /></label>
             <datalist id="ports"></datalist>
@@ -123,12 +125,16 @@
               <label>Handshake <select data-line="handshake"><option value="">Default</option><option>None</option><option>XONXOFF</option><option>Hardware</option></select></label>
               <label>RTS line <select data-line="rts"><option value="">Default</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
               <label>DTR line <select data-line="dtr"><option value="">Default</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
+              <label>Other Hamlib settings <input id="connect-extra" autocomplete="off" spellcheck="false" maxlength="400" placeholder="post_write_delay=5, retry=3" /></label>
             </div>
           </details>
           <div id="connect-try">
             <p class="buttons"><button id="try" type="button">Test connection</button></p>
             <p>The test only reads the frequency from the radio. Opening a serial port can make a radio transmit if it is keyed by the RTS or DTR line. Use a dummy load the first time, or set both lines to Off in the advanced port settings.</p>
             <p id="tried" role="status"></p>
+          </div>
+          <div id="connect-xmlrpc" class="fields" hidden>
+            <label>Address on this computer <input id="connect-xmlrpc-at" autocomplete="off" spellcheck="false" value="127.0.0.1:12345" /></label>
           </div>
           <div id="connect-rigctld" class="fields" hidden>
             <label>Address on this computer <input id="connect-at" autocomplete="off" spellcheck="false" value="127.0.0.1:4532" /></label>

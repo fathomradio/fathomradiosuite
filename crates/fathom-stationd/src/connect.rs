@@ -7,7 +7,6 @@
 //! Only the settings below can be sent. A program, a file, an address on
 //! another computer or `--arm-tx` cannot.
 
-use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -31,7 +30,7 @@ pub struct Restart {
 }
 
 /// The options about the radio that take a value.
-const ABOUT_RADIO: [&str; 13] = [
+const ABOUT_RADIO: [&str; 14] = [
     "--native",
     "--cat-bridge",
     "--network",
@@ -40,6 +39,7 @@ const ABOUT_RADIO: [&str; 13] = [
     "--civ-address",
     "--line",
     "--key-by",
+    "--hamlib-set",
     "--rigctld",
     "--rigctld-password-file",
     "--cat",
@@ -77,7 +77,19 @@ pub enum Radio {
         /// `stop=2,rts=OFF`
         #[serde(default)]
         line: String,
+        /// Hamlib's own settings, as `name=value`.
+        #[serde(default)]
+        extra: String,
     },
+    /// Kenwood text commands, without Hamlib.
+    Kenwood {
+        /// A serial port, or the address of a bridge on this computer.
+        port: String,
+        #[serde(default)]
+        baud: Option<u32>,
+    },
+    /// An XML-RPC server on this computer that already runs.
+    XmlRpc { at: String },
     /// A `rigctld` on this computer that already runs.
     Rigctld {
         at: String,
@@ -114,12 +126,14 @@ fn options(own: &[String], radio: &Radio, password: &Path) -> Vec<String> {
             baud,
             civ,
             line,
+            extra,
         } => {
             set("--model", &model.to_string());
             set("--device", port.trim());
             set("--baud", &baud.map_or_else(String::new, |b| b.to_string()));
             set("--civ-address", civ.trim());
             set("--line", line.trim());
+            set("--hamlib-set", extra.trim());
             out.push("--manage-rigctld".into());
         }
         Radio::Rigctld { at, password: word } => {
@@ -128,6 +142,11 @@ fn options(own: &[String], radio: &Radio, password: &Path) -> Vec<String> {
                 set("--rigctld-password-file", &password.to_string_lossy());
             }
         }
+        Radio::Kenwood { port, baud } => {
+            let speed = baud.map_or_else(String::new, |b| format!(",{b}"));
+            set("--cat", &format!("kenwood:{}{speed}", port.trim()));
+        }
+        Radio::XmlRpc { at } => set("--cat", &format!("xmlrpc:{}", at.trim())),
         Radio::None {} => {}
     }
     out
@@ -215,27 +234,24 @@ pub(crate) fn try_out(
     let Ok(_one) = ONE.try_lock() else {
         return Err("another try still runs".into());
     };
-    if !matches!(wanted.radio, Radio::Managed { .. }) {
+    if matches!(wanted.radio, Radio::Rigctld { .. } | Radio::None {}) {
         return Err("only a radio connected here can be tried".into());
     }
     // The other options of this station have nothing to do with it.
     let mut config = (restart.check)(&options(&[], &wanted.radio, Path::new("")))?;
-    // Another station's port is free for this one, and the other way round.
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .map_err(|e| e.to_string())?
-        .port();
-    let Backend::ManagedRigctld(rigctld) = &mut config.rig.backend else {
-        return Err("only a radio connected here can be tried".into());
-    };
-    rigctld.port = port;
-    // Another speed is tried next, so silence need not be asked for long.
-    for (name, value) in [("timeout", 700), ("retry", 1)] {
-        if !rigctld.extra.contains(&format!("{name}=")) {
-            rigctld.extra += &format!(",{name}={value}");
+    if let Backend::ManagedRigctld(rigctld) = &mut config.rig.backend {
+        // Another station's port is free for this one, and the other way round.
+        rigctld.port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .map_err(|e| e.to_string())?
+            .port();
+        // Another speed is tried next, so silence need not be asked for long.
+        for (name, value) in [("timeout", 700), ("retry", 1)] {
+            if !rigctld.extra.contains(&format!("{name}=")) {
+                rigctld.extra += &format!(",{name}={value}");
+            }
         }
     }
-    let rigctld = rigctld.clone();
     let own = (restart.check)(&restart.options)?;
     let uses = crate::radio::uses(&config);
     let own = crate::radio::uses(&own);
@@ -245,19 +261,31 @@ pub(crate) fn try_out(
     if let Some(why) = taken(&uses) {
         return Err(why);
     }
-    let program = Managed::start(&rigctld, TRY_FOR)?;
-    let mut client = Client::connect(program.addr()).map_err(|e| e.to_string())?;
-    client.set_passive_rx(true);
-    let silent = |_| "the radio did not answer".to_string();
-    let freq = client.frequency().map_err(silent)?;
-    let (mode, _) = client.mode().map_err(silent)?;
-    if freq < 1.0 {
-        return Err(silent(io::ErrorKind::Other.into()));
+    let silent = || "the radio did not answer".to_string();
+    let (freq_hz, mode) = match &config.rig.backend {
+        Backend::ManagedRigctld(rigctld) => {
+            let program = Managed::start(rigctld, TRY_FOR)?;
+            let mut client = Client::connect(program.addr()).map_err(|e| e.to_string())?;
+            client.set_passive_rx(true);
+            let freq = client.frequency().map_err(|_| silent())?;
+            let (mode, _) = client.mode().map_err(|_| silent())?;
+            (freq.round() as u64, mode)
+        }
+        _ => {
+            let mut options = config.rig.clone();
+            options.passive_rx = true;
+            let mut link = fathom_rig::open(&options).map_err(|e| e.to_string())?;
+            if let fathom_rig::Link::Standalone { reason } = link {
+                return Err(reason);
+            }
+            let read = link.read().map_err(|_| silent())?;
+            (read.frequency_hz, read.mode.ok_or_else(silent)?)
+        }
+    };
+    if freq_hz == 0 {
+        return Err(silent());
     }
-    Ok(Answer {
-        freq_hz: freq.round() as u64,
-        mode,
-    })
+    Ok(Answer { freq_hz, mode })
 }
 
 /// A radio whose name is in the name of its USB port.
@@ -348,6 +376,34 @@ fn ports() -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_kenwood_radio_is_tried_without_keying_it() {
+        let fake = fathom_rig::kenwood::fake::FakeKenwood::start();
+        let restart = Restart {
+            options: Vec::new(),
+            check: |options| {
+                let mut config = Config::default();
+                if let [_, link] = options {
+                    config.rig.backend = fathom_rig::parse_link(link)?;
+                }
+                Ok(config)
+            },
+            problem: None,
+        };
+        let wanted = Try {
+            radio: Radio::Kenwood {
+                port: fake.addr().to_string(),
+                baud: None,
+            },
+        };
+        let answer = try_out(&restart, &wanted, |_| None).unwrap();
+        assert_eq!((answer.freq_hz, answer.mode.as_str()), (14_025_000, "CW"));
+        assert_eq!(fake.state().commands, ["AI0", "FA", "MD"]);
+        // Nobody else's port is opened.
+        let why = try_out(&restart, &wanted, |_| Some("Main uses it".into()));
+        assert_eq!(why.unwrap_err(), "Main uses it");
+    }
+
     fn words(text: &str) -> Vec<String> {
         text.split_whitespace().map(String::from).collect()
     }
@@ -367,14 +423,27 @@ mod tests {
             baud: Some(19_200),
             civ: "94".into(),
             line: "rts=OFF".into(),
+            extra: "retry=2".into(),
         };
         assert_eq!(
             options(&own, &radio, file),
             words(
                 "--panel 127.0.0.1:7310 --audio --rigctld-port 4540 --antenna Wire --model 3073 \
-                 --device /dev/ttyUSB0 --baud 19200 --civ-address 94 --line rts=OFF --manage-rigctld"
+                 --device /dev/ttyUSB0 --baud 19200 --civ-address 94 --line rts=OFF --hamlib-set retry=2 \
+                 --manage-rigctld"
             )
         );
+        let radio = Radio::Kenwood {
+            port: "/dev/ttyUSB0".into(),
+            baud: Some(38_400),
+        };
+        let with = format!("{rest} --cat kenwood:/dev/ttyUSB0,38400");
+        assert_eq!(options(&own, &radio, file), words(&with));
+        let radio = Radio::XmlRpc {
+            at: "127.0.0.1:12345".into(),
+        };
+        let with = format!("{rest} --cat xmlrpc:127.0.0.1:12345");
+        assert_eq!(options(&own, &radio, file), words(&with));
         let radio = |password: &str| Radio::Rigctld {
             at: "127.0.0.1:4533".into(),
             password: password.into(),

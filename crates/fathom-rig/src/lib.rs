@@ -298,13 +298,10 @@ impl Link {
                 .tune(hz, mode)
                 .map(drop)
                 .map_err(|err| err.to_string()),
-            Self::XmlRpc(radio) => {
+            Self::XmlRpc(radio) =>
+            {
                 #[allow(clippy::cast_precision_loss)]
-                radio.set_frequency_hz(hz as f64)?;
-                match mode {
-                    Some(mode) => radio.set_mode(mode),
-                    None => Ok(()),
-                }
+                radio.tune(hz as f64, mode)
             }
             Self::Hamlib(radio) => {
                 if mode.is_some() {

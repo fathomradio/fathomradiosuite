@@ -829,16 +829,21 @@ These options belong to one radio. Save them with the rest in a [setup](#saved-s
 | --- | --- |
 | `--data-mode PKTUSB,80=PKTLSB` | What `DATA` means on this radio, and on the bands that need another mode. `PKTUSB` unless set. The mode can also be `PKTLSB`, `USB`, `LSB`, `RTTY` or `RTTYR` |
 | `--baud 19200`, `--civ-address 94` | The speed of the port, and the address of an Icom radio |
-| `--line stop=2,handshake=None,rts=OFF,dtr=OFF` | The serial port: `data`, `stop`, `parity`, `handshake`, `rts` and `dtr`. What is not named stays as Hamlib has it |
-| `--key-by RTS` | How the radio is keyed: `CAT`, `RTS` or `DTR`, or `RTS:/dev/ttyUSB1` for a port of its own. Hamlib's way for the model unless set |
+| `--line stop=2,handshake=None,rts=OFF,dtr=OFF` | The serial port: `data`, `stop`, `parity`, `handshake`, `rts` and `dtr`. What is not named stays as Hamlib has it. `rts=Unset` and `dtr=Unset` leave the line as the port opens it |
+| `--hamlib-set post_write_delay=5,retry=3` | Other settings of Hamlib for this model, by the names that `rigctl -m MODEL -L` lists |
+| `--key-by RTS` | How the radio is keyed: `CAT`, `RTS` or `DTR`, or `RTS:/dev/ttyUSB1` for a port of its own. Also `CM108:/dev/hidraw0` for a USB sound device with a transmit pin, `GPIO:17` for a pin of a small computer, `GPION:17` for one that is low to key, and `PARALLEL:/dev/parport0`. Hamlib's way for the model unless set |
 
 The panel and the apps can ask for the mode `DATA`. The station then sends the radio its own mode and reports that one.
 
-`--line` and `--key-by` need `--manage-rigctld`, because the program that opens the port sets it up. A line that keys the radio cannot have other work on the same port. `--key-by` does not allow transmitting: that still needs `--arm-tx`. There is no VOX: a radio that keys itself on sound cannot be stopped by the station.
+`--line`, `--key-by` and `--hamlib-set` need `--manage-rigctld`, because the program that opens the port sets it up. `--hamlib-set` refuses a setting that has an option of its own, and any that names a file, a port or a network address. A line that keys the radio cannot have other work on the same port. `--key-by` does not allow transmitting: that still needs `--arm-tx`. There is no VOX: a radio that keys itself on sound cannot be stopped by the station.
 
 ### Choose the radio on the panel
 
-**Choose the radio…** under **Radio** on the [station panel](#station-panel) does the same without options. It lists the radio models of the installed Hamlib and the serial ports, with the settings above. On Linux the lasting names from `/dev/serial/by-id` come first. It can also use a `rigctld` that already runs on this computer.
+**Choose the radio…** under **Radio** on the [station panel](#station-panel) does the same without options. It lists the radio models of the installed Hamlib and the serial ports, with the settings above. On Linux the lasting names from `/dev/serial/by-id` come first. It can also use a `rigctld` or an XML-RPC server that already runs on this computer, or send Kenwood commands through a serial port without Hamlib. These are `--rigctld`, `--cat xmlrpc:127.0.0.1:12345` and `--cat kenwood:/dev/ttyUSB0,38400` as options. **Test connection** reads the dial and the mode, and never keys the radio.
+
+An XML-RPC server has the mode names of the maker of the radio, such as `CW-R` or `USB-D`. The station reports `CWR` and `PKTUSB` for them, and sends the server its own name. A mode that the radio does not have is refused before the dial moves.
+
+A radio, a `rigctld` or an XML-RPC server is used only through this computer, and the `rigctld` that the station starts listens only on it. Other devices reach the station through the [gateway](#devices-on-your-network).
 
 **Save and start again** keeps the choice as a [setup](#saved-setups) with the other options that the station has now. The station then releases the transmitter, stops, and starts again at the same address with that setup. It starts **receive only**, also when it was started with `--arm-tx`. When it cannot start, such as when another station has that radio, it goes on as it was and says why. The panel cannot choose a program, a file or another computer's `rigctld`, and how the radio is keyed stays an option.
 
