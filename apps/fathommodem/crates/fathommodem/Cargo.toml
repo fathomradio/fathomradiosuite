@@ -13,6 +13,7 @@ clap = { version = "4.6", features = ["derive", "wrap_help"] }
 ctrlc = { version = "3.5", features = ["termination"] }
 fathommodem-audio = { path = "../fathommodem-audio" }
 fathommodem-broadcast = { path = "../fathommodem-broadcast" }
+fathommodem-dsp = { path = "../fathommodem-dsp" }
 fathommodem-fec = { path = "../fathommodem-fec" }
 fathommodem-hostif = { path = "../fathommodem-hostif" }
 fathommodem-link = { path = "../fathommodem-link" }

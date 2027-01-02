@@ -440,6 +440,7 @@ dependencies = [
  "ctrlc",
  "fathommodem-audio",
  "fathommodem-broadcast",
+ "fathommodem-dsp",
  "fathommodem-fec",
  "fathommodem-hostif",
  "fathommodem-link",

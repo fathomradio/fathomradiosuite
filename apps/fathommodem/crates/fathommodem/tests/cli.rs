@@ -51,6 +51,58 @@ fn tx_file_and_rx_round_trip_through_a_wav_file() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Recorders write stereo at 48000 Hz, often with 24 bits.
+#[test]
+fn rx_reads_a_recording_of_another_kind_into_a_new_folder() {
+    let dir = scratch("rx48k");
+    let file = dir.join("log.txt");
+    std::fs::write(&file, b"N0CALL de K1AMXT").unwrap();
+    let wav = dir.join("out.wav");
+    let path = wav.to_str().unwrap();
+    let output = run(&[
+        "tx-file",
+        file.to_str().unwrap(),
+        "--call",
+        "N0CALL",
+        "--out",
+        path,
+    ]);
+    assert!(output.status.success(), "{output:?}");
+    let sent: Vec<f32> = std::fs::read(&wav).unwrap()[44..]
+        .chunks(2)
+        .map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])))
+        .collect();
+    let mut data = Vec::new();
+    for pair in sent.windows(2) {
+        for step in 0..6u8 {
+            let x = pair[0] + (pair[1] - pair[0]) * f32::from(step) / 6.0;
+            data.extend_from_slice(&((x * 256.0) as i32).to_le_bytes()[..3]);
+            data.extend_from_slice(&[0; 3]);
+        }
+    }
+    let mut bytes = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+    for v in [16u32, 1 | (2 << 16), 48_000, 288_000, 6 | (24 << 16)] {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&data);
+    std::fs::write(&wav, bytes).unwrap();
+    let saved = dir.join("new").join("folder");
+    let output = run(&["rx", "--in", path, "--dir", saved.to_str().unwrap()]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        std::fs::read(saved.join("log.txt")).unwrap(),
+        b"N0CALL de K1AMXT"
+    );
+    std::fs::write(&file, b"").unwrap();
+    let args = ["--call", "N0CALL", "--out", path];
+    let output = run(&[&["tx-file", file.to_str().unwrap()], &args[..]].concat());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("log.txt: it is empty"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn rx_reports_nothing_in_silence() {
     let dir = scratch("silence");

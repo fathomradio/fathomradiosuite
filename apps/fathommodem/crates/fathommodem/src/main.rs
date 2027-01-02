@@ -843,7 +843,7 @@ impl BroadcastPlan {
         let prepared = fathommodem_broadcast::build(&contents, &name, &b.station, options)
             .map_err(|e| e.to_string())?;
         let mut sender = fathommodem_broadcast::Sender::new(&prepared, info_bytes)
-            .map_err(|e| format!("cannot send this file: {e:?}"))?;
+            .map_err(|e| format!("cannot send this file: {e}"))?;
         let packets = sender.units_for(sender.packets_for(b.repair));
         let blocks = sender.layout().blocks();
         let stream = packet_stream(&mut [&mut sender], packets);

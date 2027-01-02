@@ -235,7 +235,7 @@ impl std::fmt::Display for BroadcastError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Data(e) => e.fmt(f),
-            Self::Send(e) => write!(f, "{e:?}"),
+            Self::Send(e) => e.fmt(f),
             Self::TooLong => f.write_str("datagram too long"),
             Self::OverLimit => f.write_str("does not fit the transmit time limit"),
         }

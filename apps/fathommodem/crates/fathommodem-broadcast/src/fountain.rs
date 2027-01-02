@@ -80,6 +80,15 @@ pub enum LayoutError {
     TooLarge,
 }
 
+impl core::fmt::Display for LayoutError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Empty => "it is empty",
+            Self::TooLarge => "it is too large",
+        })
+    }
+}
+
 /// How transfer data splits into source blocks.
 ///
 /// Blocks differ in size by at most one symbol; the first ones are the

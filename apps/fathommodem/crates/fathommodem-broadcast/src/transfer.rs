@@ -51,6 +51,15 @@ pub enum SendError {
     Unit,
 }
 
+impl core::fmt::Display for SendError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Layout(e) => e.fmt(f),
+            Self::Unit => f.write_str("it does not fit packets of this size"),
+        }
+    }
+}
+
 /// Turns a prepared file into packets.
 #[derive(Clone, Debug)]
 pub struct Sender {

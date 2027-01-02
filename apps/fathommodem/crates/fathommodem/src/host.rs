@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use fathommodem_broadcast::{SignatureStatus, SigningKey};
+use fathommodem_dsp::Resampler;
 use fathommodem_hostif::broadcast::{
     BroadcastFormat, BroadcastReceiver, BroadcastRequest, FrameCodes, OutgoingBroadcast,
 };
@@ -248,11 +249,11 @@ pub struct TxFileArgs {
 
 #[derive(Args)]
 pub struct RxArgs {
-    /// WAV file to read (mono or the first channel, 16-bit or float,
-    /// 8000 Hz).
+    /// WAV file to read, at any sample rate from 8000 Hz. Of a stereo file
+    /// the first channel is used.
     #[arg(long = "in", value_name = "WAV")]
     input: PathBuf,
-    /// Folder to save received files in.
+    /// Folder to save received files in. It is made if it does not exist.
     #[arg(long, value_name = "DIR", default_value = ".")]
     dir: PathBuf,
     /// Text file of signing keys you know, one `HEXKEY NAME` a line. A
@@ -536,7 +537,7 @@ pub fn tx_file(args: &TxFileArgs) -> Result<(), String> {
     wav::write(&args.out, AUDIO_RATE, &audio)
         .map_err(|e| format!("cannot write {}: {e}", args.out.display()))?;
     println!(
-        "{name}: {} bytes from {}, file ID {:08x}, {} data packets in {codewords} codewords, {frames} frames, {overs} over(s), {:.1} s of audio{}",
+        "{name}: {} bytes from {}, file ID {:08x}, {} data packets in {codewords} codewords, {frames} frames in {overs} transmissions, {:.1} s of audio{}",
         contents.len(),
         call.as_str(),
         out.file_id(),
@@ -574,16 +575,31 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
         .expect("some free name")
 }
 
+/// `samples` at the modem's own rate.
+fn at_modem_rate(rate: u32, samples: Vec<f32>) -> Result<Vec<f32>, String> {
+    if rate == AUDIO_RATE {
+        return Ok(samples);
+    }
+    if rate < AUDIO_RATE {
+        return Err(format!("the modem needs at least {AUDIO_RATE} Hz"));
+    }
+    let mut resampler = Resampler::new(rate, AUDIO_RATE).map_err(|e| e.to_string())?;
+    let mut out = vec![0.0; resampler.max_output_len(samples.len())];
+    let (_, made) = resampler.process(&samples, &mut out);
+    out.truncate(made);
+    Ok(out)
+}
+
 pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
     let known = args.known_keys.as_deref().map(read_known).transpose()?;
     let (rate, samples) =
         wav::read(&args.input).map_err(|e| format!("cannot read {}: {e}", args.input.display()))?;
-    if rate != AUDIO_RATE {
-        return Err(format!(
-            "{} is at {rate} Hz; only {AUDIO_RATE} Hz is supported",
+    let samples = at_modem_rate(rate, samples).map_err(|e| {
+        format!(
+            "cannot convert {} from {rate} Hz: {e}",
             args.input.display()
-        ));
-    }
+        )
+    })?;
     let mut receiver = ModeDetector::all(true, !single_thread);
     let mut broadcast = BroadcastReceiver::new();
     let mut decoder = LocalDecoder::new(20);
@@ -625,6 +641,8 @@ pub fn rx(args: &RxArgs, single_thread: bool) -> Result<bool, String> {
             }
         };
         any = true;
+        std::fs::create_dir_all(&args.dir)
+            .map_err(|e| format!("cannot make the folder {}: {e}", args.dir.display()))?;
         let path = free_path(&args.dir, &file.name);
         std::fs::write(&path, &file.contents)
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;

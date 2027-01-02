@@ -33,7 +33,7 @@ pub fn write(path: &Path, rate: u32, samples: &[f32]) -> io::Result<()> {
     std::fs::write(path, out)
 }
 
-/// Read a WAV file: its sample rate and its first channel. 16-bit PCM
+/// Read a WAV file: its sample rate and its first channel. 16-bit and 24-bit PCM
 /// and 32-bit float are supported.
 pub fn read(path: &Path) -> io::Result<(u32, Vec<f32>)> {
     let bytes = std::fs::read(path)?;
@@ -72,11 +72,19 @@ fn parse(bytes: &[u8]) -> io::Result<(u32, Vec<f32>)> {
                     .chunks_exact(2 * channels)
                     .map(|c| f32::from(i16::from_le_bytes([c[0], c[1]])) / 32768.0)
                     .collect(),
+                (1 | 0xFFFE, 24) => body
+                    .chunks_exact(3 * channels)
+                    .map(|c| i32::from_le_bytes([0, c[0], c[1], c[2]]) as f32 / 2_147_483_648.0)
+                    .collect(),
                 (3 | 0xFFFE, 32) => body
                     .chunks_exact(4 * channels)
                     .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                     .collect(),
-                _ => return Err(bad("only 16-bit PCM and 32-bit float are supported")),
+                _ => {
+                    return Err(bad(
+                        "only 16-bit, 24-bit and 32-bit float samples are supported",
+                    ))
+                }
             };
             return Ok((rate, samples));
         }
