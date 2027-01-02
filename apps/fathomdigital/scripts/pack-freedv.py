@@ -6,7 +6,7 @@
 
 Each DATA.c is a generated weights file of the BSD-2-Clause RADE codec
 (rade_dec_v2_data.c, rade_sync_data.c, rade_enc_v2_data.c) or of the
-BSD-3-Clause Opus library (dnn/fargan_data.c). NOTICE.txt beside the packed
+BSD-3-Clause Opus library (dnn/fargan_data.c, dnn/pitchdnn_data.c). NOTICE.txt beside the packed
 files names the versions. Only numbers are read, and nothing of the C files is
 run.
 
@@ -20,6 +20,10 @@ import sys
 
 ARRAY = re.compile(r"static const (\w+) (\w+)\[(\d+)\]\s*=\s*\{(.*?)\};", re.S)
 LAYER = re.compile(r"linear_init\(&model->(\w+),\s*arrays,(.*?),\s*(\d+),\s*(\d+)\)", re.S)
+
+SQUARE = re.compile(
+    r'conv2d_init\(&model->(\w+),\s*arrays,\s*"(\w+)",\s*"(\w+)",\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)'
+)
 
 
 def arrays(text):
@@ -95,6 +99,16 @@ def main(out, files):
                     assert off < 0.51, name
                 entry += floats(scale)
                 entry += struct.pack(f"<{len(small)}b", *small)
+            packed.append(entry)
+        # A layer over a surface is the same small layer at every place. Its
+        # inputs are the parts of each channel, by time and then by height.
+        for name, bias, exact, *sizes in SQUARE.findall(text):
+            channels, outputs, times, heights = map(int, sizes)
+            inputs, exact = channels * times * heights, have[exact]
+            assert len(exact) == inputs * outputs and len(have[bias]) == outputs, name
+            entry = struct.pack("<B", len(name)) + name.encode()
+            entry += struct.pack("<HHBB", inputs, outputs, False, True) + floats(have[bias])
+            entry += floats([exact[o * inputs + i] for i in range(inputs) for o in range(outputs)])
             packed.append(entry)
     with open(out, "wb") as f:
         f.write(b"FVW1" + struct.pack("<H", len(packed)) + b"".join(packed))

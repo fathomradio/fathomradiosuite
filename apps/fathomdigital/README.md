@@ -198,11 +198,12 @@ It finds the ticks first, then the minute, and gives a time only when no other t
 
 ### FreeDV
 
-`decode` and `listen` take `--mode freedv` for digital voice on HF: the second version of the RADE signal, 14 carriers from 1062 to 1875 Hz. FathomDigital only receives it. A signal may be up to 25 Hz off. One that is about 62.5 Hz off is told, so that you can tune the radio.
+`decode` and `listen` take `--mode freedv` for digital voice on HF: the second version of the RADE signal, 14 carriers from 1062 to 1875 Hz. A signal may be up to 25 Hz off. One that is about 62.5 Hz off is told, so that you can tune the radio.
 
 ```sh
 cargo run -p fathomdigital-cli -- listen --mode freedv --speech speech
 cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/freedv.wav --mode freedv
+cargo run -p fathomdigital-cli -- encode signal.wav speech.wav --mode freedv
 ```
 
 ```text
@@ -210,6 +211,8 @@ speech | 5.6 s | +18 dB | +0 Hz | end of over
 ```
 
 With `--speech`, each over becomes a WAV file in that folder. In the window, choose **FreeDV** and then the sound output under **Play speech on**. Until you choose one it is silent, and it never plays on the output that feeds the radio. Noise makes the speech less clear instead of breaking it off. The first version of the signal and the older FreeDV modes are not read, and neither is a callsign sent beside the speech, since its format is not in the sources that this program may use.
+
+To transmit, choose your **Microphone** in the window and press **Talk**. Press **End over** when you are done: the radio goes back to receive in about a second, after the signal that tells the other station so. Escape stops at once, and the time limit in Settings ends an over in good order. The microphone is open only while you talk, and no other app or paired device can open it. Say your callsign, as on any voice mode. `encode` makes the signal from a WAV file with speech, and sends nothing.
 
 The waveform and the networks come from two projects under BSD licenses. [Their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt) names them.
 

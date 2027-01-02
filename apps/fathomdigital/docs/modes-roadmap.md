@@ -150,7 +150,7 @@ Receive is in tree and has a golden vector. Transmit waits for an operator-start
 
 | Mode | What is public | Catalog id | Status |
 | --- | --- | --- | --- |
-| FreeDV | The second version of the RADE waveform, from the BSD-2-Clause RADE codec, and the voice from the BSD-3-Clause Opus library. In tree: `freedv/`. Receive only | `freedv` | In tree |
+| FreeDV | The second version of the RADE waveform, from the BSD-2-Clause RADE codec, and the voice from the BSD-3-Clause Opus library. In tree: `freedv/` | `freedv` | In tree |
 
 Not read: the first version of the waveform, the older modes, and the callsign text that can travel beside the speech. The format of that text is not in either source.
 
@@ -170,7 +170,7 @@ The [operating checklist](operating-coverage.md) supplies the submode, signal an
 | 7 | JS8, JT65, JT9, FST4, FST4W, Q65, MSK144, JT4, Echo | One submode each, then the rest |
 | 8 | HamDRM. Receive and send are done | `hamdrm.wav` |
 | 9 | Full-passband simultaneous decode at 48 kHz, and a shared waterfall crate if the four apps have the same shader | Bench against phase 2, not a new protocol |
-| 10 | FreeDV digital voice, receive first. Receive is done. Transmit needs an operator-started transmit path for speech | `freedv.wav`, from made-up vowels and an encoder that only the tests have |
+| 10 | FreeDV digital voice. Receive and transmit are done | `freedv.wav`, from made-up vowels |
 
 A phase can start before the previous one is finished when the traits it needs are already there. It does not skip the golden vector.
 
@@ -192,7 +192,7 @@ On 2026-12-30 recordings that other programs or stations made, from sigidwiki.co
 - MFSK8 read nothing at first. The description names one interleaver, which is that of MFSK16; MFSK8 spreads its bits over half as many tones. Versions before 2026-12-30 can neither read nor be read by other programs in MFSK8.
 - Strong JT65 signals were missed at first, most of all JT65C, because the far tones of a signal looked too strong beside the known one. With that corrected, a busy minute of JT65A from the air gives eight messages where it gave five.
 - **Not read:** MFSK128, of which the recording lasts 3 seconds. An older kind of FreeDV (700D) is another mode than the one built here.
-- Not tried: FreeDV of the kind built here.
+- FreeDV of the kind built here went both ways with the published program, as files with ten recorded voices, on 2027-01-02. A live over also went through virtual sound devices, from microphone to receiver. Not tried with a radio.
 
 ## Recorded passes of satellites
 

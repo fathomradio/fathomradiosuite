@@ -1,13 +1,14 @@
 //! The recording in `tests/vectors` is made here, from a voice that nobody
 //! has: vowels at a pitch that goes up and down.
 //!
-//! To make it again, with `rade_enc_v2_data.c` packed as `send.bin`:
-//! `FREEDV_SEND=send.bin cargo test -p fathomdigital-modes --release freedv -- --ignored`
+//! To make it again:
+//! `cargo test -p fathomdigital-modes --release golden_recording -- --ignored`
 
 use std::f32::consts::{PI, TAU};
 use std::path::PathBuf;
 
-use super::send::Encoder;
+use super::hear::Ear;
+use super::send::{self, Encoder};
 use super::signal::Carriers;
 use super::*;
 
@@ -121,6 +122,10 @@ fn receive(samples: &[f32]) -> Received {
 /// from the step where it fits best. Also that step.
 fn loss(got: &[Features]) -> (f32, usize) {
     let sent: Vec<Features> = (0..100 * SECONDS).map(features).collect();
+    loss_from(&sent, got)
+}
+
+fn loss_from(sent: &[Features], got: &[Features]) -> (f32, usize) {
     let one = |sent: &Features, got: &Features| -> f32 {
         let shape: f32 = (0..BANDS).map(|i| (got[i] - sent[i]).powi(2)).sum::<f32>() / 18.0;
         let weight = (sent[19] + 0.5).max(0.0).powi(2);
@@ -179,10 +184,9 @@ fn moved(samples: &[f32], hz: f32) -> Vec<f32> {
 }
 
 #[test]
-#[ignore = "writes the golden recording, and needs the weights of the sender"]
+#[ignore = "writes the golden recording"]
 fn write_the_golden_recording() {
-    let weights = std::env::var("FREEDV_SEND").expect("FREEDV_SEND names the packed weights");
-    let mut weights = Weights::read(&std::fs::read(weights).unwrap()).unwrap();
+    let mut weights = Weights::read(send::WEIGHTS).unwrap();
     let mut encoder = Encoder::new(&mut weights);
     let carriers = Carriers::new();
     let steps: Vec<Features> = (0..100 * SECONDS).map(features).collect();
@@ -420,4 +424,78 @@ fn damaged_weights_are_refused() {
         assert!(Weights::read(&WEIGHTS[..end]).is_none());
     }
     assert!(Weights::read(&[WEIGHTS, &[0]].concat()).is_none());
+}
+
+/// What the receiver says, as the speech of the next sender.
+fn spoken() -> Vec<f32> {
+    let mut receiver = VoiceReceiver::new();
+    let events = receiver.push(&recording(), SampleRate::HZ_8K).unwrap();
+    let speech = events.into_iter().filter_map(|e| match e {
+        VoiceEvent::Speech(speech) => Some(speech),
+        _ => None,
+    });
+    speech.flatten().collect()
+}
+
+#[test]
+fn speech_that_is_sent_is_heard_the_same() {
+    let speech = spoken();
+    let mut ear = Ear::new(&mut Weights::read(send::WEIGHTS).unwrap());
+    let sent: Vec<Features> = speech.chunks_exact(160).map(|s| ear.run(s)).collect();
+    let hz = SampleRate::new(SPEECH_HZ).unwrap();
+    let mut sender = VoiceSender::new(hz, SampleRate::HZ_8K);
+    let mut signal = vec![0.0; 4_000];
+    signal.extend(sender.push(&speech));
+    signal.extend(sender.finish());
+    assert!(signal.iter().all(|x| x.abs() < 1.0), "no peak is cut");
+    assert!(signal.iter().any(|x| x.abs() > 0.6));
+    signal.extend([0.0; 4_000]);
+    let got = receive(&signal);
+    assert_eq!((got.starts, got.finished), (1, Some(true)));
+    let (loss, _) = loss_from(&sent, &got.features);
+    assert!(loss < 0.12, "{loss}");
+}
+
+#[test]
+fn the_size_of_the_pieces_makes_no_difference() {
+    let speech = &spoken()[..32_000];
+    let rate = SampleRate::HZ_48K;
+    let over = |size: usize| {
+        let mut sender = VoiceSender::new(SampleRate::new(SPEECH_HZ).unwrap(), rate);
+        let mut signal: Vec<f32> = speech.chunks(size).flat_map(|s| sender.push(s)).collect();
+        signal.extend(sender.finish());
+        signal
+    };
+    let whole = over(speech.len());
+    assert_eq!(whole, over(237));
+    // 2 s of speech, and the end of the over.
+    let seconds = whole.len() as f32 / rate.hz() as f32;
+    assert!((2.1..2.3).contains(&seconds), "{seconds}");
+}
+
+/// Compare with the features that the published program writes for a
+/// recording of speech at 16 kHz.
+#[test]
+#[ignore = "needs FREEDV_SPEECH, a WAV file, and FREEDV_FEATURES, from lpcnet_demo"]
+fn the_features_are_those_of_the_published_program() {
+    let path = |name: &str| std::env::var(name).unwrap();
+    let mut wav = hound::WavReader::open(path("FREEDV_SPEECH")).unwrap();
+    let samples = wav.samples::<i16>();
+    let speech: Vec<f32> = samples.map(|s| f32::from(s.unwrap()) / 32_768.0).collect();
+    let theirs: Vec<f32> = std::fs::read(path("FREEDV_FEATURES"))
+        .unwrap()
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+    let mut ear = Ear::new(&mut Weights::read(send::WEIGHTS).unwrap());
+    let mut off = [0.0_f32; 20];
+    let steps = speech.chunks_exact(160).zip(theirs.chunks_exact(36));
+    let count = steps.len() as f32;
+    for (step, theirs) in steps {
+        for (off, (a, b)) in off.iter_mut().zip(ear.run(step).iter().zip(theirs)) {
+            *off += (a - b).abs() / count;
+        }
+    }
+    assert!(off[..BANDS].iter().all(|off| *off < 0.001), "{off:?}");
+    assert!(off[PITCH..].iter().all(|off| *off < 0.02), "{off:?}");
 }

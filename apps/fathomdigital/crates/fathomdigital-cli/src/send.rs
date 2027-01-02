@@ -191,6 +191,7 @@ fn send_period(
         parcel: None,
         announce: false,
         own_line: false,
+        microphone: None,
         max_tx_s: options.max_tx.as_secs(),
     };
     let capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;

@@ -14,7 +14,7 @@ import { FIELD, Layer } from "./Layer.tsx"
 import { adifMode, appName, barred, contactWith, JOIN_MS, names, wordOf } from "./contact.ts"
 import { useCarry } from "./carry.ts"
 import { nextExchange, readMessage } from "./sequence.ts"
-import { isBpsk, widthOf, STEPS_HZ, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isPictures, isFt, isJs8, MAX_CLOCK_MS, MODES, clockText, fileName, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, modeName, passChange, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { isBpsk, widthOf, STEPS_HZ, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isPictures, isFt, isJs8, MAX_CLOCK_MS, MODES, clockText, fileName, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, modeName, passChange, whyNotPicture, pictureOrder, speechOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { SettingsPanel } from "./SettingsPanel.tsx"
@@ -383,7 +383,7 @@ export function App({ backend }: { backend: Backend }) {
         if (news.type === "waiting") return setProgress({ startsAt: news.starts_ms })
         if (news.type === "started") {
           setProgress({ seconds: news.seconds, endsAt: Date.now() + 1000 * news.seconds, through: news.through })
-          if (ordered.current && !isPicture(ordered.current)) dispatch({ type: "sent", order: ordered.current, text: news.text })
+          if (ordered.current && !isPicture(ordered.current) && !ordered.current.microphone) dispatch({ type: "sent", order: ordered.current, text: news.text })
           return
         }
         setProgress(null)
@@ -744,7 +744,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
-      {speech && <VoicePanel voice={voice} settings={settings} onSettings={change} running={live !== null} backend={backend} />}
+      {speech && <VoicePanel voice={voice} settings={settings} onSettings={change} running={live !== null} backend={backend} progress={progress} now={now} recording={file !== null} onTalk={() => { const order = speechOrder(settings); if (order && !progress && file === null) sender.send(order).catch((e) => setProblem(String(e))) }} />}
       {fax && (
         <ChartPanel
           charts={charts} waiting={waiting} live={live !== null}

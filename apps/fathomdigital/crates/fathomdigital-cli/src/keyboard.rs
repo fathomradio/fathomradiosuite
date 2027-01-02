@@ -548,6 +548,7 @@ pub(crate) fn take_rsid(args: &[String]) -> (bool, Vec<String>) {
 /// `encode FILE.wav TEXT`. An existing file is left alone.
 pub fn encode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (pcm, file) = match (FtOptions::take(args)?, SlowOptions::take(args)?) {
+        _ if crate::voice::is_voice(args) => crate::voice::encode(args, ENCODE_RATE)?,
         (Some((mode, rest)), _) => {
             let [file, text] = rest.as_slice() else {
                 return Err(usage());

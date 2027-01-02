@@ -99,8 +99,7 @@ impl Carriers {
     }
 }
 
-/// The making of a signal, for tests and test recordings only.
-#[cfg(test)]
+/// The making of a signal.
 impl Carriers {
     fn symbol(&self, values: &[Complex32]) -> Vec<Complex32> {
         let at = |n: usize| -> Complex32 {
@@ -126,7 +125,7 @@ impl Carriers {
     }
 }
 
-/// Lets the carriers through and nothing else. Of real audio it leaves only
+/// Lets one band through and nothing else. Of real audio it leaves only
 /// the half of the spectrum with positive frequencies.
 pub(super) struct Band {
     taps: Vec<Complex32>,
@@ -136,9 +135,20 @@ pub(super) struct Band {
 const TAPS: usize = 101;
 
 impl Band {
+    /// For receiving: the carriers.
     pub(super) fn new() -> Self {
-        let share = f64::from(width_hz()) / f64::from(RATE_HZ);
-        let turn = 2.0 * PI * middle_hz() / RATE_HZ as f32;
+        Self::around(middle_hz(), width_hz())
+    }
+
+    /// For sending: what a radio sends of speech, without the faint rest that
+    /// the sudden change from symbol to symbol makes further out.
+    pub(super) fn sent() -> Self {
+        Self::around(1_500.0, 2_400.0)
+    }
+
+    fn around(middle_hz: f32, width_hz: f32) -> Self {
+        let share = f64::from(width_hz) / f64::from(RATE_HZ);
+        let turn = 2.0 * PI * middle_hz / RATE_HZ as f32;
         let taps = (0..TAPS).map(|k| {
             let level = share * super::rate::sinc(share * (k as f64 - (TAPS / 2) as f64));
             Complex32::from_polar(1.0, turn * k as f32) * level as f32

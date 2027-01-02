@@ -182,6 +182,23 @@ pub fn transmit(
     timing: Timing,
     stop: &AtomicBool,
 ) -> Result<Outcome, String> {
+    let mut chunks = samples.chunks(count(playback.rate(), CHUNK).max(1));
+    let mut next = || Ok(chunks.next().map(<[f32]>::to_vec));
+    transmit_from(rig, playback, &mut next, timing, stop)
+}
+
+/// The next samples, which can be none for now, or nothing when it is over.
+pub(crate) type Next<'a> = dyn FnMut() -> Result<Option<Vec<f32>>, String> + 'a;
+
+/// Like [`transmit`], for audio that is made while it is sent. `next` must not
+/// take longer than a few hundredths of a second.
+pub(crate) fn transmit_from(
+    rig: &mut RigLink,
+    playback: &mut dyn Playback,
+    next: &mut Next<'_>,
+    timing: Timing,
+    stop: &AtomicBool,
+) -> Result<Outcome, String> {
     if stop.load(Ordering::SeqCst) {
         return Ok(Outcome::Stopped);
     }
@@ -189,7 +206,7 @@ pub fn transmit(
     let played = rig
         .set_ptt(true)
         .map_err(|e| e.to_string())
-        .and_then(|()| play(rig, playback, samples, timing, stop));
+        .and_then(|()| play(rig, playback, next, timing, stop));
     let watchdog = rig.watchdog_trips() > trips;
     let station = rig.ended_by_others() > ended;
     // Unkeying comes first, whatever else went wrong.
@@ -211,7 +228,7 @@ pub fn transmit(
 fn play(
     rig: &mut RigLink,
     playback: &mut dyn Playback,
-    samples: &[f32],
+    next: &mut Next<'_>,
     timing: Timing,
     stop: &AtomicBool,
 ) -> Result<bool, String> {
@@ -230,11 +247,16 @@ fn play(
     if !wait(timing.lead, &mut going)? {
         return Ok(false);
     }
-    for chunk in samples.chunks(count(playback.rate(), CHUNK).max(1)) {
-        if !going()? {
+    while let Some(samples) = next()? {
+        for chunk in samples.chunks(count(playback.rate(), CHUNK).max(1)) {
+            if !going()? {
+                return Ok(false);
+            }
+            playback.write(chunk)?;
+        }
+        if samples.is_empty() && !going()? {
             return Ok(false);
         }
-        playback.write(chunk)?;
     }
     playback.drain()?;
     wait(timing.tail, &mut going)

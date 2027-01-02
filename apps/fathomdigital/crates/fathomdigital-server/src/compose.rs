@@ -24,13 +24,14 @@ use fathomdigital_modes::sstv::SstvMode;
 use fathomdigital_modes::tones::TonesEncoder;
 use fathomdigital_modes::wspr::{self, WsprEncoder};
 use fathomdigital_modes::{ft_mode, jt_mode};
-use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
+use fathomdigital_rig::{install_tx_release, transmit_switch, Link, PttSwitch, RigLink};
 use serde::{Deserialize, Serialize};
 
 use crate::hamdrm::Parcel;
+use crate::microphone::Microphone;
 use crate::pictures;
 use crate::receive::{now_ms, Keyboard, MAX_CLOCK_MS};
-use crate::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
+use crate::transmit::{transmit, transmit_from, Card, Outcome, Playback, Silent, Timing};
 use crate::turn::{self, Slot, Turn};
 
 /// The mode of an [`Order`] that is only a tone, to set the level or the tuner by.
@@ -39,10 +40,16 @@ const TUNE_HZ: f64 = 1_900.0;
 /// With the time to key and unkey it stays below 30 seconds.
 const TUNE_S: f64 = 29.0;
 
+/// The mode of an [`Order`] that sends what the operator says.
+const VOICE: &str = "freedv";
+
 /// Longest transmission that can be asked for.
 pub const MAX_TX_S: u64 = 600;
 /// How far the watchdog is set past the planned end.
 const MARGIN: Duration = Duration::from_secs(2);
+/// What is still sent after the last word: the end of the over, what waits for
+/// the sound device, and the time to unkey.
+const AFTER_SPEECH: Duration = Duration::from_millis(1_000);
 /// How long before a period the transmitter is asked for.
 const ASK_AHEAD: Duration = Duration::from_secs(1);
 
@@ -89,6 +96,10 @@ pub struct Order {
     /// from noise on the other station's screen. For RTTY and PSK.
     #[serde(default)]
     pub own_line: bool,
+    /// For digital voice, where the speech comes from. It is sent until the
+    /// operator is done or the limit is reached. `text` is not used.
+    #[serde(default)]
+    pub microphone: Option<Output>,
     /// A longer message is refused, not cut.
     pub max_tx_s: u64,
 }
@@ -103,6 +114,7 @@ pub enum Sending {
     /// The transmitter was granted and is about to be keyed.
     Started {
         text: String,
+        /// For speech, the longest that it can take.
         seconds: f64,
         /// What keys the radio.
         through: String,
@@ -213,6 +225,59 @@ fn tone(rate: SampleRate) -> Vec<f32> {
         .collect()
 }
 
+fn playback(output: &Output) -> Result<Box<dyn Playback>, String> {
+    Ok(match output {
+        Output::None => Box::new(Silent::default()),
+        Output::Default => Box::new(Card::open(None)?),
+        Output::Device { name } => Box::new(Card::open(Some(name))?),
+    })
+}
+
+fn armed(switch: PttSwitch) -> RigLink {
+    let mut rig = RigLink::new(Link::Standalone {
+        reason: "only the transmitter is used".into(),
+    });
+    rig.arm(switch);
+    // From here a kill or a crash unkeys.
+    install_tx_release();
+    rig
+}
+
+/// Send what the operator says until `done` or the limit, and then the end of
+/// the over. `stop` ends it at once.
+fn speak(
+    order: &Order,
+    station: impl Into<StationAt>,
+    timing: Timing,
+    stop: &AtomicBool,
+    done: &Arc<AtomicBool>,
+    news: &mut dyn FnMut(Sending),
+) -> Result<Outcome, String> {
+    let from = order.microphone.as_ref().ok_or("choose a microphone")?;
+    let mut playback = playback(&order.output)?;
+    let limit = Duration::from_secs(order.max_tx_s.clamp(1, MAX_TX_S));
+    let most = limit.saturating_sub(AFTER_SPEECH);
+    let mut speech = Microphone::open(from, playback.rate(), most, Arc::clone(done))?;
+    if stop.load(Ordering::SeqCst) || !speech.wake(stop)? {
+        return Ok(Outcome::Stopped);
+    }
+    let switch =
+        transmit_switch(station, order.rigctld, limit + MARGIN).map_err(|e| e.to_string())?;
+    news(Sending::Started {
+        text: String::new(),
+        seconds: limit.as_secs_f64(),
+        through: switch.describe(),
+    });
+    let mut rig = armed(switch);
+    transmit_from(
+        &mut rig,
+        playback.as_mut(),
+        &mut || speech.next(),
+        timing,
+        stop,
+    )
+}
+
 /// Send `order` and wait for its end. `news` hears how it goes until then.
 ///
 /// # Errors
@@ -225,12 +290,11 @@ pub fn send(
     stop: &AtomicBool,
     news: &mut dyn FnMut(Sending),
 ) -> Result<Outcome, String> {
+    if order.mode == VOICE {
+        return speak(order, station, timing, stop, &Arc::default(), news);
+    }
     // Everything that can fail without the radio comes first.
-    let mut playback: Box<dyn Playback> = match &order.output {
-        Output::None => Box::new(Silent::default()),
-        Output::Default => Box::new(Card::open(None)?),
-        Output::Device { name } => Box::new(Card::open(Some(name))?),
-    };
+    let mut playback = playback(&order.output)?;
     let mut samples = encode(order, playback.rate())?;
     let keyed = timing.keyed(samples.len(), playback.rate());
     let limit = order.max_tx_s.clamp(1, MAX_TX_S);
@@ -274,12 +338,7 @@ pub fn send(
         seconds: timing.keyed(samples.len(), playback.rate()).as_secs_f64(),
         through: switch.describe(),
     });
-    let mut rig = RigLink::new(Link::Standalone {
-        reason: "only the transmitter is used".into(),
-    });
-    rig.arm(switch);
-    // From here a kill or a crash unkeys.
-    install_tx_release();
+    let mut rig = armed(switch);
     transmit(&mut rig, playback.as_mut(), &samples, timing, stop)
 }
 
@@ -287,6 +346,7 @@ pub fn send(
 /// the radio is unkeyed.
 pub struct Sender {
     stop: Arc<AtomicBool>,
+    done: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -300,14 +360,21 @@ impl Sender {
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
+        let done = Arc::new(AtomicBool::new(false));
+        let over = Arc::clone(&done);
         let station = station.into();
         let thread = thread::spawn(move || {
             let mut keyed = false;
             let timing = Timing::default();
-            let result = send(&order, station, timing, &stopped, &mut |news| {
+            let mut tell = |news| {
                 keyed = matches!(news, Sending::Started { .. });
                 sink(news);
-            });
+            };
+            let result = if order.mode == VOICE {
+                speak(&order, station, timing, &stopped, &over, &mut tell)
+            } else {
+                send(&order, station, timing, &stopped, &mut tell)
+            };
             let (outcome, why) = match result {
                 Ok(Outcome::Sent) => (Ending::Sent, None),
                 Ok(Outcome::Stopped) => (Ending::Stopped, None),
@@ -323,8 +390,15 @@ impl Sender {
         });
         Self {
             stop,
+            done,
             thread: Some(thread),
         }
+    }
+
+    /// The operator said everything. Digital voice goes on for the moment that
+    /// it takes to say so to the other station.
+    pub fn done(&self) {
+        self.done.store(true, Ordering::SeqCst);
     }
 
     /// End the transmission now.
@@ -410,6 +484,56 @@ mod tests {
         assert_eq!(next(&news), end);
         assert!(!fake.is_keyed());
         assert_eq!(keys(&fake), 1);
+    }
+
+    #[test]
+    fn speech_ends_with_the_end_of_an_over_or_at_once_or_at_the_limit() {
+        let (station, fake) = station(false);
+        let voice = |max_tx_s: u64| Order {
+            mode: VOICE.into(),
+            microphone: Some(Output::None),
+            max_tx_s,
+            ..order("")
+        };
+        let ended = |outcome| Sending::Ended {
+            outcome,
+            why: None,
+            keyed: true,
+        };
+        let (sender, news) = ask(voice(30), &station);
+        assert!(matches!(next(&news), Sending::Started { seconds, .. } if seconds == 30.0));
+        thread::sleep(Duration::from_millis(300));
+        assert!(fake.is_keyed());
+        sender.done();
+        assert_eq!(next(&news), ended(Ending::Sent));
+        assert!(!fake.is_keyed());
+
+        let (sender, news) = ask(voice(30), &station);
+        next(&news);
+        thread::sleep(Duration::from_millis(300));
+        sender.stop();
+        assert_eq!(next(&news), ended(Ending::Stopped));
+        assert!(!fake.is_keyed());
+
+        // The limit ends it in good order, before the watchdog.
+        let (_sender, news) = ask(voice(2), &station);
+        next(&news);
+        assert_eq!(next(&news), ended(Ending::Sent));
+        assert!(!fake.is_keyed());
+        assert_eq!(keys(&fake), 3);
+
+        let mut order = voice(30);
+        order.microphone = None;
+        let (_sender, news) = ask(order, &station);
+        assert!(matches!(
+            next(&news),
+            Sending::Ended {
+                outcome: Ending::Failed,
+                keyed: false,
+                ..
+            }
+        ));
+        assert_eq!(keys(&fake), 3);
     }
 
     #[test]

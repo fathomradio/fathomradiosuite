@@ -550,7 +550,7 @@ fn send(app: tauri::AppHandle, order: Order) -> Result<(), String> {
     begin(&app, order, None)
 }
 
-/// The only place here that keys a radio: for the Send button, and for a text
+/// The only place here that keys a radio: for the Send button, Talk, and a text
 /// of another app while the operator takes those. `hear` hears how it goes.
 fn begin(app: &tauri::AppHandle, order: Order, mut hear: Option<Hear>) -> Result<(), String> {
     app.state::<Hidden>().may_send()?;
@@ -708,6 +708,14 @@ fn radios_choose(
 fn stop_sending(mouth: State<'_, Mouth>) {
     if let Some(sender) = &*mouth.0.lock().unwrap_or_else(PoisonError::into_inner) {
         sender.stop();
+    }
+}
+
+/// The operator said everything, in digital voice.
+#[tauri::command(async)]
+fn end_speech(mouth: State<'_, Mouth>) {
+    if let Some(sender) = &*mouth.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        sender.done();
     }
 }
 
@@ -1070,6 +1078,7 @@ fn main() {
             sound_devices,
             send,
             stop_sending,
+            end_speech,
             take_requests,
             radios_look,
             station_identity,

@@ -177,14 +177,19 @@ export function preview(): Backend {
           sending = setTimeout(go, starts_ms - Date.now())
         })
       }
-      tell({ type: "started", text: order.text, seconds: 4, through: "nothing, this is a preview" })
-      sending = setTimeout(() => tell({ type: "ended", outcome: "sent", why: null, keyed: true }), 4000)
+      const seconds = order.microphone ? order.max_tx_s : 4
+      tell({ type: "started", text: order.text, seconds, through: "nothing, this is a preview" })
+      sending = setTimeout(() => tell({ type: "ended", outcome: "sent", why: null, keyed: true }), seconds * 1000)
     },
     async takeRequests() {},
     onAsked: async () => () => {},
     onTaking: async () => () => {},
     rehearse: async (_mode, rgb) => rgb,
     parcelSeconds: async ({ robustness, points, spare }, bytes) => 14 + bytes / ({ a: 1.4, b: 1, e: 0.7 }[robustness] * { 4: 168, 16: 245, 64: 385 }[points] * (1 - spare / 8)),
+    async endSpeech() {
+      clearTimeout(sending)
+      tell({ type: "ended", outcome: "sent", why: null, keyed: true })
+    },
     async stopSending() {
       clearTimeout(sending)
       tell({ type: "ended", outcome: "stopped", why: null, keyed: true })

@@ -57,6 +57,8 @@ export type Settings = {
   output: Order["output"] | null
   /** Where decoded speech is played. Null until the operator picks one. */
   speaker: string | null
+  /** What the operator speaks into for digital voice. Null until it is chosen. */
+  microphone: string | null
   /** Keyed only when no station runs. Null is never. */
   rigctld: string | null
   maxTxS: number
@@ -154,7 +156,7 @@ export type Before = { id: string; set: string; mode: string; running: boolean }
 export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0, secondDial: false,
   source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, loggerExchange: false, reverse: false, running: false,
-  output: null, speaker: null, rigctld: null, maxTxS: 60, powerDbm: 37,
+  output: null, speaker: null, microphone: null, rigctld: null, maxTxS: 60, powerDbm: 37,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, markers: true, guideS: 0, stepHz: 1,
   pictureFolder: null,
   recordMin: 60, recordSmall: false, announce: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
@@ -321,6 +323,7 @@ export function parseSettings(raw: string | null): Settings {
     running: v.running === true,
     rigctld: typeof v.rigctld === "string" && isLocal(v.rigctld) ? v.rigctld : null,
     speaker: typeof v.speaker === "string" && v.speaker ? v.speaker : null,
+    microphone: typeof v.microphone === "string" && v.microphone ? v.microphone : null,
     maxTxS: MAX_TX_S.includes(v.maxTxS as number) ? (v.maxTxS as number) : DEFAULTS.maxTxS,
     powerDbm: POWERS_DBM.includes(v.powerDbm as number) ? (v.powerDbm as number) : DEFAULTS.powerDbm,
     theme: text("theme", DEFAULTS.theme),
@@ -509,7 +512,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (s.mode === "pocsag") return "Paging is receive only"
   if (s.mode === "funcube" || s.mode === "ax100" || s.mode === "hades") return "Telemetry is receive only"
   if (s.mode === "ale-2g") return "ALE is receive only"
-  if (s.mode === "freedv") return "Digital voice is receive only"
+  if (s.mode === "freedv") return "FreeDV transmits speech. Press Talk"
   if (s.mode === "wwv") return "Time signals are receive only"
   if (s.mode === "wefax") return "Weather charts are receive only"
   if (isPictures(s.mode)) return "To transmit a picture, press Send a picture"
@@ -545,6 +548,17 @@ export function whyNotPicture(s: Settings, seconds: number): string | null {
   if (!s.output) return "Choose a transmit audio output in Settings, under Audio"
   return seconds > s.maxTxS ? `This takes ${Math.round(seconds)} s. The time limit in Settings is ${s.maxTxS} s` : null
 }
+
+/** Why Talk is off in digital voice, or null. */
+export function whyNotTalk(s: Settings): string | null {
+  const why = whyNotPicture(s, 0)
+  return why ?? (s.microphone ? null : "Choose a microphone first")
+}
+
+/** What the operator says, until they are done or the time limit is reached. */
+export const speechOrder = (s: Settings): Order | null =>
+  whyNotTalk(s) || !s.output || !s.microphone ? null
+    : { text: "", mode: "freedv", microphone: { kind: "device", name: s.microphone }, center_hz: 1500, reverse: false, turn: "next", clock_ms: 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
 
 /** A picture with what is on it, or the tone for tuning. */
 export const pictureOrder = (s: Settings, mode: string, text: string, picture?: string, parcel?: Parcel): Order | null =>

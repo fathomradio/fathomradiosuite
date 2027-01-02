@@ -15,7 +15,7 @@ const PARTS: usize = STEP / PART;
 const PAST: usize = 256;
 const SHORTEST: usize = 32;
 /// What the network writes has its treble raised.
-const TREBLE: f32 = 0.85;
+pub(super) const TREBLE: f32 = 0.85;
 
 pub(super) struct Voice {
     periods: Layer,

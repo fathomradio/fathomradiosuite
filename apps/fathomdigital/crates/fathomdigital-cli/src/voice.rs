@@ -5,11 +5,33 @@ use std::io::{BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use fathomdigital_core::SampleRate;
-use fathomdigital_modes::freedv::{VoiceEvent, VoiceReceiver, VoiceSignal, SPEECH_HZ};
+use fathomdigital_modes::freedv::{VoiceEvent, VoiceReceiver, VoiceSender, VoiceSignal, SPEECH_HZ};
 
-use crate::keyboard::io_err;
+use crate::keyboard::{io_err, read_wav};
 use crate::listen::Listener;
 use crate::packet::{now_ms, utc};
+
+/// Whether `args` choose digital voice.
+pub(crate) fn is_voice(args: &[String]) -> bool {
+    let at = args.iter().position(|arg| arg == "--mode");
+    at.and_then(|at| args.get(at + 1)).map(String::as_str) == Some("freedv")
+}
+
+/// `encode FILE.wav SPEECH.wav --mode freedv`: the audio, and the file for it.
+pub(crate) fn encode(args: &[String], rate: SampleRate) -> Result<(Vec<f32>, String), String> {
+    let mut rest = args.to_vec();
+    if let Some(at) = rest.iter().position(|arg| arg == "--mode") {
+        rest.drain(at..(at + 2).min(rest.len()));
+    }
+    let [file, speech] = rest.as_slice() else {
+        return Err("freedv needs FILE.wav and a WAV file with speech, and nothing else".into());
+    };
+    let (from, samples) = read_wav(speech)?;
+    let mut sender = VoiceSender::new(from, rate);
+    let mut pcm = sender.push(&samples);
+    pcm.extend(sender.finish());
+    Ok((pcm, file.clone()))
+}
 
 /// An over that is coming in.
 struct Over {
@@ -34,8 +56,7 @@ pub(crate) struct VoiceReader {
 impl VoiceReader {
     /// Take the options out of `args`, or nothing for another mode.
     pub(crate) fn take(args: &[String], live: bool) -> Result<Option<(Self, Vec<String>)>, String> {
-        let at = args.iter().position(|arg| arg == "--mode");
-        if at.and_then(|at| args.get(at + 1)).map(String::as_str) != Some("freedv") {
+        if !is_voice(args) {
             return Ok(None);
         }
         let mut folder = None;
@@ -238,6 +259,27 @@ mod tests {
         let wav = hound::WavReader::open(folder.join("freedv.wav")).unwrap();
         assert_eq!(wav.spec().sample_rate, 16_000);
         assert!(wav.duration() > 80_000);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn speech_from_a_file_is_sent_and_read_again() {
+        let folder = std::env::temp_dir().join(format!("fathom-voice-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir(&folder).unwrap();
+        let path = |name: &str| folder.join(name).display().to_string();
+        said(&[PATH, "--mode", "freedv", "--speech", &path("")]).unwrap();
+        let args = [
+            path("signal.wav"),
+            path("freedv.wav"),
+            "--mode".into(),
+            "freedv".into(),
+        ];
+        crate::keyboard::encode(&args, &mut Vec::new()).unwrap();
+        let text = said(&[&args[0], "--mode", "freedv"]).unwrap();
+        assert!(text.starts_with("speech | 5."), "{text}");
+        assert!(text.contains(" | end of over"), "{text}");
+        assert!(crate::keyboard::encode(&args[..1], &mut Vec::new()).is_err());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

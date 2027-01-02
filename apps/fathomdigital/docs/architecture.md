@@ -217,7 +217,7 @@ In simulated white noise, half of the messages are read at about −25 dB for JT
 
 The FreeDV receiver finds symbols by the part of each that is sent twice. The same shows how far off the carriers are, up to half the 62.5 Hz between them. A signal that is a whole carrier off looks the same there, but then each frame is the opposite of the next, and so it is refused and named. Networks turn the 56 numbers of a frame of 40 ms into four sets of 20 features, and those into speech at 16 kHz. Weights are kept as published, in 8 bits for the large layers. `scripts/pack-freedv.py` packs them and checks that each is within half a step of the weight before rounding.
 
-The measure is the one that the networks were trained with: the difference between the features that were sent and those that came out. The tests make made-up vowels into a signal, with an encoder and weights that are not part of the program. In simulated white noise, at a level in 3000 Hz:
+The measure is the one that the networks were trained with: the difference between the features that were sent and those that came out. The tests make made-up vowels into a signal. In simulated white noise, at a level in 3000 Hz:
 
 | Signal over noise | Difference | Measured by the receiver |
 | ---: | ---: | ---: |
@@ -227,7 +227,11 @@ The measure is the one that the networks were trained with: the difference betwe
 | 0 dB | 0.174 | 2 dB |
 | −2 dB | 0.234 | −1 dB |
 
-At −4 dB nothing useful comes out. The published receiver is to stay below 0.10 for a clean signal of real speech, by its own test. Offsets of 25 Hz and clocks that are 120 parts in a million apart do no harm, a hole of half a second is got over, and a minute of noise starts nothing. Not tested: real voices, signals of another program, fading paths, real sound cards, off-air signals and Raspberry Pi 5.
+At −4 dB nothing useful comes out. The published receiver is to stay below 0.10 for a clean signal of real speech, by its own test. Offsets of 25 Hz and clocks that are 120 parts in a million apart do no harm, a hole of half a second is got over, and a minute of noise starts nothing. Not tested: fading paths, real sound cards, off-air signals and Raspberry Pi 5.
+
+To send, 10 ms of speech give 18 numbers for the spectrum, the pitch from a small network, and how voiced it is (`hear`). Four of these sets become the 56 numbers of a frame (`send`). Over 11 s of a real voice, the spectrum is within 0.001 of what the published program finds, and the pitch and voicing within 0.01 on average. Ten recorded voices of 50 s in all went both ways between FathomDigital and the published program, as files. Its receiver gave 0.067 as the mean square difference of the 18 numbers for our signal and 0.055 for its own. Sending takes under 2% of one x86_64 core.
+
+`fathomdigital-server::microphone` gives the signal piece by piece while the radio is keyed. Up to 250 ms from before the radio was ready are kept, which also bridges the differences between two sound devices. The radio is keyed only once the microphone gives sound, and one that gives nothing for a second ends the transmission.
 
 Speech is played by a device that the operator chose, on a thread of its own. It is refused when it is the output that feeds the radio. When the two sound cards drift apart, a short piece is left out or a short pause comes in.
 

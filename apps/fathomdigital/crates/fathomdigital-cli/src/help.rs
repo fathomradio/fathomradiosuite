@@ -328,6 +328,10 @@ Timed modes. Your clock must be right to about a second:
   For encode and send, --center is where to transmit. Default 1500, or 1525
   for FT8 and FT4
 
+  freedv                         Digital voice [--speech FOLDER]. encode takes a
+                                 WAV file with speech in place of TEXT. To talk,
+                                 use the window
+
 Receive only:
   navtex                         [--center 1700] [--reverse] [--messages FOLDER]
   sitor-b                        [--center 1700] [--reverse]
@@ -339,7 +343,6 @@ Receive only:
   rsid                           The mode IDs in the audio
   funcube, ax100                 Satellite telemetry
   hades                          AMSAT-EA satellites [--pictures FOLDER]
-  freedv                         Digital voice [--speech FOLDER]
   wwv                            Time signals of WWV and WWVH",
     ),
 ];

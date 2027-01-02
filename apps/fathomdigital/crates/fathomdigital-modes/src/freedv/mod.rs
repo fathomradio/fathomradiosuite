@@ -1,4 +1,4 @@
-//! FreeDV digital voice, receive only.
+//! FreeDV digital voice.
 //!
 //! The second version of the RADE waveform. A network at the sender turns
 //! speech into numbers that are put on the carriers as they are. Networks here
@@ -13,16 +13,19 @@
 //! - the Opus library (BSD-3-Clause) for the network that makes the sound, and
 //!   its weights.
 //!
-//! `scripts/pack-freedv.py` made the file with the weights from theirs.
+//! The sender finds the features of the speech as the Opus library does, as the
+//! networks learned from those.
+//!
+//! `scripts/pack-freedv.py` made the files with the weights from theirs.
 //!
 //! Each frame also has one bit that is not speech. A callsign can be sent in
 //! these bits, but neither source says how, so it is not shown.
 
 mod decode;
 mod find;
+mod hear;
 mod net;
 mod rate;
-#[cfg(test)]
 mod send;
 mod signal;
 mod speech;
@@ -38,6 +41,7 @@ use decode::Decoder;
 use find::{Finder, Heard};
 use net::Weights;
 pub use rate::Rate;
+pub use send::VoiceSender;
 use signal::{Band, RATE_HZ};
 use speech::Voice;
 

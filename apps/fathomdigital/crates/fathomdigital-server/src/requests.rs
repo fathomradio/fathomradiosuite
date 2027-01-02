@@ -26,7 +26,7 @@ const WAITS: &str = "It waits for its period";
 #[serde(rename_all = "snake_case")]
 pub enum Ready {
     /// The order, whose text is not used.
-    As(Order),
+    As(Box<Order>),
     Not(String),
 }
 
@@ -238,7 +238,7 @@ fn wrong_mode(asked: &str, mode: &str) -> Option<String> {
 
 fn take(request: MessageRequest, ready: Ready, mouth: &mut impl Mouth) -> Result<Open, String> {
     let mut order = match ready {
-        Ready::As(order) => order,
+        Ready::As(order) => *order,
         Ready::Not(why) => return Err(why),
     };
     if let Some(why) = wrong_mode(&request.mode, &order.mode) {
@@ -248,6 +248,8 @@ fn take(request: MessageRequest, ready: Ready, mouth: &mut impl Mouth) -> Result
     order.own_line = true;
     order.picture = None;
     order.parcel = None;
+    // Nobody but the operator here opens the microphone.
+    order.microphone = None;
     // Without the station there is nobody who could stop it.
     order.rigctld = None;
     let (tell, news): (Tell<Sending>, _) = channel();

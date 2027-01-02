@@ -167,6 +167,8 @@ export type Order = {
   parcel?: Parcel
   /** Name the mode with its RSID first. */
   announce?: boolean
+  /** For digital voice: what the operator speaks into. */
+  microphone?: { kind: "device"; name: string }
   max_tx_s: number
 }
 
@@ -376,11 +378,13 @@ export interface Backend {
   showFile(path: string): Promise<void>
   /** Open a contact in FathomLogger, for review there. `utcMs` is when it was. */
   draft(contact: Contact): Promise<void>
-  /** Keys the radio. Only the Send button calls it. */
+  /** Keys the radio. Only the Send and Talk buttons call it. */
   send(order: Order): Promise<void>
   /** Take texts of other apps, such as a paired device, or no more with null. Only `on`, a press of the operator, starts it. */
   takeRequests(ready: Ready | null, on: boolean): Promise<void>
   stopSending(): Promise<void>
+  /** The operator said everything in digital voice. The end of the over still goes out. */
+  endSpeech(): Promise<void>
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
   /** The usual answer to a message in FT8, FT4, JS8, JT65, JT9 or JT4, or a CQ. Only text. */
@@ -472,6 +476,7 @@ export async function connect(): Promise<Backend> {
     send: (order) => invoke("send", { order }),
     takeRequests: (ready, on) => invoke("take_requests", { ready, on }),
     stopSending: () => invoke("stop_sending"),
+    endSpeech: () => invoke("end_speech"),
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
     periodText: (mode, heard, contest, exchange) => invoke("period_text", { mode, heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest, exchange: exchange ?? null }),

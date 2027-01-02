@@ -20,6 +20,7 @@ pub mod draft;
 pub mod hamdrm;
 pub mod mail;
 mod messages;
+mod microphone;
 mod named;
 mod opus;
 pub mod periods;
