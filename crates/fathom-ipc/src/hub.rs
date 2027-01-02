@@ -384,12 +384,18 @@ pub struct MessageRequest {
     pub request_id: String,
     pub kind: MessageKind,
     /// For CW, the text with any substitution already done. For voice, the
-    /// recorded message's name, such as `cq` or `f2`. For a digital mode,
+    /// recorded message's name, such as `cq` or `f2`, or several joined by
+    /// `+` when the sender says that it takes parts. For a digital mode,
     /// the text as it is.
     pub text: String,
     /// CW speed in words per minute, 5 to 60. `None` keeps the sender's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wpm: Option<u16>,
+    /// For a digital message, the mode it is meant for, by its ADIF name such
+    /// as `RTTY` or `PSK31` (API 1.48). An app that is set to another mode
+    /// refuses it. Empty for whichever mode is set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
     /// The key or button that asked, such as `F2`, for the owner's display.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
@@ -420,6 +426,9 @@ impl MessageRequest {
         }
         if self.wpm.is_some_and(|w| !(5..=60).contains(&w)) {
             return Some("message request speed must be 5 to 60 wpm");
+        }
+        if self.mode.chars().count() > 20 || self.mode.chars().any(char::is_control) {
+            return Some("message request mode is too long or has a control character");
         }
         None
     }

@@ -45,6 +45,8 @@ const LIVE_LEAD: Duration = Duration::from_millis(300);
 const TAIL: Duration = Duration::from_millis(60);
 /// Sound handed to the card ahead of time. Little, so a stop is a stop.
 const AHEAD_MS: usize = 60;
+/// Silence between two parts of a message, such as the digits of a number.
+const BETWEEN_MS: usize = 40;
 /// Microphone sound kept from before the voice was noticed.
 const BEFORE_MS: usize = 200;
 /// An armed VOX that is not renewed ends after this.
@@ -145,7 +147,7 @@ pub enum Heard {
         client: String,
         /// The request.
         id: String,
-        /// The message's name.
+        /// The message's name, or several joined by `+`.
         name: String,
     },
     /// An app wants a request, or all of its requests, stopped.
@@ -302,6 +304,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             by_hand: self.armed.as_ref().is_some_and(|a| a.by_hand),
             takes_hand: true,
             takes_sound: self.setup.live,
+            takes_parts: true,
             microphone: self.setup.mic.is_some(),
             output: self.setup.output.clone(),
             problem: self.problem.clone(),
@@ -563,11 +566,17 @@ impl<S: Sound, L: Source> Voice<S, L> {
         if self.rig.is_none() {
             return Err(NO_PHONE.into());
         }
-        let path = message::path_of(&self.setup.messages, name)?;
-        let (samples, from) = message::read(&path, self.setup.most_s)?;
+        // All of it is read before anything is keyed, so a part that is
+        // missing never leaves a hole in a message on the air.
+        let parts = message::parts(&self.setup.messages, name, self.setup.most_s)?;
         let rate = self.open_card()?;
         let mut queue = Vec::new();
-        Convert::new(from, rate)?.add(&samples, &mut queue);
+        for (samples, from) in &parts {
+            if !queue.is_empty() {
+                queue.extend(std::iter::repeat_n(0.0, rate as usize * BETWEEN_MS / 1_000));
+            }
+            Convert::new(*from, rate)?.add(samples, &mut queue);
+        }
         self.begin(Some((client, id)), name, queue.into(), now)?;
         // The message goes out whether or not the operator can hear it.
         match self.open_monitor(rate) {
@@ -1014,6 +1023,30 @@ mod tests {
     }
 
     #[test]
+    fn a_number_is_put_together_from_its_digits() {
+        let mut b = bench("parts");
+        // Half a second at another rate.
+        let wav = message::tests::wav(&[16_384; 4_000], 8_000, 1);
+        std::fs::write(b.folder.join("N0CALL/n7.wav"), wav).unwrap();
+        let ask = |id: &str, name: &str| Heard::Play {
+            client: "logger".into(),
+            id: id.into(),
+            name: name.into(),
+        };
+        b.hear(ask("m1", "N0CALL/cq+N0CALL/n7+N0CALL/n7"));
+        b.run(2_500, 0.0);
+        assert!(!b.ptt.is_keyed());
+        let loud = b.sent.iter().filter(|s| **s > 0.4).count();
+        assert!((94_000..97_000).contains(&loud), "{loud}");
+        assert_eq!(b.ptt.log().iter().filter(|(on, _)| *on).count(), 1);
+        // A digit that was never recorded: nothing goes out.
+        b.hear(ask("m2", "N0CALL/cq+N0CALL/n8"));
+        assert!(!b.ptt.is_keyed());
+        assert!(b.problem().contains("no message n8"), "{}", b.problem());
+        assert_eq!(b.ptt.log().iter().filter(|(on, _)| *on).count(), 1);
+    }
+
+    #[test]
     fn a_live_voice_goes_out_while_its_pieces_come() {
         let mut b = bench("live");
         for n in 0..10 {
@@ -1161,6 +1194,7 @@ mod tests {
                     == VoiceState {
                         microphone: true,
                         takes_sound: true,
+                        takes_parts: true,
                         takes_hand: true,
                         output: "rig".into(),
                         ..VoiceState::default()

@@ -123,6 +123,7 @@ impl Text {
             kind: self.kind,
             text: self.text,
             wpm: self.wpm,
+            mode: String::new(),
             label: self.by,
             client: String::new(),
         }

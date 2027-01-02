@@ -42,6 +42,10 @@ pub struct VoiceState {
     /// It sends the live voice of a device, as [`VoiceSound`] (API 1.45).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub takes_sound: bool,
+    /// One request can name several messages, which it plays as one (API
+    /// 1.48). An older sender refuses such a request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_parts: bool,
     /// It has a microphone, so voice keying can be armed.
     #[serde(default)]
     pub microphone: bool,

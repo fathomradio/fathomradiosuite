@@ -63,6 +63,33 @@ pub fn read(path: &Path, most_s: u32) -> Result<(Vec<f32>, u32), String> {
     Ok((samples, rate))
 }
 
+/// The most messages that one request can join.
+const MOST_PARTS: usize = 32;
+
+/// Read every message of a request's text: names as for [`path_of`], joined
+/// by `+`. Together they may not last longer than `most_s` seconds.
+///
+/// # Errors
+///
+/// As for [`path_of`] and [`read`], for any of them.
+pub fn parts(folder: &Path, text: &str, most_s: u32) -> Result<Vec<(Vec<f32>, u32)>, String> {
+    let names: Vec<&str> = text.split('+').collect();
+    if names.len() > MOST_PARTS {
+        return Err(format!("a message has at most {MOST_PARTS} parts"));
+    }
+    let mut seconds = 0.0;
+    let mut all = Vec::new();
+    for name in names {
+        let (samples, rate) = read(&path_of(folder, name)?, most_s)?;
+        seconds += samples.len() as f64 / f64::from(rate);
+        if seconds > f64::from(most_s) {
+            return Err("the message is too long".into());
+        }
+        all.push((samples, rate));
+    }
+    Ok(all)
+}
+
 fn parse(bytes: &[u8]) -> Option<(Vec<f32>, u32)> {
     let word = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
     let long = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
@@ -173,7 +200,7 @@ pub(crate) mod tests {
             Path::new("m/N0CALL-P/cq.wav")
         );
         for bad in [
-            "", "/", "../cq", "a/../b", "a/b/c", "/etc/x", "a\\b", "c.q", "a/",
+            "", "/", "cq+", "../cq", "a/../b", "a/b/c", "/etc/x", "a\\b", "c.q", "a/",
         ] {
             assert!(path_of(folder, bad).is_err(), "{bad}");
         }

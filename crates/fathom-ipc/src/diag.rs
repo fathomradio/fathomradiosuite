@@ -87,7 +87,9 @@ impl ApiVersion {
     /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
     /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers). 1.38 adds
     /// [`SuiteEvent::StationStop`](crate::SuiteEvent::StationStop). 1.39 adds
-    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.43
+    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.48 adds the
+    /// mode of a [`MessageRequest`](crate::MessageRequest) and
+    /// [`VoiceState::takes_parts`](crate::VoiceState::takes_parts). 1.43
     /// adds [`SuiteEvent::StationSelected`](crate::SuiteEvent::StationSelected)
     /// and the theme and units of
     /// [`StationIdentity`](crate::StationIdentity). 1.42
@@ -97,7 +99,7 @@ impl ApiVersion {
     /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 47,
+        minor: 48,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -152,6 +154,12 @@ impl ApiVersion {
     pub const DIGITAL_MESSAGES: Self = Self {
         major: 1,
         minor: 39,
+    };
+
+    /// The first version whose digital message requests name their mode.
+    pub const MESSAGE_MODE: Self = Self {
+        major: 1,
+        minor: 48,
     };
 
     /// The first version in which an app can stop the whole station.
@@ -1091,7 +1099,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.47");
+        assert_eq!(current.to_string(), "1.48");
     }
 
     #[test]

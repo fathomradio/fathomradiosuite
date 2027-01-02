@@ -80,6 +80,7 @@ fn request() -> MessageRequest {
         kind: MessageKind::Cw,
         text: "K1ABC 5NN MA".into(),
         wpm: Some(28),
+        mode: "RTTY".into(),
         label: "F2".into(),
         client: "someone-else".into(),
     }

@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.47`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.48`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -61,6 +61,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.45 | `voice_sound` and `takes_sound` in `voice_state`, see [A live voice](#a-live-voice) |
 | 1.46 | `log_request` and `log_answer`, see [The log](#the-log) |
 | 1.47 | `signals_heard`; see [Signals a receiver hears](#signals-a-receiver-hears) |
+| 1.48 | `mode` in `message_request`, see [Message requests](#message-requests), and `takes_parts` in `voice_state`, see [Voice sending](#voice-sending) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -191,6 +192,7 @@ From 1.7 an app can ask the station owner to send a CW message or play a recorde
 | `kind` | `cw` (the default) or `voice`. From 1.39 also `digital`, for the digital mode that the sending app is set to. The station relays that one only to clients at 1.39 or later |
 | `text` | Required, at most 200 characters, no control characters. For `cw`, the text to send with any substitution done: letters, digits, space, `.,?/=+-'():;@"!&_$`, and `<` `>` around a prosign such as `<AR>`. For `voice`, the name of a recorded message, such as `cq`, or `N0CALL/cq` for an operator's own. For `digital`, the text as it is; the sending app refuses what its mode cannot carry |
 | `wpm` | CW speed, 5 to 60. Absent keeps the sender's own |
+| `mode` | From 1.48, for `digital`: the mode the text is meant for, by its ADIF name such as `RTTY` or `PSK31`. An app that is set to another mode refuses it. Absent for whichever mode is set. An older app does not look at it |
 | `label` | The key or button that asked, such as `F2`, for the owner's display |
 | `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
 
@@ -276,7 +278,7 @@ fathom-voice --messages DIR --output CARD --monitor CARD --send
 fathom-voice --messages DIR --output CARD --live --send
 ```
 
-`DIR/cq.wav`, or `DIR/N0CALL/cq.wav` for an operator's own, holds one channel of 16-bit sound at 8 to 48 kHz. A name has only letters, digits, `-` and `_`, so a request cannot reach another folder. Leave out `--mic` for messages only. `--monitor` names the operator's headphones, which play a message while it is sent. A monitor that fails does not stop the message. The operator's live voice is not played there, since it would come late.
+`DIR/cq.wav`, or `DIR/N0CALL/cq.wav` for an operator's own, holds one channel of 16-bit sound at 8 to 48 kHz. A name has only letters, digits, `-` and `_`, so a request cannot reach another folder. From 1.48 a request can join up to 32 of them with `+`, such as `N0CALL/exchange+N0CALL/n0+N0CALL/n4` for a serial number. They go out as one message, and nothing is keyed when one is missing or all together are too long. Leave out `--mic` for messages only. `--monitor` names the operator's headphones, which play a message while it is sent. A monitor that fails does not stop the message. The operator's live voice is not played there, since it would come late.
 
 It sends only while the radio answers and is on an amateur band in a phone mode. One message goes out at a time; a second request meanwhile is refused, not queued. It unkeys at once on a `message_stop` from the app that asked, a lease the station ends, a lost station, a failed sound card, or a change of band or mode. Nothing resumes. It never sends received sound.
 
@@ -290,6 +292,7 @@ From 1.13 it tells what it does with `{"type": "voice_state", "state": {...}}`, 
 | `by_hand` | It is armed for holding a key, not for speaking (1.27) |
 | `takes_hand` | It can be armed that way (1.27) |
 | `takes_sound` | It sends the live voice of a device (1.45) |
+| `takes_parts` | One request can join several messages (1.48) |
 | `microphone` | It has a microphone, so voice keying can be armed |
 | `output` | The sound card that feeds the radio. Never play received sound there |
 | `problem` | Why the last thing asked for did not happen, or ended early |
