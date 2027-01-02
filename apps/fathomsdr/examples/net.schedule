@@ -1,0 +1,4 @@
+# NAME START SECONDS [every=SECONDS] [count=N] [center=HZ]
+net 2026-01-01T00:00:00.4Z 1
+beacon 2026-01-01T00:00:00Z 0.5 every=1 count=3 center=7100000
+ft8 2026-01-01T00:00:01.25Z 1 center=14074000

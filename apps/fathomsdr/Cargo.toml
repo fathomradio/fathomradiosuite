@@ -1,0 +1,21 @@
+[workspace]
+members = ["crates/fathomsdr-core", "crates/fathomsdr-cli", "crates/fathomsdr-web"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+repository = "https://github.com/fathomradio/fathomsdr"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "c2ee05ac8a4362323c11de7a507c21cfb862d98f" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "c2ee05ac8a4362323c11de7a507c21cfb862d98f" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "c2ee05ac8a4362323c11de7a507c21cfb862d98f" }
+fathom-receivers = { git = "https://github.com/fathomradio/fathom", rev = "c2ee05ac8a4362323c11de7a507c21cfb862d98f", default-features = false }
+fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "c2ee05ac8a4362323c11de7a507c21cfb862d98f" }
+fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "c2ee05ac8a4362323c11de7a507c21cfb862d98f" }
