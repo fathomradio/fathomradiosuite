@@ -17,7 +17,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use fathom_client::{Identity, LeasePtt, StationAt, StationLink, SuitePeer};
+use fathom_client::{Identity, LeasePtt, StationAt, StationLink, SuitePeer, TxAudio};
 use fathom_rig::ptt::RigctldPtt;
 use fathom_rig::rigctld::PttSource;
 use fathom_rig::{Link, PttSwitch};
@@ -77,7 +77,7 @@ pub fn transmit_switch(
                 max_key.as_secs_f64().ceil()
             )));
         }
-        Ok(lease) => Box::new(lease),
+        Ok(lease) => Box::new(lease.with_audio(TxAudio::Data)),
         // Another transmitter is never keyed in place of the chosen one.
         Err(err) if chosen && err.kind() == io::ErrorKind::NotConnected => {
             return Err(RigError::Denied(err.to_string()));

@@ -307,6 +307,21 @@ impl Client {
         let lines = self.command("m", 2)?;
         Ok((lines[0].clone(), lines[1].trim().parse().unwrap_or(0)))
     }
+
+    /// The radio's CW pitch in hertz. A value that no radio has is an error.
+    ///
+    /// # Errors
+    ///
+    /// The radio does not say, or rigctld failed. The kind is
+    /// [`io::ErrorKind::Other`] when rigctld answered.
+    pub fn cw_pitch(&mut self) -> io::Result<u16> {
+        let line = self.command("l CWPITCH", 1)?;
+        let hz: Option<f64> = line[0].trim().parse().ok();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        hz.filter(|hz| (200.0..=1200.0).contains(hz))
+            .map(|hz| hz.round() as u16)
+            .ok_or_else(|| io::Error::other(format!("rigctld CW pitch '{}'", line[0])))
+    }
 }
 
 /// A rigctld for this process to start. Empty strings leave Hamlib's default.
@@ -876,6 +891,8 @@ pub mod fake {
         pub meters: Vec<(&'static str, f64)>,
         /// The power in hundredths of the most. None cannot set it.
         pub power: Option<u8>,
+        /// The CW pitch in hertz. None does not say.
+        pub cw_pitch: Option<u32>,
         /// The clarifier in hertz. None has none.
         pub rit: Option<i32>,
         /// The antenna socket in use, 1 first. Zero does not say which, and
@@ -1043,6 +1060,9 @@ pub mod fake {
                     (Some("l"), Some(level)) if state.meters.iter().any(|m| m.0 == level) => {
                         let found = state.meters.iter().find(|m| m.0 == level);
                         format!("{:.6}\n", found.map_or(0.0, |m| m.1))
+                    }
+                    (Some("l"), Some("CWPITCH")) if state.cw_pitch.is_some() => {
+                        format!("{}\n", state.cw_pitch.unwrap_or(0))
                     }
                     (Some("l"), Some("RFPOWER")) if state.power.is_some() => {
                         format!("{:.6}\n", f64::from(state.power.unwrap_or(0)) / 100.0)

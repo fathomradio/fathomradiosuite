@@ -11,7 +11,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-pub use fathom_client::{default_addr, LeasePtt};
+pub use fathom_client::{default_addr, LeasePtt, TxAudio};
 use fathom_client::{Identity, StationLink, SuitePeer};
 
 /// FathomModem's name on the station bus.

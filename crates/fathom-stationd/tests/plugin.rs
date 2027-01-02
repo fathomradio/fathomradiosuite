@@ -295,6 +295,7 @@ fn the_sample_meets_other_api_versions() {
                 split: false,
                 tx_freq_hz: 0,
                 passband_hz: 0,
+                cw_pitch_hz: None,
             },
         })
         .unwrap(),

@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.48`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.49`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -62,8 +62,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.46 | `log_request` and `log_answer`, see [The log](#the-log) |
 | 1.47 | `signals_heard`; see [Signals a receiver hears](#signals-a-receiver-hears) |
 | 1.48 | `mode` in `message_request`, see [Message requests](#message-requests), and `takes_parts` in `voice_state`, see [Voice sending](#voice-sending) |
+| 1.49 | `tune_request` and `tune_answer`, `ptt_audio`, and `cw_pitch_hz` in `rig_state`; see [Tuning requests](#tuning-requests) |
 
-Versions add fields and events, and code outside this repository may need a small change for each. With 1.1: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`.
+Versions add fields and events, and code outside this repository may need a small change for each. With 1.1: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`. With 1.49, a `RigSnapshot` needs `cw_pitch_hz: None` or `..Default::default()`.
 
 ## Event identity
 
@@ -387,6 +388,25 @@ Every field but the first two is absent when it was not found.
 - With no such logger the station answers at once with a `problem`. A malformed request gets a `fault`.
 - A plugin cannot ask, and neither can the gateway.
 - An answer fills a field that the operator left empty, and does not replace what was typed. It places nothing on a map.
+
+## Tuning requests
+
+`set_dial` and `qsy` are answered to everybody, by a new `rig_state` or a `fault`. From 1.49 an app that has to know what became of its own request sends `{"type": "tune_request", "request": {...}}`:
+
+| Field | Meaning |
+| --- | --- |
+| `request_id` | The app's own ID, at most 128 bytes. The answer repeats it |
+| `freq_hz` | The dial in hertz |
+| `mode` | The mode to set. Absent keeps the one of the radio, or the one it remembers for the band |
+| `by_mode` | The dial for a mode, such as `{"LSB": 7030600, "USB": 7029400}`, within 10 kHz of `freq_hz`. A mode that is not there uses `freq_hz` |
+
+The app that asked gets `{"type": "tune_answer", "answer": {...}}` with the `request_id`, and `freq_hz` and `mode` as set, or a `problem`. The others get a `rig_state` as usual. `fathom_ipc::tune_radio` asks over a link of its own and waits for the answer.
+
+- The station reads the mode after the move, sets the dial that fits it, and sets a `mode` that was asked for again when the band brought another. After a move to another band this takes up to 2 seconds, and a key waits for it.
+- A request is refused while the radio is keyed. It never keys.
+- To hear a CW signal at the right pitch, give each sideband its dial. `cw_pitch_hz` in `rig_state` is the pitch of the radio's sidetone. It is absent when the radio does not tell it, and needs a radio connected through rigctld.
+
+**Data input.** A lease holder whose audio goes into the radio's data input says so before it keys, with `{"type": "ptt_audio", "client": "...", "lease": 3, "audio": "data"}`. The station then keys with rigctld's `T 3` in place of `T 1` until the lease ends. Other connections have one transmit command and use that. `LeasePtt::with_audio` does this for an app, and an older station keys as usual. FathomDigital asks for it, and FathomModem with `--ptt-data`.
 
 ## Transmit power
 

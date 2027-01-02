@@ -30,6 +30,10 @@ pub struct RigSnapshot {
     pub tx_freq_hz: u64,
     /// Passband in hertz.
     pub passband_hz: i32,
+    /// The pitch of the radio's CW sidetone in hertz, which is where a signal
+    /// on the dial is heard. None when the radio does not say. API 1.49.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cw_pitch_hz: Option<u16>,
 }
 
 impl Default for RigSnapshot {
@@ -42,6 +46,7 @@ impl Default for RigSnapshot {
             split: false,
             tx_freq_hz: 0,
             passband_hz: 0,
+            cw_pitch_hz: None,
         }
     }
 }

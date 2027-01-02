@@ -211,6 +211,7 @@ mod tests {
             split: true,
             tx_freq_hz: 14_026_000,
             passband_hz: 500,
+            cw_pitch_hz: Some(600),
         };
         let events = vec![
             hello(),

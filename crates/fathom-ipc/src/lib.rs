@@ -33,6 +33,7 @@ mod power;
 mod selection;
 mod signals;
 pub mod tracking;
+mod tune;
 mod voice;
 mod wanted;
 pub mod wsjtx;
@@ -64,6 +65,7 @@ pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
     TrackingEnd, TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
 };
+pub use tune::{tune_radio, TuneAnswer, TuneRequest, TxAudio};
 pub use voice::{VoiceSound, VoiceState, VoxArm, VoxState};
 pub use wanted::DecoderWanted;
 pub use wsjtx::WsjtxMessage;
@@ -550,6 +552,28 @@ pub enum SuiteEvent {
     PowerAnswer {
         /// The power, or why it is not known.
         answer: PowerAnswer,
+    },
+    /// Tune the radio, with an answer for this request. It never keys. API
+    /// 1.49.
+    TuneRequest {
+        /// Where to.
+        request: TuneRequest,
+    },
+    /// What became of a [`TuneRequest`], for the app that asked only. API
+    /// 1.49.
+    TuneAnswer {
+        /// The dial and the mode, or why the radio was not tuned.
+        answer: TuneAnswer,
+    },
+    /// Where the audio of this lease's transmissions comes from, until the
+    /// lease ends. Sent before the key. It never keys. API 1.49.
+    PttAudio {
+        /// Client id.
+        client: String,
+        /// Lease number from the grant.
+        lease: u64,
+        /// From where.
+        audio: TxAudio,
     },
     /// Ask a decoder program to fill in a station to work. The station passes
     /// it to that program only, and never while it transmits. Nothing is

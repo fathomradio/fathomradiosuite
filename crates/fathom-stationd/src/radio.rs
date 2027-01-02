@@ -5,8 +5,9 @@
 
 use std::cell::RefCell;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fathom_ipc::RigSnapshot;
 use fathom_ipc::{RadioExtras, RadioMeters, SecondDial, SuitePeer, UplinkStep};
@@ -25,6 +26,9 @@ use crate::second::Second;
 use crate::uplink::Uplink;
 use crate::Config;
 
+/// How often the CW pitch is read.
+const PITCH_EVERY: Duration = Duration::from_secs(5);
+
 /// CAT session owned by the station.
 pub struct Radio {
     kind: Kind,
@@ -37,6 +41,8 @@ pub struct Radio {
     data_mode: DataMode,
     /// How to open a radio that was asked for and did not answer yet.
     waiting: Option<Box<Config>>,
+    /// When the CW pitch is read again. None when the radio does not say.
+    pitch_at: Option<Instant>,
 }
 
 enum Kind {
@@ -112,6 +118,7 @@ impl Radio {
         self.snap = found.snap;
         self.reason = found.reason;
         self.waiting = None;
+        self.pitch_at = found.pitch_at;
         Ok(())
     }
 
@@ -192,6 +199,7 @@ impl Radio {
             extras: Extras::default(),
             data_mode: DataMode::default(),
             waiting: None,
+            pitch_at: Some(Instant::now()),
         }
     }
 
@@ -210,6 +218,7 @@ impl Radio {
             extras: Extras::default(),
             data_mode: DataMode::default(),
             waiting: None,
+            pitch_at: Some(Instant::now()),
         }
     }
 
@@ -241,6 +250,16 @@ impl Radio {
                     self.snap.mode = mode;
                     self.snap.passband_hz =
                         i32::try_from(passband).unwrap_or(self.snap.passband_hz);
+                }
+                let wanted = self.snap.cw_pitch_hz.is_none() || self.snap.mode.starts_with("CW");
+                if wanted && self.pitch_at.is_some_and(|at| Instant::now() >= at) {
+                    self.pitch_at = Some(Instant::now() + PITCH_EVERY);
+                    match client.cw_pitch() {
+                        Ok(hz) => self.snap.cw_pitch_hz = Some(hz),
+                        // It answered that it has none.
+                        Err(err) if err.kind() == io::ErrorKind::Other => self.pitch_at = None,
+                        Err(_) => {}
+                    }
                 }
                 Some(self.snap.clone())
             }
@@ -379,6 +398,22 @@ impl Radio {
         mode: Option<&str>,
         settle: Duration,
     ) -> Result<RigSnapshot, String> {
+        self.tune(freq_hz, mode, &|_| freq_hz, settle)
+    }
+
+    /// [`qsy`](Self::qsy) with a dial that depends on the mode the radio ends
+    /// up in. `freq_hz` names the band.
+    ///
+    /// # Errors
+    ///
+    /// The frequency or the mode is not usable, or the radio refused.
+    pub(crate) fn tune(
+        &mut self,
+        freq_hz: u64,
+        mode: Option<&str>,
+        dial_for: &dyn Fn(Option<&str>) -> u64,
+        settle: Duration,
+    ) -> Result<RigSnapshot, String> {
         check_freq(freq_hz)?;
         let meant = mode.map(|mode| self.data_mode.of(freq_hz, mode).to_string());
         let mode = meant.as_deref();
@@ -398,12 +433,13 @@ impl Radio {
                 mode,
                 last,
             };
-            qsy_radio(&cat, |_| Ok(freq_hz as f64), settle)?
+            // A mode that is asked for is the one it ends up in.
+            qsy_radio(&cat, |read| Ok(dial_for(mode.or(read)) as f64), settle)?
         };
         match mode {
             // The band memory won over the requested mode: set both again.
             Some(wanted) if done.mode.as_deref().is_some_and(|read| read != wanted) => {
-                self.set_dial(freq_hz, mode, None)
+                self.set_dial(dial_for(mode), mode, None)
             }
             // The requested mode went with the last dial.
             Some(_) => Ok(self.snap.clone()),
@@ -733,6 +769,16 @@ impl Radio {
     ///
     /// The station is passive, or the radio refused.
     pub fn set_keyed(&mut self, on: bool) -> io::Result<()> {
+        self.key_with(on, PttSource::Default)
+    }
+
+    /// Key with audio from `source`, or unkey. Only rigctld tells the radio
+    /// where the audio comes from.
+    ///
+    /// # Errors
+    ///
+    /// The station is passive, or the radio refused.
+    pub fn key_with(&mut self, on: bool, source: PttSource) -> io::Result<()> {
         if self.passive {
             return Err(io::Error::other(
                 "passive receive does not send PTT or the rigctl t command",
@@ -745,7 +791,7 @@ impl Radio {
         }
         match &mut self.kind {
             Kind::Shadow => Ok(()),
-            Kind::Rigctld { client, .. } => client.set_ptt(on, PttSource::Default),
+            Kind::Rigctld { client, .. } => client.set_ptt(on, source),
             Kind::Native(_) => Err(io::ErrorKind::PermissionDenied.into()),
             Kind::Kenwood(radio) => radio.set_ptt(on),
             Kind::XmlRpc(radio) => radio.set_ptt(on).map_err(io::Error::other),
@@ -855,12 +901,19 @@ pub(crate) fn wire_twice(config: &Config) -> Option<String> {
 pub struct RadioPtt {
     /// Shared with the server loop.
     pub radio: Arc<Mutex<Radio>>,
+    /// The holder of the lease sends audio to the radio's data input.
+    pub data: Arc<AtomicBool>,
 }
 
 impl Ptt for RadioPtt {
     fn set(&mut self, on: bool) -> io::Result<()> {
         let mut radio = self.radio.lock().unwrap_or_else(PoisonError::into_inner);
-        radio.set_keyed(on)
+        let source = if self.data.load(Ordering::SeqCst) {
+            PttSource::Data
+        } else {
+            PttSource::Default
+        };
+        radio.key_with(on, source)
     }
 
     fn describe(&self) -> String {

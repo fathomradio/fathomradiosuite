@@ -14,7 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    DialStep, RadioExtras, RadioMeters, RigSnapshot, SecondDial, TrackingStep, UplinkStep,
+    DialStep, RadioExtras, RadioMeters, RigSnapshot, SecondDial, TrackingStep, TuneAnswer,
+    TuneRequest, UplinkStep,
 };
 use fathom_rig::BAND_MEMORY_SETTLE;
 
@@ -83,6 +84,13 @@ pub enum Job {
         freq_hz: u64,
         /// Mode token.
         mode: Option<String>,
+    },
+    /// Tune for a client that gets an answer of its own.
+    Tune {
+        /// The client that asked.
+        asker: u64,
+        /// Where to.
+        request: TuneRequest,
     },
     /// Follow a satellite under a tracking lease.
     Track {
@@ -169,6 +177,9 @@ pub enum Done {
     Stepped(Result<RigSnapshot, String>),
     /// The other dial was read or set.
     Second(Option<SecondDial>),
+    /// What became of the tuning request of a client. [`Done::Tuned`] tells
+    /// the others.
+    Answered(u64, TuneAnswer),
     /// A tuning request finished.
     Tuned(Result<RigSnapshot, String>),
 }
@@ -193,6 +204,7 @@ impl Job {
             self,
             Self::SetDial { .. }
                 | Self::Qsy { .. }
+                | Self::Tune { .. }
                 | Self::Track { .. }
                 | Self::Swap
                 | Self::Step { .. }
@@ -391,6 +403,38 @@ fn poll(
                     return;
                 }
             }
+            Ok(Job::Tune { asker, request }) => {
+                let outcome = {
+                    // Keying waits for the lock this thread holds.
+                    let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                    if gate.is_keyed() {
+                        Err(TRANSMITS.into())
+                    } else {
+                        radio.tune(
+                            request.freq_hz,
+                            request.mode.as_deref(),
+                            &|mode| request.dial_for(mode),
+                            BAND_MEMORY_SETTLE,
+                        )
+                    }
+                };
+                let mut answer = TuneAnswer {
+                    request_id: request.request_id,
+                    ..TuneAnswer::default()
+                };
+                match &outcome {
+                    Ok(now) => {
+                        answer.freq_hz = now.freq_hz;
+                        answer.mode.clone_from(&now.mode);
+                    }
+                    Err(why) => answer.problem.clone_from(why),
+                }
+                if done.send(Done::Tuned(outcome)).is_err()
+                    || done.send(Done::Answered(asker, answer)).is_err()
+                {
+                    return;
+                }
+            }
             Ok(job) => {
                 let (outcome, second) = {
                     let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
@@ -427,6 +471,7 @@ fn poll(
                         Job::Track { .. }
                         | Job::RestoreUplink
                         | Job::Step { .. }
+                        | Job::Tune { .. }
                         | Job::SetRit(_)
                         | Job::Power { .. }
                         | Job::SetTuner(_)
