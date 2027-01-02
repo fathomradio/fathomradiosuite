@@ -1,0 +1,19 @@
+[package]
+name = "fathomdigital-rig"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+description = "CAT, FathomModem, and external-TNC session types"
+readme = "../../README.md"
+
+[dependencies]
+fathomdigital-core = { workspace = true }
+fathom-client = { workspace = true }
+fathom-rig = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+fathom-stationd = { workspace = true }

@@ -1,0 +1,4 @@
+1234567 3 TEST ONLY. N0CALL DE K1ABC: a message that is longer than one batch, to see that it goes on past the synchronization codeword in the middle of it. 73
+1000 0 0123456789-U[5]
+2097142 1 
+5 2 K1ABD

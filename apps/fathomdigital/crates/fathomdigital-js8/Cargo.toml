@@ -1,0 +1,12 @@
+[package]
+name = "fathomdigital-js8"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+description = "What the frames of JS8 say, and the frames for a text"
+readme = "../../README.md"
+
+[dependencies]
+fancy-regex = { workspace = true }

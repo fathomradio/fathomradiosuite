@@ -1,0 +1,36 @@
+FUNcube-1 | message 1 | sequence 1000
+TEST ONLY. NOT FROM A SATELLITE. DE N0CALL FN31
+Power: photo voltage 1 100, photo voltage 2 101, photo voltage 3 102, total photo current 103, battery voltage 104, total system current 105, reboots 106, software errors 107, boost converter temperature 1 108, boost converter temperature 2 109, boost converter temperature 3 110, battery temperature 111, latch-ups 5 V 112, latch-ups 3.3 V 113, reset cause 114, power point tracking 115
+Panels: sun sensor X+ 116, sun sensor Y+ 117, sun sensor Z+ 118, temperature X+ 119, temperature X- 120, temperature Y+ 121, temperature Y- 122, 3.3 V bus voltage 123, 3.3 V bus current 124, 5 V bus voltage 125
+Radio: receiver Doppler 126, receiver RSSI 127, temperature 128, receive current 129, transmit current 3.3 V 130, transmit current 5 V 131
+Amplifier: reverse power 132, forward power 133, temperature 134, current 135
+Antennas: temperature 0 136, temperature 1 137, deployed 0 1, deployed 1 1, deployed 2 1, deployed 3 1
+Software: sequence number 1000, DTMF commands 15, last DTMF command 16, DTMF command worked 1, panel data valid 1, power data valid 1, amplifier data valid 1, radio data valid 1, experiment data valid 1, antenna bus B data valid 1, antenna bus A data valid 1, in eclipse 0, safe mode 0, hardware ABF 1, software ABF 1, deployment waits at next boot 1
+FUNcube-1 | high resolution data 1 of 3 | sequence 1001
+sun X+, sun Y+, sun Y-, sun Z+, sun Z-, photo current, battery voltage
+0, 16, 128, 772, 20, 3086, 2057
+40, 176, 771, 270, 60, 8226, 4627
+80, 337, 389, 792, 100, 13366, 7197
+120, 498, 8, 290, 140, 18506, 9767
+160, 658, 650, 812, 180, 23646, 12337
+200, 819, 269, 310, 220, 28786, 14907
+240, 979, 911, 832, 261, 1158, 17477
+281, 116, 530, 330, 301, 6298, 20047
+321, 277, 148, 852, 341, 11438, 22617
+361, 437, 791, 350, 381, 16578, 25187
+401, 598, 409, 872, 421, 21718, 27757
+441, 759, 28, 370, 461, 26858, 30327
+481, 919, 670, 892, 501, 31999, 129
+522, 56, 289, 390, 542, 4371, 2699
+562, 216, 931, 912, 582, 9511, 5269
+602, 377, 550, 410, 622, 14651, 7839
+642, 538, 168, 932, 662, 19791, 10409
+682, 698, 811, 430, 702, 24931, 12979
+722, 859, 429, 952, 742, 30071, 15549
+762, 1020, 48, 450, 783, 2443, 18119
+Power: photo voltage 1 100, photo voltage 2 101, photo voltage 3 102, total photo current 103, battery voltage 104, total system current 105, reboots 106, software errors 107, boost converter temperature 1 108, boost converter temperature 2 109, boost converter temperature 3 110, battery temperature 111, latch-ups 5 V 112, latch-ups 3.3 V 113, reset cause 114, power point tracking 115
+Panels: sun sensor X+ 116, sun sensor Y+ 117, sun sensor Z+ 118, temperature X+ 119, temperature X- 120, temperature Y+ 121, temperature Y- 122, 3.3 V bus voltage 123, 3.3 V bus current 124, 5 V bus voltage 125
+Radio: receiver Doppler 126, receiver RSSI 127, temperature 128, receive current 129, transmit current 3.3 V 130, transmit current 5 V 131
+Amplifier: reverse power 132, forward power 133, temperature 134, current 135
+Antennas: temperature 0 136, temperature 1 137, deployed 0 1, deployed 1 1, deployed 2 1, deployed 3 1
+Software: sequence number 1001, DTMF commands 15, last DTMF command 16, DTMF command worked 1, panel data valid 1, power data valid 1, amplifier data valid 1, radio data valid 1, experiment data valid 1, antenna bus B data valid 1, antenna bus A data valid 1, in eclipse 0, safe mode 0, hardware ABF 1, software ABF 1, deployment waits at next boot 1

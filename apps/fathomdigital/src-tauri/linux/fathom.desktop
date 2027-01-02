@@ -1,0 +1,11 @@
+[Desktop Entry]
+Categories=Network;HamRadio;
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}}
+StartupWMClass=fathomdigital-desktop
+Icon={{icon}}
+Name={{name}}
+Terminal=false
+Type=Application

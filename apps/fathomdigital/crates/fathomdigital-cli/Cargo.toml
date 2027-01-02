@@ -1,0 +1,32 @@
+[package]
+name = "fathomdigital-cli"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command line for the FathomDigital catalog"
+readme = "../../README.md"
+
+[[bin]]
+name = "fathomdigital"
+path = "src/main.rs"
+
+[dependencies]
+fathomdigital-audio = { workspace = true }
+fathomdigital-core = { workspace = true }
+fathomdigital-files = { workspace = true }
+fathomdigital-modes = { workspace = true }
+fathomdigital-rig = { workspace = true }
+fathomdigital-server = { workspace = true }
+fathomdigital-winlink = { workspace = true }
+fathom-ipc = { workspace = true }
+fathom-stream = { workspace = true }
+hound = { workspace = true }
+png = "0.18"
+serde = { workspace = true }
+serde_json = "1"
+
+[dev-dependencies]
+fathom-rig = { workspace = true }
+fathom-stationd = { workspace = true }

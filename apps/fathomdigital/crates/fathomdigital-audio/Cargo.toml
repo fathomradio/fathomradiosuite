@@ -1,0 +1,13 @@
+[package]
+name = "fathomdigital-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+description = "Lock-free SPSC audio rings for FathomDigital"
+readme = "../../README.md"
+
+[dependencies]
+fathom-audio = { workspace = true, features = ["input-gain"] }
+fathomdigital-core = { workspace = true }

@@ -1,0 +1,21 @@
+[package]
+name = "fathomdigital-modes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+description = "Mode catalog and the in-tree channel probe"
+readme = "../../README.md"
+
+[dependencies]
+fathomdigital-core = { workspace = true }
+fathomdigital-dsp = { workspace = true }
+fathomdigital-fec = { workspace = true }
+fathomdigital-js8 = { workspace = true }
+fathom-fec = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+hound = { workspace = true }
