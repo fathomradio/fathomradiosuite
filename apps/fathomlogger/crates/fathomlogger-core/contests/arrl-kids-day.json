@@ -1,0 +1,49 @@
+{
+  "id": "ARRL-KIDS-DAY",
+  "name": "ARRL Kids Day",
+  "rules": "ARRL page, read in December 2026",
+  "exchange": ["name", "age", "place", "favourite colour"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "word",
+      "name": "age"
+    },
+    {
+      "kind": "word",
+      "name": "place"
+    },
+    {
+      "kind": "word",
+      "name": "favourite colour",
+      "optional": true
+    }
+  ],
+  "againAfterAnother": true,
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M", "17M", "15M", "12M", "10M", "6M", "2M", "1.25M", "70CM"],
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 1,
+      "months": [
+        1
+      ],
+      "start": "1800",
+      "hours": 5,
+      "minutes": 59
+    },
+    {
+      "weekday": "saturday",
+      "week": 3,
+      "months": [
+        6
+      ],
+      "start": "1800",
+      "hours": 5,
+      "minutes": 59
+    }
+  ]
+}

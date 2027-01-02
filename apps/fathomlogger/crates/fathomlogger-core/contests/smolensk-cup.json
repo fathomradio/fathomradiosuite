@@ -1,0 +1,84 @@
+{
+  "id": "R3L-CH-MIX",
+  "name": "Smolensk HF Cup (R3L)",
+  "rules": "SRR Smolensk rules for 2026",
+  "exchange": [
+    "RS(T)",
+    "serial number"
+  ],
+  "cabrillo": "R3L-CH-MIX",
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": [
+        "smolensk"
+      ],
+      "name": "SM for a station in Smolensk Oblast",
+      "optional": true,
+      "local": true
+    }
+  ],
+  "lists": {
+    "smolensk": [
+      "SM"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band-slot",
+      "name": "Smolensk station",
+      "when": {
+        "received": [
+          "smolensk"
+        ]
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 30,
+  "bands": [
+    "160M",
+    "80M",
+    "40M"
+  ],
+  "modes": [
+    "CW",
+    "PH"
+  ],
+  "counts": [
+    {
+      "modes": [
+        "PH"
+      ],
+      "hours": [
+        {
+          "from": "1700",
+          "until": "1800"
+        }
+      ]
+    },
+    {
+      "modes": [
+        "CW"
+      ],
+      "hours": [
+        {
+          "from": "1800",
+          "until": "1900"
+        }
+      ]
+    }
+  ],
+  "countsNote": "SSB counts from 1700 to 1800 UTC and CW from 1800 to 1900",
+  "dates": [
+    {
+      "date": "2026-09-25",
+      "start": "1700",
+      "hours": 2
+    }
+  ]
+}

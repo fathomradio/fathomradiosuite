@@ -1,0 +1,64 @@
+{
+  "id": "RAC-CANADA-DAY",
+  "name": "RAC Canada Day Contest",
+  "rules": "RAC contest rules for 2026",
+  "exchange": ["RS or RST", "province or territory, or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["provinces"],
+      "name": "province or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "VA2RAC", "VA3RAC", "VE1RAC", "VE3RHQ", "VE4RAC", "VE5RAC", "VE6RAC",
+          "VE7RAC", "VE8RAC", "VE9RAC", "VO1RAC", "VO2RAC", "VY0RAC", "VY1RAC", "VY2RAC"
+        ]
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "received": ["provinces"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "theirs": ["VE", "CY9", "CY0"]
+      },
+      "points": 10
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["provinces"],
+      "name": "province"
+    }
+  ],
+  "leastMultipliers": 1,
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 7,
+      "day": 1,
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "id": "NZART-VHF-MICROWAVE",
+  "name": "NZART VHF Microwave Contest",
+  "rules": "NZART rules of 8 December 2026, date of 2027",
+  "exchange": ["RS(T)", "serial number", "location, or a grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["33CM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 10,
+        "times": 9,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["33CM"]
+      },
+      "distance": {
+        "perKm": 10,
+        "times": 3,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 5,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"]
+      },
+      "distance": {
+        "perKm": 5,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["13CM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 2,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["13CM"]
+      },
+      "distance": {
+        "perKm": 2,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1000",
+        "until": "1800"
+      }
+    }
+  ],
+  "againAfterPause": true,
+  "bands": [
+    "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "More than 5 watts, not a field station",
+      "value": 1
+    },
+    {
+      "name": "Field station, more than 5 watts",
+      "value": 6,
+      "over": 5
+    },
+    {
+      "name": "QRP, 5 watts or less",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "Field station with 5 watts or less",
+      "value": 9,
+      "over": 5
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-10-02",
+      "start": "0400",
+      "hours": 20
+    }
+  ]
+}

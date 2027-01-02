@@ -1,0 +1,97 @@
+{
+  "id": "RDAC",
+  "name": "Russian District Award Contest",
+  "rules": "RDA Contest rules for 2025",
+  "exchange": ["RS or RST", "district from Russia, such as TB02, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["rda"],
+      "name": "RDA district or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "rda": [
+      "AB#", "AD#", "AL#", "AM#", "AO#", "AR#", "BA#", "BO#", "BR#", "BU#", "CB#", "CK#",
+      "CN#", "CU#", "DA#", "DO#", "EA#", "EV#", "GA#", "HA#", "HE#", "HK#", "HM#", "IN#",
+      "IR#", "IV#", "KA#", "KB#", "KC#", "KE#", "KG#", "KI#", "KK#", "KL#", "KM#", "KN#",
+      "KO#", "KP#", "KR#", "KS#", "KT#", "KU#", "KY#", "LO#", "LP#", "LU#", "MA#", "MD#",
+      "MG#", "MO#", "MR#", "MU#", "NN#", "NO#", "NS#", "NV#", "OB#", "OM#", "OR#", "PE#",
+      "PK#", "PM#", "PS#", "RA#", "RK#", "RO#", "SA#", "SE#", "SL#", "SM#", "SO#", "SP#",
+      "SR#", "ST#", "SV#", "TA#", "TB#", "TL#", "TM#", "TN#", "TO#", "TU#", "TV#", "UD#",
+      "UL#", "UO#", "VG#", "VL#", "VO#", "VR#", "YA#", "YN#", "YR#", "ZK#", "ZP#"
+    ]
+  },
+  "counts": [
+    {
+      "mine": ["UA", "UA2", "UA9", "R1FJ"]
+    },
+    {
+      "theirs": ["UA", "UA2", "UA9", "R1FJ"]
+    }
+  ],
+  "countsNote": "outside Russia only contacts with Russia count",
+  "scoring": [
+    {
+      "when": {
+        "mine": ["UA", "UA2", "UA9", "R1FJ"],
+        "theirs": ["UA", "UA2", "UA9", "R1FJ"],
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "mine": ["UA", "UA2", "UA9", "R1FJ"],
+        "theirs": ["UA", "UA2", "UA9", "R1FJ"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "mine": ["UA", "UA2", "UA9", "R1FJ"],
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "mine": ["UA", "UA2", "UA9", "R1FJ"]
+      },
+      "points": 5
+    },
+    {
+      "points": 10
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["rda"],
+      "name": "RDA district"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "mine": ["UA", "UA2", "UA9", "R1FJ"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2025-08-16",
+      "start": "0800",
+      "hours": 24
+    }
+  ]
+}

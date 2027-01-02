@@ -1,0 +1,59 @@
+{
+  "id": "RSGB-FMAC-144",
+  "name": "RSGB FM Activity Contest, 144 MHz",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["2M"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 1,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1900",
+      "minutes": 55
+    },
+    {
+      "weekday": "tuesday",
+      "week": 1,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1800",
+      "minutes": 55
+    }
+  ],
+  "onlyModes": ["FM"]
+}

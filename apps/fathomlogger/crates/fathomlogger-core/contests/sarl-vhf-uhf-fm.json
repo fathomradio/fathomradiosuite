@@ -1,0 +1,48 @@
+{
+  "id": "SARL-VHF-UHF-FM",
+  "name": "SARL VHF/UHF FM Mode Contest",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "six": true
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "name": "grid square"
+    }
+  ],
+  "bandSums": true,
+  "dupe": "band",
+  "bands": ["6M", "2M", "70CM"],
+  "modes": ["FM"],
+  "counts": [
+    {
+      "theirs": ["ZS", "V5", "A2", "Z2", "C9", "7P", "3DA"]
+    }
+  ],
+  "countsNote": "only South Africa, Namibia, Botswana, Zimbabwe, Mozambique, Lesotho and Eswatini count",
+  "dates": [
+    {
+      "date": "2027-06-12",
+      "start": "1000",
+      "hours": 3
+    },
+    {
+      "date": "2027-10-30",
+      "start": "1000",
+      "hours": 3
+    }
+  ]
+}

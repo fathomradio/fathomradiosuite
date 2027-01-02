@@ -1,0 +1,88 @@
+{
+  "id": "SAC-CW",
+  "name": "Scandinavian Activity Contest, CW",
+  "rules": "SAC rules for 2026",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "mine": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"],
+        "theirContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "mine": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["80M", "40M"],
+        "not": {
+          "myContinents": ["EU"]
+        }
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"],
+      "not": {
+        "theirs": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"]
+      }
+    },
+    {
+      "theirs": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"],
+      "not": {
+        "mine": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"]
+      }
+    }
+  ],
+  "countsNote": "one of the two stations must be in Scandinavia, and the other outside",
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "mine": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"]
+      }
+    },
+    {
+      "kind": "first-area",
+      "per": "band",
+      "name": "Scandinavian call area",
+      "when": {
+        "theirs": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "3",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

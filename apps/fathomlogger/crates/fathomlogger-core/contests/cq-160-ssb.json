@@ -1,0 +1,134 @@
+{
+  "id": "CQ-160-SSB",
+  "name": "CQ World Wide 160-Meter Contest, SSB",
+  "rules": "CQ 160 rules for 2026",
+  "exchange": [
+    "RS or RST",
+    "state, province or CQ zone"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "states",
+        "dc",
+        "canada"
+      ],
+      "name": "state, province or CQ zone",
+      "or": [
+        {
+          "kind": "zone"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "canada": [
+      "VO1",
+      "VO2",
+      "NB",
+      "NS",
+      "PEI",
+      "PE=PEI",
+      "VE2",
+      "QC=VE2",
+      "VE3",
+      "ON=VE3",
+      "VE4",
+      "MB=VE4",
+      "VE5",
+      "SK=VE5",
+      "VE6",
+      "AB=VE6",
+      "VE7",
+      "BC=VE7",
+      "VE8",
+      "NT=VE8",
+      "VY1",
+      "YT=VY1",
+      "VY0",
+      "NU=VY0",
+      "VY2=PEI",
+      "NF=VO1",
+      "NL=VO1",
+      "LB=VO2"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 5
+    },
+    {
+      "points": 10
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": [
+        "states48",
+        "dc",
+        "canada"
+      ],
+      "name": "state or province"
+    },
+    {
+      "kind": "country",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": [
+            "K",
+            "VE"
+          ]
+        }
+      }
+    }
+  ],
+  "dupe": "contest",
+  "bands": [
+    "160M"
+  ],
+  "modes": [
+    "PH"
+  ],
+  "threeModes": true,
+  "offMinutes": 31,
+  "onTime": [
+    {
+      "categories": [
+        "SINGLE-OP"
+      ],
+      "hours": 30
+    },
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "hours": 40
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-02-27",
+      "start": "2200",
+      "hours": 48
+    }
+  ]
+}

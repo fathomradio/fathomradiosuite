@@ -1,0 +1,72 @@
+{
+  "id": "SARL-YL",
+  "name": "SARL YL QSO Party",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS(T)", "YL or OM"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["yl", "om"],
+      "name": "YL or OM"
+    }
+  ],
+  "lists": {
+    "yl": ["YL"],
+    "om": ["OM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "sent": ["yl"],
+        "received": ["yl"],
+        "not": {
+          "theirs": ["ZS"]
+        }
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "sent": ["yl"],
+        "received": ["om"],
+        "not": {
+          "theirs": ["ZS"]
+        }
+      },
+      "points": 7
+    },
+    {
+      "when": {
+        "sent": ["yl"],
+        "received": ["yl"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "sent": ["om"],
+        "received": ["om"]
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "dupe": "band",
+  "bands": ["40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-03-06",
+      "start": "1400",
+      "hours": 1
+    },
+    {
+      "date": "2027-08-09",
+      "start": "1400",
+      "hours": 1
+    }
+  ]
+}

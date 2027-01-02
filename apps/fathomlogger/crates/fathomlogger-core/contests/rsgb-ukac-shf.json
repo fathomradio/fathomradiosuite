@@ -1,0 +1,68 @@
+{
+  "id": "RSGB-UKAC-SHF",
+  "name": "RSGB UK Activity Contest, SHF",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["13CM", "9CM", "6CM", "3CM"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 4,
+      "months": [
+        1,
+        2,
+        3,
+        11
+      ],
+      "start": "1930",
+      "hours": 3
+    },
+    {
+      "weekday": "tuesday",
+      "week": 4,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1830",
+      "hours": 3
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"],
+  "serialPerBand": ["ALL"],
+  "counts": [
+    {
+      "mine": ["G", "GM", "GM/s", "GW", "GI", "GJ", "GU", "GD"]
+    },
+    {
+      "theirs": ["G", "GM", "GM/s", "GW", "GI", "GJ", "GU", "GD"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in the UK, the Channel Islands or the Isle of Man"
+}

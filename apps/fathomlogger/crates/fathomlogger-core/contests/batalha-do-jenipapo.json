@@ -1,0 +1,31 @@
+{
+  "id": "BATALHA-DO-JENIPAPO",
+  "name": "Battle of Jenipapo Contest",
+  "rules": "Batalha do Jenipapo rules for 2026",
+  "exchange": ["RS or RST", "ITU zone"],
+  "parts": [
+    {
+      "kind": "itu"
+    }
+  ],
+  "points": {
+    "CW": 3,
+    "PH": 3
+  },
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band-mode"
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-04-25",
+      "start": "1800",
+      "hours": 27
+    }
+  ]
+}

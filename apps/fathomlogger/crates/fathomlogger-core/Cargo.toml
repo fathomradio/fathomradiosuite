@@ -1,0 +1,18 @@
+[package]
+name = "fathomlogger-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Domain model for the FathomLogger logbook: QSOs, stations, contest entry, and the logbook thread"
+readme = "../../README.md"
+
+[dependencies]
+fathom-callsign.workspace = true
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

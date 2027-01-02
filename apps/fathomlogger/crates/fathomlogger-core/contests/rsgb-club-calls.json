@@ -1,0 +1,65 @@
+{
+  "id": "RSGB-CLUB-CALLS",
+  "name": "RSGB Club Calls Contest",
+  "rules": "RSGB rules for 2027",
+  "exchange": [
+    "RS or RST", "serial number", "HQ, CM or NC for the club", "four letters of the club"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["hq", "members", "others"],
+      "name": "HQ, CM or NC"
+    },
+    {
+      "kind": "word",
+      "name": "club",
+      "optional": true,
+      "blank": "----"
+    }
+  ],
+  "lists": {
+    "hq": ["HQ", "H=HQ"],
+    "members": ["CM", "C=CM"],
+    "others": ["NC", "N=NC"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "G6XX", "GC6XX", "GD6XX", "GH6XX", "GI6XX", "GJ6XX", "GM6XX", "GN6XX",
+          "GP6XX", "GS6XX", "GT6XX", "GU6XX", "GW6XX", "GX6XX"
+        ]
+      },
+      "points": 53
+    },
+    {
+      "when": {
+        "received": ["hq"]
+      },
+      "points": 28
+    },
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 8
+    },
+    {
+      "points": 3
+    }
+  ],
+  "bands": ["160M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-11-13",
+      "start": "2000",
+      "hours": 3
+    }
+  ]
+}

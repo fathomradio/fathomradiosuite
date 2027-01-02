@@ -1,0 +1,65 @@
+{
+  "id": "ZS3-QSO-PARTY",
+  "name": "ZS3 QSO Party",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS(T)", "town in one word", "province or country, such as NC"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "town"
+    },
+    {
+      "kind": "list",
+      "list": ["home", "others"],
+      "name": "province or country"
+    }
+  ],
+  "lists": {
+    "home": ["NC"],
+    "others": [
+      "EC", "FS", "GP", "KN", "LP", "MP", "NW", "WC", "AO", "AQ", "BW", "CD", "KM", "LS",
+      "MG", "MI", "MW", "MU", "MZ", "NA", "SC", "SZ", "TZ", "ZM", "ZW"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["ZS3NC", "ZS3FLY", "ZR3VDK", "ZS3KBY"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "sent": ["home"],
+        "received": ["home"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "sent": ["home"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["home"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-05-16",
+      "start": "1400",
+      "hours": 1
+    }
+  ]
+}

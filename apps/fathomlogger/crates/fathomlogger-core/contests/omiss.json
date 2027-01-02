@@ -1,0 +1,73 @@
+{
+  "id": "OMISS",
+  "name": "OMISS QSO Party",
+  "rules": "OMISS rules for 2026 and dates for 2027",
+  "exchange": ["RS", "state, province or DX", "OMISS number if a member"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["states", "dc", "provinces", "dx"],
+      "name": "state, province or DX"
+    },
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "OMISS number",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "dx": ["DX"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["number"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "dc", "provinces", "dx"],
+      "name": "state, province or DX"
+    }
+  ],
+  "power": [
+    {
+      "name": "QRP, up to 10 watts",
+      "value": 3
+    },
+    {
+      "name": "Low, over 10 through 100 watts",
+      "value": 2
+    },
+    {
+      "name": "High, over 100 watts",
+      "value": 1
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Mobile for the entire QSO Party",
+      "value": 500
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "onlyModes": ["SSB", "USB", "LSB"],
+  "dates": [
+    {
+      "month": 2,
+      "saturday": "2",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

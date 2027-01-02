@@ -1,0 +1,45 @@
+{
+  "id": "RSGB-FTAC-432",
+  "name": "RSGB FT4 and FT8 Activity Contest, 432 MHz",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["report", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "nearer": 1
+      },
+      "points": 50
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up"
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["70CM"],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "week": 2,
+      "start": "1700",
+      "hours": 4
+    }
+  ],
+  "onlyModes": ["FT4", "FT8"]
+}

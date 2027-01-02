@@ -1,0 +1,63 @@
+{
+  "id": "NRAU-BALTIC-CW",
+  "name": "NRAU-Baltic Contest, CW",
+  "rules": "NRAU-Baltic rules, read in December 2026",
+  "exchange": ["RS or RST", "serial number", "region"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["regions"],
+      "name": "region"
+    }
+  ],
+  "lists": {
+    "regions": [
+      "AG", "AI", "AK", "AL", "AT", "AU", "BA", "BH", "BL", "BO", "BU", "BV", "CE", "DA",
+      "DG", "DO", "EK", "EP", "ES", "FA", "FI", "GA", "GO", "GR", "GU", "HA", "HM", "HO",
+      "HR", "IN", "IS", "IV", "JA", "JE", "JG", "JL", "JO", "JP", "JR", "KA", "KD", "KE",
+      "KG", "KH", "KI", "KL", "KM", "KN", "KP", "KR", "KT", "KU", "KV", "LA", "LI", "LM",
+      "LN", "LU", "LV", "MD", "MM", "MO", "NB", "NJ", "NO", "OE", "OF", "OG", "OR", "OS",
+      "PA", "PH", "PK", "PL", "PM", "PN", "PO", "PP", "PR", "PS", "PU", "RE", "RL", "RP",
+      "RR", "SA", "SD", "SE", "SI", "SJ", "SL", "SO", "SR", "SU", "SV", "TA", "TE", "TG",
+      "TI", "TL", "TR", "TS", "TU", "UP", "UT", "UU", "VA", "VB", "VC", "VD", "VE", "VJ",
+      "VK", "VL", "VM", "VN", "VO", "VP", "VR", "VS", "VU", "VV", "XX"
+    ]
+  },
+  "pointsPerQso": 2,
+  "counts": [
+    {
+      "mine": [
+        "ES", "JW", "JX", "LA", "LY", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF",
+        "YL"
+      ],
+      "theirs": [
+        "ES", "JW", "JX", "LA", "LY", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF",
+        "YL"
+      ]
+    }
+  ],
+  "countsNote": "only stations in the Nordic and Baltic countries count, and only for each other",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["regions"],
+      "name": "region"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "2",
+      "start": "0830",
+      "hours": 2,
+      "days": 1
+    }
+  ]
+}

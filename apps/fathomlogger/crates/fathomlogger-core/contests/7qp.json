@@ -1,0 +1,154 @@
+{
+  "id": "7QP",
+  "name": "7th Call Area QSO Party",
+  "rules": "7QP rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in the 7th call area",
+  "lists": {
+    "counties": [
+      "AZAPH", "AZGLA", "AZLPZ", "AZNVO", "AZSCZ", "AZCHS", "AZGHM", "AZMCP", "AZPMA",
+      "AZYVP", "AZCNO", "AZGLE", "AZMHV", "AZPNL", "AZYMA", "IDADA", "IDBNV", "IDCUS",
+      "IDKOO", "IDOWY", "IDADM", "IDBOU", "IDELM", "IDLAT", "IDPAY", "IDBAN", "IDBUT",
+      "IDFRA", "IDLEM", "IDPOW", "IDBEA", "IDCAM", "IDFRE", "IDLEW", "IDSHO", "IDBEN",
+      "IDCAN", "IDGEM", "IDLIN", "IDTET", "IDBIN", "IDCAR", "IDGOO", "IDMAD", "IDTWI",
+      "IDBLA", "IDCAS", "IDIDA", "IDMIN", "IDVAL", "IDBOI", "IDCLA", "IDJEF", "IDNEZ",
+      "IDWAS", "IDBNR", "IDCLE", "IDJER", "IDONE", "MTBEA", "MTFAL", "MTLAK", "MTPET",
+      "MTSHE", "MTBIG", "MTFER", "MTLEW", "MTPHI", "MTSIL", "MTBLA", "MTFLA", "MTLIB",
+      "MTPON", "MTSTI", "MTBRO", "MTGAL", "MTLIN", "MTPWD", "MTSWE", "MTCRB", "MTGAR",
+      "MTMAD", "MTPWL", "MTTET", "MTCRT", "MTGLA", "MTMCC", "MTPRA", "MTTOO", "MTCAS",
+      "MTGOL", "MTMEA", "MTRAV", "MTTRE", "MTCHO", "MTGRA", "MTMIN", "MTRIC", "MTVAL",
+      "MTCUS", "MTHIL", "MTMIS", "MTROO", "MTWHE", "MTDAN", "MTJEF", "MTMUS", "MTROS",
+      "MTWIB", "MTDAW", "MTJUD", "MTPAR", "MTSAN", "MTYEL", "MTDEE", "NVCAR", "NVELK",
+      "NVLAN", "NVMIN", "NVSTO", "NVCHU", "NVESM", "NVLIN", "NVNYE", "NVWAS", "NVCLA",
+      "NVEUR", "NVLYO", "NVPER", "NVWHI", "NVDOU", "NVHUM", "ORBAK", "ORDES", "ORJEF",
+      "ORMAL", "ORUMA", "ORBEN", "ORDOU", "ORJOS", "ORMAR", "ORUNI", "ORCLK", "ORGIL",
+      "ORKLA", "ORMOR", "ORWAL", "ORCLT", "ORGRA", "ORLAK", "ORMUL", "ORWCO", "ORCOL",
+      "ORHAR", "ORLAN", "ORPOL", "ORWSH", "ORCOO", "ORHOO", "ORLCN", "ORSHE", "ORWHE",
+      "ORCRO", "ORJAC", "ORLNN", "ORTIL", "ORYAM", "ORCUR", "UTBEA", "UTDUC", "UTKAN",
+      "UTSNJ", "UTUTA", "UTBOX", "UTEME", "UTMIL", "UTSNP", "UTWST", "UTCAC", "UTGAR",
+      "UTMOR", "UTSEV", "UTWSH", "UTCAR", "UTGRA", "UTPIU", "UTSUM", "UTWAY", "UTDAG",
+      "UTIRO", "UTRIC", "UTTOO", "UTWEB", "UTDAV", "UTJUA", "UTSAL", "UTUIN", "WAADA",
+      "WADOU", "WAKLI", "WAPAC", "WASTE", "WAASO", "WAFER", "WAKNG", "WAPEN", "WATHU",
+      "WABEN", "WAFRA", "WAKTP", "WAPIE", "WAWAH", "WACHE", "WAGAR", "WAKTT", "WASAN",
+      "WAWAL", "WACLL", "WAGRN", "WALEW", "WASKG", "WAWHA", "WACLR", "WAGRY", "WALIN",
+      "WASKM", "WAWHI", "WACOL", "WAISL", "WAMAS", "WASNO", "WAYAK", "WACOW", "WAJEF",
+      "WAOKA", "WASPO", "WYALB", "WYCRO", "WYLAR", "WYPLA", "WYTET", "WYBIG", "WYFRE",
+      "WYLIN", "WYSHE", "WYUIN", "WYCAM", "WYGOS", "WYNAT", "WYSUB", "WYWAS", "WYCAR",
+      "WYHOT", "WYNIO", "WYSWE", "WYWES", "WYCON", "WYJOH", "WYPAR"
+    ],
+    "home": [
+      "AZAPH=AZ", "AZGLA=AZ", "AZLPZ=AZ", "AZNVO=AZ", "AZSCZ=AZ", "AZCHS=AZ", "AZGHM=AZ",
+      "AZMCP=AZ", "AZPMA=AZ", "AZYVP=AZ", "AZCNO=AZ", "AZGLE=AZ", "AZMHV=AZ", "AZPNL=AZ",
+      "AZYMA=AZ", "IDADA=ID", "IDBNV=ID", "IDCUS=ID", "IDKOO=ID", "IDOWY=ID", "IDADM=ID",
+      "IDBOU=ID", "IDELM=ID", "IDLAT=ID", "IDPAY=ID", "IDBAN=ID", "IDBUT=ID", "IDFRA=ID",
+      "IDLEM=ID", "IDPOW=ID", "IDBEA=ID", "IDCAM=ID", "IDFRE=ID", "IDLEW=ID", "IDSHO=ID",
+      "IDBEN=ID", "IDCAN=ID", "IDGEM=ID", "IDLIN=ID", "IDTET=ID", "IDBIN=ID", "IDCAR=ID",
+      "IDGOO=ID", "IDMAD=ID", "IDTWI=ID", "IDBLA=ID", "IDCAS=ID", "IDIDA=ID", "IDMIN=ID",
+      "IDVAL=ID", "IDBOI=ID", "IDCLA=ID", "IDJEF=ID", "IDNEZ=ID", "IDWAS=ID", "IDBNR=ID",
+      "IDCLE=ID", "IDJER=ID", "IDONE=ID", "MTBEA=MT", "MTFAL=MT", "MTLAK=MT", "MTPET=MT",
+      "MTSHE=MT", "MTBIG=MT", "MTFER=MT", "MTLEW=MT", "MTPHI=MT", "MTSIL=MT", "MTBLA=MT",
+      "MTFLA=MT", "MTLIB=MT", "MTPON=MT", "MTSTI=MT", "MTBRO=MT", "MTGAL=MT", "MTLIN=MT",
+      "MTPWD=MT", "MTSWE=MT", "MTCRB=MT", "MTGAR=MT", "MTMAD=MT", "MTPWL=MT", "MTTET=MT",
+      "MTCRT=MT", "MTGLA=MT", "MTMCC=MT", "MTPRA=MT", "MTTOO=MT", "MTCAS=MT", "MTGOL=MT",
+      "MTMEA=MT", "MTRAV=MT", "MTTRE=MT", "MTCHO=MT", "MTGRA=MT", "MTMIN=MT", "MTRIC=MT",
+      "MTVAL=MT", "MTCUS=MT", "MTHIL=MT", "MTMIS=MT", "MTROO=MT", "MTWHE=MT", "MTDAN=MT",
+      "MTJEF=MT", "MTMUS=MT", "MTROS=MT", "MTWIB=MT", "MTDAW=MT", "MTJUD=MT", "MTPAR=MT",
+      "MTSAN=MT", "MTYEL=MT", "MTDEE=MT", "NVCAR=NV", "NVELK=NV", "NVLAN=NV", "NVMIN=NV",
+      "NVSTO=NV", "NVCHU=NV", "NVESM=NV", "NVLIN=NV", "NVNYE=NV", "NVWAS=NV", "NVCLA=NV",
+      "NVEUR=NV", "NVLYO=NV", "NVPER=NV", "NVWHI=NV", "NVDOU=NV", "NVHUM=NV", "ORBAK=OR",
+      "ORDES=OR", "ORJEF=OR", "ORMAL=OR", "ORUMA=OR", "ORBEN=OR", "ORDOU=OR", "ORJOS=OR",
+      "ORMAR=OR", "ORUNI=OR", "ORCLK=OR", "ORGIL=OR", "ORKLA=OR", "ORMOR=OR", "ORWAL=OR",
+      "ORCLT=OR", "ORGRA=OR", "ORLAK=OR", "ORMUL=OR", "ORWCO=OR", "ORCOL=OR", "ORHAR=OR",
+      "ORLAN=OR", "ORPOL=OR", "ORWSH=OR", "ORCOO=OR", "ORHOO=OR", "ORLCN=OR", "ORSHE=OR",
+      "ORWHE=OR", "ORCRO=OR", "ORJAC=OR", "ORLNN=OR", "ORTIL=OR", "ORYAM=OR", "ORCUR=OR",
+      "UTBEA=UT", "UTDUC=UT", "UTKAN=UT", "UTSNJ=UT", "UTUTA=UT", "UTBOX=UT", "UTEME=UT",
+      "UTMIL=UT", "UTSNP=UT", "UTWST=UT", "UTCAC=UT", "UTGAR=UT", "UTMOR=UT", "UTSEV=UT",
+      "UTWSH=UT", "UTCAR=UT", "UTGRA=UT", "UTPIU=UT", "UTSUM=UT", "UTWAY=UT", "UTDAG=UT",
+      "UTIRO=UT", "UTRIC=UT", "UTTOO=UT", "UTWEB=UT", "UTDAV=UT", "UTJUA=UT", "UTSAL=UT",
+      "UTUIN=UT", "WAADA=WA", "WADOU=WA", "WAKLI=WA", "WAPAC=WA", "WASTE=WA", "WAASO=WA",
+      "WAFER=WA", "WAKNG=WA", "WAPEN=WA", "WATHU=WA", "WABEN=WA", "WAFRA=WA", "WAKTP=WA",
+      "WAPIE=WA", "WAWAH=WA", "WACHE=WA", "WAGAR=WA", "WAKTT=WA", "WASAN=WA", "WAWAL=WA",
+      "WACLL=WA", "WAGRN=WA", "WALEW=WA", "WASKG=WA", "WAWHA=WA", "WACLR=WA", "WAGRY=WA",
+      "WALIN=WA", "WASKM=WA", "WAWHI=WA", "WACOL=WA", "WAISL=WA", "WAMAS=WA", "WASNO=WA",
+      "WAYAK=WA", "WACOW=WA", "WAJEF=WA", "WAOKA=WA", "WASPO=WA", "WYALB=WY", "WYCRO=WY",
+      "WYLAR=WY", "WYPLA=WY", "WYTET=WY", "WYBIG=WY", "WYFRE=WY", "WYLIN=WY", "WYSHE=WY",
+      "WYUIN=WY", "WYCAM=WY", "WYGOS=WY", "WYNAT=WY", "WYSUB=WY", "WYWAS=WY", "WYCAR=WY",
+      "WYHOT=WY", "WYNIO=WY", "WYSWE=WY", "WYWES=WY", "WYCON=WY", "WYJOH=WY", "WYPAR=WY"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "most": 10,
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 2,
+    "CW": 3,
+    "DG": 4
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "notModes": [
+    "FT8", "FT4", "JT65", "JT9", "JT6M", "MSK144", "Q65", "FST4", "FST4W", "JS8", "WSPR"
+  ],
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "1",
+      "start": "1300",
+      "hours": 18
+    }
+  ]
+}

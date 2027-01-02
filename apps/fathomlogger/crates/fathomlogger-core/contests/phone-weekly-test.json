@@ -1,0 +1,32 @@
+{
+  "id": "PHONE-WEEKLY-TEST",
+  "name": "Phone Weekly Test (Phone Fray)",
+  "rules": "rules read in December 2026",
+  "exchange": ["name", "state, province or country"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "location",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M"],
+  "modes": ["PH"],
+  "onlyModes": ["SSB", "USB", "LSB"],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "start": "0230",
+      "minutes": 30
+    }
+  ]
+}

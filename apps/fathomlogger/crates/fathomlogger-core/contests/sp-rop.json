@@ -1,0 +1,60 @@
+{
+  "id": "SP-ROP",
+  "name": "SP Rybnicki Okręg Przemysłowy Contest",
+  "rules": "OT-31 PZK rules for 2026",
+  "exchange": ["RS(T)", "years licensed, with R from the district"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["rop"],
+      "name": "number of years, such as 25 or 25R",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "rop": ["#R"]
+  },
+  "scoring": [
+    {
+      "perNumber": 1
+    }
+  ],
+  "bonusStations": [
+    {
+      "received": ["rop"],
+      "points": 5,
+      "per": "band-mode"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1600",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "1000"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-11-07",
+      "start": "1400",
+      "hours": 22
+    }
+  ]
+}

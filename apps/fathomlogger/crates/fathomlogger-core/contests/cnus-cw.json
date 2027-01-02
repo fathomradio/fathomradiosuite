@@ -1,0 +1,93 @@
+{
+  "id": "CNUS-CW",
+  "name": "FRR CN US Contest, CW",
+  "rules": "FRR rules from 1 January 2026",
+  "exchange": ["serial number and relay code in one word"],
+  "parts": [
+    {
+      "kind": "serial",
+      "figures": 3
+    }
+  ],
+  "report": false,
+  "pointsPerQso": 2,
+  "dupe": "band",
+  "slotMinutes": 30,
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "counts": [
+    {
+      "theirs": ["YO"]
+    }
+  ],
+  "countsNote": "only Romanian stations count",
+  "pauses": [
+    {
+      "day": "monday",
+      "hours": {
+        "from": "0000",
+        "until": "1600"
+      }
+    },
+    {
+      "day": "monday",
+      "hours": {
+        "from": "1800",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "tuesday",
+      "hours": {
+        "from": "0000",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "wednesday",
+      "hours": {
+        "from": "0000",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "thursday",
+      "hours": {
+        "from": "0000",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "friday",
+      "hours": {
+        "from": "0000",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "0000",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "2400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "monday",
+      "week": 1,
+      "months": [
+        3
+      ],
+      "start": "1600",
+      "hours": 170
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "id": "MI-QRP-LABOR-DAY",
+  "name": "Michigan QRP Club Labor Day Sprint",
+  "rules": "Michigan QRP Club rules, read in December 2026",
+  "exchange": ["RS(T)", "state, province or country", "member number, or power with a W"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "member number, or power such as 5W"
+    }
+  ],
+  "lists": {
+    "power": ["#W", "#MW", "#.#W", "#.#MW"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["power"],
+        "theirs": ["K", "KL", "KH6", "VE"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["power"]
+      },
+      "points": 4
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "bandSums": true,
+  "bonusStations": [
+    {
+      "calls": ["WQ8RP"],
+      "points": 25,
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "monday",
+      "week": 1,
+      "months": [
+        9
+      ],
+      "start": "2300",
+      "hours": 4
+    }
+  ]
+}

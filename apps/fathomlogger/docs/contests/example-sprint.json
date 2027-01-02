@@ -1,0 +1,12 @@
+{
+  "id": "EXAMPLE-SPRINT",
+  "name": "Example sprint",
+  "exchange": ["serial", "name", "state"],
+  "points": { "CW": 1, "PH": 1 },
+  "multipliers": [{ "kind": "state" }, { "kind": "dxcc" }],
+  "dupe": "contest",
+  "bandChanges": [
+    { "categories": ["SINGLE-OP"], "minutesOnBand": 10 },
+    { "categories": ["MULTI-OP"], "perHour": 8 }
+  ]
+}

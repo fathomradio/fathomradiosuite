@@ -1,0 +1,57 @@
+{
+  "id": "TAWWDX-RTTY",
+  "name": "TA World Wide DX Contest, RTTY",
+  "rules": "TA-WW-DX rules for 2026",
+  "exchange": ["RS(T)", "CQ zone"],
+  "parts": [
+    {
+      "kind": "zone"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "theirs": ["TA", "TA1"],
+        "not": {
+          "mine": ["TA", "TA1"]
+        }
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "zone",
+      "per": "band"
+    },
+    {
+      "kind": "country",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "dates": [
+    {
+      "date": "2026-09-19",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

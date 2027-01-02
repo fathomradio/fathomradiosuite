@@ -1,0 +1,99 @@
+{
+  "id": "MN-QSO-PARTY",
+  "name": "Minnesota QSO Party",
+  "rules": "Minnesota QSO Party rules for 2027",
+  "exchange": ["name", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ],
+      "optional": true,
+      "blank": "DX"
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Minnesota",
+  "lists": {
+    "counties": [
+      "AIT", "ANO", "BEC", "BEL", "BEN", "BIG", "BLU", "BRO", "CAS", "CHP", "CHS", "CLA",
+      "CLE", "COO", "COT", "CRL", "CRO", "CRV", "DAK", "DOD", "DOU", "FAI", "FIL", "FRE",
+      "GOO", "GRA", "HEN", "HOU", "HUB", "ISA", "ITA", "JAC", "KIT", "KNB", "KND", "KOO",
+      "LAC", "LAK", "LES", "LIN", "LKW", "LYO", "MAH", "MCL", "MEE", "MIL", "MOR", "MOW",
+      "MRS", "MRT", "MUR", "NIC", "NOB", "NOR", "OLM", "OTT", "PEN", "PIN", "PIP", "POL",
+      "POP", "RAM", "RDL", "RDW", "REN", "RIC", "ROC", "ROS", "SCO", "SHE", "SIB", "STE",
+      "STL", "STR", "STV", "SWI", "TOD", "TRA", "WAB", "WAD", "WAT", "WIL", "WIN", "WRI",
+      "WSC", "WSH", "YEL"
+    ],
+    "home": [
+      "AIT=MN", "ANO=MN", "BEC=MN", "BEL=MN", "BEN=MN", "BIG=MN", "BLU=MN", "BRO=MN",
+      "CAS=MN", "CHP=MN", "CHS=MN", "CLA=MN", "CLE=MN", "COO=MN", "COT=MN", "CRL=MN",
+      "CRO=MN", "CRV=MN", "DAK=MN", "DOD=MN", "DOU=MN", "FAI=MN", "FIL=MN", "FRE=MN",
+      "GOO=MN", "GRA=MN", "HEN=MN", "HOU=MN", "HUB=MN", "ISA=MN", "ITA=MN", "JAC=MN",
+      "KIT=MN", "KNB=MN", "KND=MN", "KOO=MN", "LAC=MN", "LAK=MN", "LES=MN", "LIN=MN",
+      "LKW=MN", "LYO=MN", "MAH=MN", "MCL=MN", "MEE=MN", "MIL=MN", "MOR=MN", "MOW=MN",
+      "MRS=MN", "MRT=MN", "MUR=MN", "NIC=MN", "NOB=MN", "NOR=MN", "OLM=MN", "OTT=MN",
+      "PEN=MN", "PIN=MN", "PIP=MN", "POL=MN", "POP=MN", "RAM=MN", "RDL=MN", "RDW=MN",
+      "REN=MN", "RIC=MN", "ROC=MN", "ROS=MN", "SCO=MN", "SHE=MN", "SIB=MN", "STE=MN",
+      "STL=MN", "STR=MN", "STV=MN", "SWI=MN", "TOD=MN", "TRA=MN", "WAB=MN", "WAD=MN",
+      "WAT=MN", "WIL=MN", "WIN=MN", "WRI=MN", "WSC=MN", "WSH=MN", "YEL=MN"
+    ],
+    "dx": ["DX"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "provinces", "dc", "home", "dx"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "report": false,
+  "points": {
+    "PH": 2,
+    "CW": 3
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 2,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 10
+    }
+  ]
+}

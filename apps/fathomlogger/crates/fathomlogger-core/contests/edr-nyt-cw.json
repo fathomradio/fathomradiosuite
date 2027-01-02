@@ -1,0 +1,57 @@
+{
+  "id": "EDR-NYT-CW",
+  "name": "EDR Nytårstest, CW",
+  "rules": "EDR rules of October 2024",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "theirs": ["OZ", "OX", "OY"],
+      "bands": ["80M"],
+      "hours": [
+        {
+          "from": "1200",
+          "until": "1230"
+        }
+      ]
+    },
+    {
+      "theirs": ["OZ", "OX", "OY"],
+      "bands": ["40M"],
+      "hours": [
+        {
+          "from": "1230",
+          "until": "1300"
+        }
+      ]
+    }
+  ],
+  "countsNote": "only stations of Denmark, Greenland and the Faroes count, each band in its half hour",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "cabrillo": "Nytaarstest",
+  "dates": [
+    {
+      "date": "2026-12-27",
+      "start": "1200",
+      "hours": 1
+    },
+    {
+      "date": "2028-01-02",
+      "start": "1200",
+      "hours": 1
+    }
+  ]
+}

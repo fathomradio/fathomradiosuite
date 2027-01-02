@@ -1,0 +1,94 @@
+{
+  "id": "AZ-QSO-PARTY",
+  "name": "Arizona QSO Party",
+  "rules": "Arizona QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Arizona",
+  "lists": {
+    "counties": [
+      "APH", "CHS", "CNO", "GHM", "GLA", "GLE", "LPZ", "MCP", "MHV", "NVO", "PMA", "PNL",
+      "SCZ", "YMA", "YVP"
+    ],
+    "home": [
+      "APH=AZ", "CHS=AZ", "CNO=AZ", "GHM=AZ", "GLA=AZ", "GLE=AZ", "LPZ=AZ", "MCP=AZ",
+      "MHV=AZ", "NVO=AZ", "PMA=AZ", "PNL=AZ", "SCZ=AZ", "YMA=AZ", "YVP=AZ"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "provinces", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "mode",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": ["K7A"],
+      "points": 100,
+      "per": "contest"
+    }
+  ],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "2",
+      "start": "1500",
+      "hours": 14
+    }
+  ]
+}

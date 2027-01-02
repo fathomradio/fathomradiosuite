@@ -1,0 +1,100 @@
+{
+  "id": "TN-QSO-PARTY",
+  "name": "Tennessee QSO Party",
+  "rules": "Tennessee QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Tennessee",
+  "lists": {
+    "counties": [
+      "ANDE", "BEDF", "BENT", "BLED", "BLOU", "BRAD", "CAMP", "CANN", "CARR", "CART",
+      "CHEA", "CHES", "CLAI", "CLAY", "COCK", "COFF", "CROC", "CUMB", "DAVI", "DECA",
+      "DEKA", "DICK", "DYER", "FAYE", "FENT", "FRAN", "GIBS", "GILE", "GRAI", "GREE",
+      "GRUN", "HAMB", "HAMI", "HANC", "HARD", "HARN", "HAWK", "HAYW", "HEND", "HENR",
+      "HICK", "HOUS", "HUMP", "JACK", "JEFF", "JOHN", "KNOX", "LAKE", "LAUD", "LAWR",
+      "LEWI", "LINC", "LOUD", "MACO", "MADI", "MARI", "MARS", "MAUR", "MCMI", "MCNA",
+      "MEIG", "MONR", "MONT", "MOOR", "MORG", "OBIO", "OVER", "PERR", "PICK", "POLK",
+      "PUTN", "RHEA", "ROAN", "ROBE", "RUTH", "SCOT", "SEQU", "SEVI", "SHEL", "SMIT",
+      "STEW", "SULL", "SUMN", "TIPT", "TROU", "UNIC", "UNIO", "VANB", "WARR", "WASH",
+      "WAYN", "WEAK", "WHIT", "WILL", "WILS"
+    ],
+    "district": ["DC=MD"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "provinces", "district"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "pointsPerQso": 3,
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM", "23CM",
+    "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": ["K4TCG"],
+      "points": 100,
+      "per": "band-mode"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "County a mobile or rover made 10 contacts from",
+      "value": 500,
+      "most": 95
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-09-06",
+      "start": "1700",
+      "hours": 10
+    }
+  ]
+}

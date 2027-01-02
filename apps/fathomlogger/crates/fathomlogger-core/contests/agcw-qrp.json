@@ -1,0 +1,69 @@
+{
+  "id": "AGCW-QRP",
+  "name": "AGCW QRP Contest",
+  "rules": "AGCW rules, read in December 2026",
+  "exchange": ["RST", "serial number", "category", "member number or NM"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["qro", "mp", "qrp"],
+      "name": "category VLP, QRP, MP or QRO"
+    },
+    {
+      "kind": "list",
+      "list": ["number", "nm"],
+      "name": "member number or NM"
+    }
+  ],
+  "lists": {
+    "qro": ["QRO"],
+    "mp": ["MP"],
+    "qrp": ["QRP", "VLP"],
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "sent": ["qro"],
+        "received": ["qro"]
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "sent": ["qrp"],
+        "received": ["qrp"]
+      },
+      "points": 3
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "AGCW member",
+      "when": {
+        "not": {
+          "received": ["nm"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "2",
+      "start": "1400",
+      "hours": 6
+    }
+  ]
+}

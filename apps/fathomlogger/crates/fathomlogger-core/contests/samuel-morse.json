@@ -1,0 +1,50 @@
+{
+  "id": "SMMC",
+  "name": "Samuel Morse Memorial Contest",
+  "rules": "MRASZ rules for 2026",
+  "exchange": ["RST", "ITU zone"],
+  "parts": [
+    {
+      "kind": "itu"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-04-26",
+      "start": "1400",
+      "hours": 6
+    }
+  ]
+}

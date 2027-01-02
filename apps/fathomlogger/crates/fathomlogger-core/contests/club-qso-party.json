@@ -1,0 +1,64 @@
+{
+  "id": "CLUB-QSO-PARTY",
+  "name": "Club QSO Party",
+  "rules": "South Jersey Radio Association rules for 2026",
+  "exchange": ["C, N, R, U or Y"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["member", "other", "registered", "unregistered", "youth"],
+      "name": "C for a club member, N for no member, R or U for a registered or unregistered club, Y for youth"
+    }
+  ],
+  "report": false,
+  "lists": {
+    "registered": ["R", "RD=R"],
+    "unregistered": ["U", "UE=U"],
+    "member": ["C", "CB=C"],
+    "other": ["N", "NC=N"],
+    "youth": ["Y"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["registered"]
+      },
+      "points": 100
+    },
+    {
+      "when": {
+        "received": ["unregistered"]
+      },
+      "points": 50
+    },
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["other"]
+      },
+      "points": 3
+    },
+    {
+      "points": 20
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "23CM", "13CM",
+    "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-06-20",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

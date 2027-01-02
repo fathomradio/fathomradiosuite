@@ -1,0 +1,47 @@
+{
+  "id": "ARRL-EME",
+  "name": "ARRL EME Contest",
+  "rules": "ARRL rules, version 2.0, dates for 2027",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "pointsPerQso": 100,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "6M",
+    "2M",
+    "1.25M",
+    "70CM",
+    "33CM",
+    "23CM",
+    "13CM",
+    "9CM",
+    "6CM",
+    "3CM",
+    "1.25CM",
+    "6MM",
+    "4MM",
+    "2.5MM",
+    "2MM",
+    "1MM"
+  ],
+  "dates": [
+    {
+      "date": "2027-08-28",
+      "start": "0000",
+      "hours": 1896
+    }
+  ]
+}

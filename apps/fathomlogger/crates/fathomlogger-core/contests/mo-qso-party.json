@@ -1,0 +1,106 @@
+{
+  "id": "MO-QSO-PARTY",
+  "name": "Missouri QSO Party",
+  "rules": "Missouri QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Missouri",
+  "lists": {
+    "counties": [
+      "ADR", "AND", "ATC", "AUD", "BAR", "BAT", "BEN", "BOL", "BOO", "BTN", "BTR", "BUC",
+      "CAL", "CAM", "CAR", "CAS", "CED", "CHN", "CHR", "CLA", "CLK", "CLN", "COL", "COP",
+      "CPG", "CRA", "CRL", "CWL", "DAD", "DAL", "DEK", "DEN", "DGL", "DUN", "DVS", "FRA",
+      "GAS", "GEN", "GRN", "GRU", "HAR", "HEN", "HIC", "HOW", "HTL", "HWL", "IRN", "JAC",
+      "JAS", "JEF", "JON", "KNX", "LAC", "LAF", "LAW", "LCN", "LEW", "LIN", "LIV", "MAC",
+      "MAD", "MAR", "MCD", "MER", "MGM", "MIL", "MIS", "MNT", "MON", "MOR", "MRE", "NMD",
+      "NOD", "NWT", "ORE", "OSA", "OZA", "PEM", "PER", "PET", "PHE", "PIK", "PLA", "POL",
+      "PUL", "PUT", "RAL", "RAN", "RAY", "REY", "RIP", "SAL", "SCH", "SCL", "SCO", "SCT",
+      "SHA", "SHL", "SLC", "STC", "STD", "STF", "STG", "STL", "STN", "SUL", "TAN", "TEX",
+      "VRN", "WAR", "WAS", "WAY", "WEB", "WOR", "WRT"
+    ],
+    "dx": ["DX"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "dx"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 2
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "notModes": ["FT8", "FT4"],
+  "bonusStations": [
+    {
+      "calls": ["W0MA", "K0GQ"],
+      "points": 100,
+      "per": "contest"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Contact on 40 or 80 m from 1400 to 2000 UTC",
+      "value": 1,
+      "most": 250
+    },
+    {
+      "name": "Cabrillo log sent in online",
+      "value": 100,
+      "most": 1
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0400",
+        "until": "1400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-04-11",
+      "start": "1400",
+      "hours": 30
+    }
+  ]
+}

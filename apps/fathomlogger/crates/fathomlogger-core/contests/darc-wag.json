@@ -1,0 +1,90 @@
+{
+  "id": "DARC-WAG",
+  "name": "Worked All Germany Contest (WAG)",
+  "rules": "DARC rules for 2026",
+  "exchange": ["RS or RST", "DOK or NM from Germany, serial number from others"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "DOK, NM or serial number"
+    }
+  ],
+  "lists": {
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["DL"],
+        "theirs": ["DL"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "mine": ["DL"],
+        "theirContinents": ["EU"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "mine": ["DL"]
+      },
+      "points": 5
+    },
+    {
+      "points": 3
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["DL"]
+    },
+    {
+      "theirs": ["DL"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Germany",
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "band-mode",
+      "when": {
+        "mine": ["DL"]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["letters"],
+      "firstLetter": true,
+      "name": "German district",
+      "when": {
+        "theirs": ["DL"],
+        "not": {
+          "received": ["nm"]
+        },
+        "country": "other"
+      }
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "3",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

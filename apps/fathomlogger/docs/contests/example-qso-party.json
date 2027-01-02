@@ -1,0 +1,11 @@
+{
+  "id": "EXAMPLE-QP",
+  "name": "Example QSO party",
+  "exchange": ["RST", "county"],
+  "pointsPerQso": 1,
+  "points": { "CW": 2, "DG": 2 },
+  "multipliers": [{ "kind": "county", "per": "band" }],
+  "dupe": "band",
+  "rover": true,
+  "offMinutes": 30
+}

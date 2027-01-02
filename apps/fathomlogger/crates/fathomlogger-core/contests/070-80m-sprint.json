@@ -1,0 +1,46 @@
+{
+  "id": "070-80M-SPRINT",
+  "name": "PODXS 070 Club Jay Hudak Memorial 80 m Sprint",
+  "rules": "PODXS 070 Club rules, read in December 2026",
+  "exchange": ["state, province or country"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "modes": ["DG"],
+  "onlyModes": ["PSK", "PSK31", "BPSK31"],
+  "notModes": [
+    "PSK10", "PSK63", "PSK63F", "PSK125", "PSK250", "PSK500", "PSK1000", "BPSK63", "QPSK31",
+    "QPSK63", "QPSK125", "QPSK250", "QPSK500"
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M"],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "1",
+      "start": "2000",
+      "hours": 24
+    }
+  ]
+}

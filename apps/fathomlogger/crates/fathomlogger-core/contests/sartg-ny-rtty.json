@@ -1,0 +1,45 @@
+{
+  "id": "SARTG-NY-RTTY",
+  "name": "SARTG New Year RTTY Contest",
+  "rules": "SARTG rules for 2027",
+  "exchange": ["RST", "serial number", "name"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"]
+        }
+      }
+    },
+    {
+      "kind": "first-area",
+      "per": "band",
+      "name": "Scandinavian call area",
+      "when": {
+        "theirs": ["JW", "JX", "LA", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM", "TF"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "month": 1,
+      "day": 1,
+      "start": "0800",
+      "hours": 3
+    }
+  ]
+}

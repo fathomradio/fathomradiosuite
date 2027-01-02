@@ -1,0 +1,39 @@
+{
+  "id": "MARCONI-MEMORIAL-VHF",
+  "name": "Marconi Memorial Contest, 144 MHz CW",
+  "rules": "ARI Trophy rules for 2026",
+  "exchange": ["RST", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true
+      }
+    }
+  ],
+  "bands": ["2M"],
+  "modes": ["CW"],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 23,
+      "minutes": 59
+    }
+  ]
+}

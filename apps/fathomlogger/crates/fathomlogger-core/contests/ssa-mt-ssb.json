@@ -1,0 +1,94 @@
+{
+  "id": "SSA-MT-SSB",
+  "name": "SSA Swedish Monthly Test, SSB",
+  "rules": "SSA rules for 2026, with the dates of 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "name": "square"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "theirs": ["SM"]
+    }
+  ],
+  "countsNote": "only Swedish stations count",
+  "dates": [
+    {
+      "date": "2027-01-17",
+      "start": "1515",
+      "hours": 1
+    },
+    {
+      "date": "2027-02-14",
+      "start": "1400",
+      "hours": 1
+    },
+    {
+      "date": "2027-03-14",
+      "start": "1515",
+      "hours": 1
+    },
+    {
+      "date": "2027-04-18",
+      "start": "1400",
+      "hours": 1
+    },
+    {
+      "date": "2027-05-16",
+      "start": "1515",
+      "hours": 1
+    },
+    {
+      "date": "2027-06-13",
+      "start": "1400",
+      "hours": 1
+    },
+    {
+      "date": "2027-07-18",
+      "start": "1515",
+      "hours": 1
+    },
+    {
+      "date": "2027-08-15",
+      "start": "1400",
+      "hours": 1
+    },
+    {
+      "date": "2027-09-12",
+      "start": "1515",
+      "hours": 1
+    },
+    {
+      "date": "2027-10-17",
+      "start": "1400",
+      "hours": 1
+    },
+    {
+      "date": "2027-11-14",
+      "start": "1515",
+      "hours": 1
+    },
+    {
+      "date": "2027-12-12",
+      "start": "1400",
+      "hours": 1
+    }
+  ]
+}

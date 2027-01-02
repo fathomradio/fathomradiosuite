@@ -1,0 +1,62 @@
+{
+  "id": "RSGB-IOTA",
+  "name": "RSGB Islands on the Air Contest (IOTA)",
+  "rules": "RSGB rules for 2027",
+  "exchange": [
+    "RS or RST", "island reference from islands, such as EU-005, serial number from others"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["iota"],
+      "name": "island reference or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "sameWord": ["iota"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["iota"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "sent": ["iota"]
+      },
+      "points": 5
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["iota"],
+      "name": "island group"
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "offMinutes": 60,
+  "dates": [
+    {
+      "date": "2027-07-24",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

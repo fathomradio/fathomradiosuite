@@ -1,0 +1,100 @@
+{
+  "id": "IRTS-80",
+  "name": "IRTS 80 Meter Contest",
+  "rules": "IRTS rules of 2 March 2024, with the dates of 2027",
+  "exchange": ["RS(T)", "serial number", "county from Ireland"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["counties_ie"],
+      "name": "Irish county",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "counties_ie": [
+      "ANT", "ARM", "CAR", "CAV", "CLA", "COR", "DER", "DON", "DOW", "DUB", "FER", "GAL",
+      "KER", "KLD", "KLK", "LAO", "LEI", "LIM", "LON", "LOU", "MAY", "MEA", "MON", "OFF",
+      "ROS", "SLI", "TIP", "TYR", "WAT", "WES", "WEX", "WIC"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "theirs": ["EI", "GI"],
+        "modes": ["CW"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "theirs": ["EI", "GI"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "theirs": ["EI", "GI"]
+    },
+    {
+      "mine": ["EI", "GI"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in EI or GI",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties_ie"],
+      "name": "Irish county",
+      "when": {
+        "theirs": ["EI", "GI"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["EI", "GI"]
+        }
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 1,
+      "day": 1,
+      "start": "1700",
+      "hours": 1
+    },
+    {
+      "month": 3,
+      "day": 17,
+      "start": "2000",
+      "hours": 1
+    },
+    {
+      "date": "2027-10-20",
+      "start": "2000",
+      "hours": 1
+    }
+  ]
+}

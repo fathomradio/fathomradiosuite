@@ -1,0 +1,92 @@
+{
+  "id": "AC-QSO-PARTY",
+  "name": "Atlantic Canada QSO Party",
+  "rules": "Atlantic Canada QSO Party rules for 2027",
+  "exchange": ["RS or RST", "county or division, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county or division, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Atlantic Canada",
+  "lists": {
+    "counties": [
+      "NBALB", "NBCAR", "NBCHA", "NBGLO", "NBKEN", "NBKGS", "NBMAD", "NBNOR", "NBQNS",
+      "NBRES", "NBSJC", "NBSUN", "NBVIC", "NBWES", "NBYOR", "NLASJ", "NLBMT", "NLBTC",
+      "NLGFW", "NLHCB", "NLLGB", "NLLNN", "NLNDL", "NLNSA", "NLSCB", "NLSGS", "NSANP",
+      "NSATG", "NSCBR", "NSCMB", "NSCOL", "NSDIG", "NSGUY", "NSHNT", "NSHRM", "NSINV",
+      "NSKGS", "NSLUN", "NSPIC", "NSQNS", "NSRIC", "NSSHL", "NSVIC", "NSYAR", "PEKGS",
+      "PEPRN", "PEQNS"
+    ],
+    "district": ["DC=MD"],
+    "home": [
+      "NBALB=NB", "NBCAR=NB", "NBCHA=NB", "NBGLO=NB", "NBKEN=NB", "NBKGS=NB", "NBMAD=NB",
+      "NBNOR=NB", "NBQNS=NB", "NBRES=NB", "NBSJC=NB", "NBSUN=NB", "NBVIC=NB", "NBWES=NB",
+      "NBYOR=NB", "NLASJ=NL", "NLBMT=NL", "NLBTC=NL", "NLGFW=NL", "NLHCB=NL", "NLLGB=NL",
+      "NLLNN=NL", "NLNDL=NL", "NLNSA=NL", "NLSCB=NL", "NLSGS=NL", "NSANP=NS", "NSATG=NS",
+      "NSCBR=NS", "NSCMB=NS", "NSCOL=NS", "NSDIG=NS", "NSGUY=NS", "NSHNT=NS", "NSHRM=NS",
+      "NSINV=NS", "NSKGS=NS", "NSLUN=NS", "NSPIC=NS", "NSQNS=NS", "NSRIC=NS", "NSSHL=NS",
+      "NSVIC=NS", "NSYAR=NS", "PEKGS=PE", "PEPRN=PE", "PEQNS=PE"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "county or division",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "provinces", "district", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": [
+        "VE1RAC", "VE9RAC", "VY2RAC", "VO1RAC", "VO2RAC", "VE0CNM", "VE0MMA", "VO1ACQ",
+        "VE9ACQ", "VA1ACQ"
+      ],
+      "points": 5,
+      "per": "band-mode"
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-06-06",
+      "start": "1400",
+      "hours": 11
+    }
+  ]
+}

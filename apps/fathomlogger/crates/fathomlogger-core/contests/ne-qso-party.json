@@ -1,0 +1,139 @@
+{
+  "id": "NE-QSO-PARTY",
+  "name": "Nebraska QSO Party",
+  "rules": "Nebraska QSO Party rules for 2026",
+  "exchange": ["county, or state, province or country"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Nebraska",
+  "lists": {
+    "counties": [
+      "ADMS", "ANTE", "ARTH", "BANN", "BLAI", "BOON", "BOXB", "BOYD", "BRWN", "BUFF",
+      "BURT", "BUTL", "CASS", "CEDA", "CHAS", "CHER", "CHEY", "CLAY", "COLF", "CUMI",
+      "CUST", "DAKO", "DAWE", "DAWS", "DEUE", "DIXO", "DODG", "DGLS", "DUND", "FILL",
+      "FRNK", "FRON", "FURN", "GAGE", "GARD", "GARF", "GOSP", "GRAN", "GREE", "HALL",
+      "HAMI", "HRLN", "HAYE", "HITC", "HOLT", "HOOK", "HOWA", "JEFF", "JOHN", "KEAR",
+      "KEIT", "KEYA", "KIMB", "KNOX", "LNCS", "LINC", "LOGA", "LOUP", "MDSN", "MCPH",
+      "MERR", "MORR", "NANC", "NEMA", "NUCK", "OTOE", "PAWN", "PERK", "PHEL", "PIER",
+      "PLAT", "POLK", "REDW", "RICH", "ROCK", "SALI", "SARP", "SAUN", "SCOT", "SEWA",
+      "SHRD", "SHRM", "SIOU", "STAN", "THAY", "THOM", "THUR", "VLLY", "WASH", "WAYN",
+      "WEBS", "WHEE", "YORK"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "satellite": true
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "modes": ["PH"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM",
+    "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "notModes": ["FT8", "FT4"],
+  "power": [
+    {
+      "name": "QRP, 5 watts or less",
+      "value": 5
+    },
+    {
+      "name": "Less than 100 watts",
+      "value": 2
+    },
+    {
+      "name": "Over 100 watts",
+      "value": 1
+    }
+  ],
+  "bonusStations": [
+    {
+      "calls": ["KA0BOJ"],
+      "points": 100
+    },
+    {
+      "calls": ["K0SMM", "K0RPT", "K0NEB", "NF0N", "N0FER", "KE0XQ"],
+      "points": 50
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "QSO points made in DN91CE, DN91DE or DN91EE",
+      "value": 5,
+      "most": 99999
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-04-25",
+      "start": "1400",
+      "hours": 36
+    }
+  ]
+}

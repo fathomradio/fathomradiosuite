@@ -1,0 +1,51 @@
+{
+  "id": "1010-SPRINT",
+  "name": "10-10 International Day Sprint",
+  "rules": "10-10 rules of 25 November 2025, dates for 2027",
+  "exchange": ["name", "10-10 number, or 0", "state, province or country"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["number", "none"],
+      "name": "10-10 number, or 0 for none"
+    },
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "none": ["0", "00", "000", "0000", "00000", "NONE"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["none"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "dupe": "contest",
+  "bands": ["10M"],
+  "notModes": ["FT8", "FT4", "JT65", "JT9", "WSPR", "MSK144", "Q65", "FST4", "JS8"],
+  "dates": [
+    {
+      "month": 10,
+      "day": 10,
+      "start": "0001",
+      "hours": 23,
+      "minutes": 59
+    }
+  ]
+}

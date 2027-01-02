@@ -1,0 +1,83 @@
+{
+  "id": "TESLA",
+  "name": "Tesla Memorial HF CW Contest",
+  "rules": "SRS rules for 2026",
+  "exchange": ["RST", "serial number", "grid square"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "nearer": 601000
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "nearer": 1201000
+      },
+      "points": 13
+    },
+    {
+      "when": {
+        "nearer": 1801000
+      },
+      "points": 16
+    },
+    {
+      "when": {
+        "nearer": 2401000
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "nearer": 3601000
+      },
+      "points": 24
+    },
+    {
+      "when": {
+        "nearer": 4801000
+      },
+      "points": 28
+    },
+    {
+      "when": {
+        "nearer": 6001000
+      },
+      "points": 32
+    },
+    {
+      "when": {
+        "nearer": 7201000
+      },
+      "points": 36
+    },
+    {
+      "when": {
+        "nearer": 8401000
+      },
+      "points": 40
+    },
+    {
+      "points": 45
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2026-03-14",
+      "start": "1800",
+      "hours": 12
+    }
+  ]
+}

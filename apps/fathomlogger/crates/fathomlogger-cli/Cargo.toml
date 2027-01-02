@@ -1,0 +1,25 @@
+[package]
+name = "fathomlogger-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Command line tools for checking ADIF, writing Cabrillo, and validating a QSO"
+readme = "../../README.md"
+
+[[bin]]
+name = "fathomlogger"
+path = "src/main.rs"
+
+[dependencies]
+fathomlogger-spots.workspace = true
+fathomlogger-db.workspace = true
+fathomlogger-adif = { workspace = true }
+fathomlogger-core = { workspace = true }
+fathomlogger-ipc = { workspace = true }
+
+[dev-dependencies]
+fathom-ipc.workspace = true
+
+[lints]
+workspace = true

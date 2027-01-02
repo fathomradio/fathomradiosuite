@@ -1,0 +1,38 @@
+{
+  "id": "RSGB-ECLIPSE-CW",
+  "name": "RSGB Eclipse CW Contest",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "cabrillo": "RSGB-80M-CC",
+  "scoring": [
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-08-02",
+      "start": "0900",
+      "hours": 2
+    }
+  ]
+}

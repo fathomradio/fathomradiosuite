@@ -1,0 +1,71 @@
+{
+  "id": "ZOMBIE",
+  "name": "Zombie Shuffle",
+  "rules": "Zombie Shuffle 2026 rules and sponsor summary sheet",
+  "exchange": ["RST", "state, province or country", "Zombie number", "Zombie name"],
+  "parts": [
+    {
+      "kind": "word"
+    },
+    {
+      "kind": "list",
+      "list": ["bonus", "numbers"],
+      "name": "Zombie number"
+    },
+    {
+      "kind": "name"
+    }
+  ],
+  "lists": {
+    "bonus": ["4321"],
+    "numbers": ["#"]
+  },
+  "scoring": [
+    {
+      "perNumber": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "times": 5
+    },
+    {
+      "kind": "call",
+      "per": "band",
+      "times": 5,
+      "when": {
+        "received": ["bonus"]
+      },
+      "name": "bonus station"
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dupe": "band",
+  "againMinutes": 120,
+  "sums": [
+    {
+      "bands": ["80M"]
+    },
+    {
+      "bands": ["40M"]
+    },
+    {
+      "bands": ["20M"]
+    },
+    {
+      "bands": ["15M", "10M"]
+    }
+  ],
+  "fixedBonus": 666,
+  "dates": [
+    {
+      "date": "2026-10-30",
+      "local": true,
+      "start": "1500",
+      "hours": 9
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "id": "BC-QSO-PARTY",
+  "name": "British Columbia QSO Party",
+  "rules": "BC QSO Party rules for 2027",
+  "exchange": ["RS or RST", "district, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "district, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in British Columbia",
+  "lists": {
+    "counties": [
+      "ASL", "BNS", "BUC", "CHP", "CKS", "CLC", "CML", "COA", "CPC", "CPG", "DEL", "ESQ",
+      "FPK", "KEL", "KSC", "KTN", "LTF", "MMA", "NAL", "NBM", "NPR", "NVC", "OSK", "PMC",
+      "PMM", "PPN", "RCM", "RES", "SBV", "SGI", "SSW", "SUC", "SUN", "SWR", "VAC", "VAE",
+      "VAG", "VAK", "VAQ", "VIC", "VLM", "VSB", "WVS"
+    ],
+    "district": ["DC=MD"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["counties"],
+      "name": "district"
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["states", "provinces", "district"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 4,
+    "PH": 2
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": ["VA7ODX"],
+      "points": 20,
+      "per": "band-mode"
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0400",
+        "until": "1600"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-02-06",
+      "start": "1600",
+      "hours": 32
+    }
+  ]
+}

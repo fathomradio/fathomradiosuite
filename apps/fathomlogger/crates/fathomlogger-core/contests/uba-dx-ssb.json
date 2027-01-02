@@ -1,0 +1,148 @@
+{
+  "id": "UBA-DX-SSB",
+  "name": "UBA DX Contest, SSB",
+  "rules": "UBA rules for 2027",
+  "exchange": ["RS or RST", "serial number", "UBA section from Belgium"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["uba", "nonmember"],
+      "name": "UBA section",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "uba": [
+      "AAA", "ACC", "ALT", "ARA", "ARC", "ATH", "ATO", "BDX", "BLW", "BRC", "BSE", "BTS",
+      "BXE", "CDZ", "CLR", "CPN", "CRD", "DNZ", "DRC", "DST", "EKO", "ERA", "GBN", "GBX",
+      "GDV", "GNT", "GTM", "HAC", "HCC", "HOB", "HRT", "IPR", "KSD", "KTK", "LGE", "LIR",
+      "LLV", "LUS", "LVN", "MCL", "MLB", "MNS", "MTT", "MWV", "NBT", "NLB", "NMR", "NNV",
+      "NOK", "NOL", "OBR", "ODE", "ONZ", "ORA", "OSA", "OSB", "OST", "PHI", "RAC", "RAF",
+      "RAM", "RAT", "RBO", "RCA", "RCN", "REM", "RST", "RSX", "SNW", "TLS", "TOR", "TRA",
+      "TRC", "TWS", "UBA", "VHF", "WLD", "WRA", "WRC", "WTO", "ZLB", "ZLZ", "ZTM"
+    ],
+    "nonmember": ["XXX"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["ON"],
+        "theirs": ["ON"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "mine": ["ON"],
+        "theirs": [
+          "5B", "9A", "9H", "CT", "CT3", "CU", "DL", "EA", "EA6", "EA8", "EI", "ES",
+          "F", "FG", "FM", "FR", "FY", "HA", "I", "IS", "LX", "LY", "LZ", "OE", "OH",
+          "OH0", "OJ0", "OK", "OM", "OZ", "PA", "S5", "SM", "SP", "SV", "SV5", "SV9",
+          "SV/A", "TK", "YL", "YO"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "mine": ["ON"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "theirs": ["ON"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "theirs": [
+          "5B", "9A", "9H", "CT", "CT3", "CU", "DL", "EA", "EA6", "EA8", "EI", "ES",
+          "F", "FG", "FM", "FR", "FY", "HA", "I", "IS", "LX", "LY", "LZ", "OE", "OH",
+          "OH0", "OJ0", "OK", "OM", "OZ", "PA", "S5", "SM", "SP", "SV", "SV5", "SV9",
+          "SV/A", "TK", "YL", "YO"
+        ]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "not": {
+        "theirs": ["UA", "UA2", "UA9", "EU"]
+      }
+    }
+  ],
+  "countsNote": "contacts with Russia and Belarus have no points",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["uba"],
+      "name": "UBA section",
+      "when": {
+        "theirs": ["ON"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "mine": ["ON"]
+      }
+    },
+    {
+      "kind": "prefix",
+      "per": "band",
+      "name": "Belgian prefix",
+      "when": {
+        "theirs": ["ON"],
+        "not": {
+          "mine": ["ON"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "EU country",
+      "when": {
+        "theirs": [
+          "5B", "9A", "9H", "CT", "CT3", "CU", "DL", "EA", "EA6", "EA8", "EI", "ES",
+          "F", "FG", "FM", "FR", "FY", "HA", "I", "IS", "LX", "LY", "LZ", "OE", "OH",
+          "OH0", "OJ0", "OK", "OM", "OZ", "PA", "S5", "SM", "SP", "SV", "SV5", "SV9",
+          "SV/A", "TK", "YL", "YO"
+        ],
+        "not": {
+          "mine": ["ON"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "last",
+      "start": "1300",
+      "hours": 24
+    }
+  ]
+}

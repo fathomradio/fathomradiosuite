@@ -1,0 +1,116 @@
+{
+  "id": "YODXHF",
+  "name": "YO DX HF Contest",
+  "rules": "YO DX HF rules, read in December 2026",
+  "exchange": ["RS or RST", "county from Romania, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["judete"],
+      "name": "county or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "judete": [
+      "AR", "CS", "HD", "TM", "BU", "IF", "CT", "BR", "GL", "TL", "VN", "AB", "BH", "BN",
+      "CJ", "SM", "SJ", "MM", "BV", "CV", "HR", "MS", "SB", "AG", "DJ", "GJ", "MH", "OT",
+      "VL", "BC", "BT", "IS", "NT", "SV", "VS", "BZ", "CL", "DB", "GR", "IL", "PH", "TR"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "mine": ["YO"],
+        "theirs": ["YO"]
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "mine": ["YO"],
+        "theirContinents": ["EU"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "mine": ["YO"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "theirs": ["YO"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "continent": "other"
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["judete"],
+      "name": "Romanian county",
+      "when": {
+        "theirs": ["YO"],
+        "not": {
+          "mine": ["YO"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "mine": ["YO"],
+          "theirs": ["YO"]
+        }
+      }
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "4",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

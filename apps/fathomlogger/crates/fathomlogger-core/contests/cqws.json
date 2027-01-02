@@ -1,0 +1,67 @@
+{
+  "id": "CQWS",
+  "name": "CQ World Scouts Contest",
+  "rules": "Escoteiros do Brasil rules for 2026, version 1",
+  "exchange": ["RST", "letters of the station's class, such as RA or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["directing", "special", "scouts", "others"],
+      "name": "class of the station, such as RA or DX"
+    }
+  ],
+  "lists": {
+    "directing": ["WS"],
+    "special": ["FD", "YL", "QRP"],
+    "scouts": ["PT", "BP", "RE", "GE", "DB"],
+    "others": ["CL", "HQ", "RA", "DX"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["directing"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "received": ["special"]
+      },
+      "points": 7
+    },
+    {
+      "when": {
+        "received": ["scouts"]
+      },
+      "points": 5
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "state",
+      "per": "band",
+      "name": "federal unit of Brazil",
+      "when": {
+        "theirs": ["PY", "PY0F", "PY0S", "PY0T"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-04-11",
+      "start": "1800",
+      "hours": 26
+    }
+  ]
+}

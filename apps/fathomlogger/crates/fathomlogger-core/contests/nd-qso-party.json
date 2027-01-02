@@ -1,0 +1,246 @@
+{
+  "id": "ND-QSO-PARTY",
+  "name": "North Dakota QSO Party",
+  "rules": "North Dakota QSO Party rules for 2026, with the date of 2027 by the same pattern",
+  "exchange": [
+    "RS or RST",
+    "county, or state, province or country"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "counties"
+      ],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "list",
+          "list": [
+            "states49",
+            "canada"
+          ],
+          "also": [
+            "DX"
+          ]
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": [
+        "counties"
+      ],
+      "not": {
+        "modes": [
+          "DG"
+        ],
+        "not": {
+          "onlyModes": [
+            "RTTY",
+            "PSK"
+          ]
+        }
+      }
+    },
+    {
+      "received": [
+        "counties"
+      ],
+      "not": {
+        "modes": [
+          "DG"
+        ],
+        "not": {
+          "onlyModes": [
+            "RTTY",
+            "PSK"
+          ]
+        }
+      }
+    }
+  ],
+  "countsNote": "one of the two stations must be in North Dakota, and digital is RTTY or PSK",
+  "lists": {
+    "counties": [
+      "ADM",
+      "BRN",
+      "BSN",
+      "BLL",
+      "BOT",
+      "BOW",
+      "BRK",
+      "BUR",
+      "CSS",
+      "CAV",
+      "DIK",
+      "DIV",
+      "DUN",
+      "EDY",
+      "EMN",
+      "FOS",
+      "GNV",
+      "GFK",
+      "GNT",
+      "GRG",
+      "HET",
+      "KDR",
+      "LMR",
+      "LOG",
+      "MCH",
+      "MCI",
+      "MCK",
+      "MCL",
+      "MCR",
+      "MTN",
+      "MRL",
+      "NEL",
+      "OLR",
+      "PBA",
+      "PRC",
+      "RMY",
+      "RSM",
+      "REN",
+      "RLD",
+      "ROL",
+      "SGT",
+      "SRN",
+      "SIX",
+      "SLP",
+      "STK",
+      "STL",
+      "STN",
+      "TWR",
+      "TRL",
+      "WLH",
+      "WRD",
+      "WLS",
+      "WLM"
+    ],
+    "states49": [
+      "AL",
+      "AK",
+      "AZ",
+      "AR",
+      "CA",
+      "CO",
+      "CT",
+      "DE",
+      "FL",
+      "GA",
+      "HI",
+      "ID",
+      "IL",
+      "IN",
+      "IA",
+      "KS",
+      "KY",
+      "LA",
+      "ME",
+      "MD",
+      "MA",
+      "MI",
+      "MN",
+      "MS",
+      "MO",
+      "MT",
+      "NE",
+      "NV",
+      "NH",
+      "NJ",
+      "NM",
+      "NY",
+      "NC",
+      "OH",
+      "OK",
+      "OR",
+      "PA",
+      "RI",
+      "SC",
+      "SD",
+      "TN",
+      "TX",
+      "UT",
+      "VT",
+      "VA",
+      "WA",
+      "WV",
+      "WI",
+      "WY",
+      "DC"
+    ],
+    "canada": [
+      "AB",
+      "BC",
+      "LB",
+      "MB",
+      "NB",
+      "NF",
+      "NL=NF",
+      "NS",
+      "NT",
+      "ON",
+      "PE",
+      "QC",
+      "SK",
+      "YT"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "list": [
+        "counties"
+      ],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "list": [
+        "states49",
+        "canada"
+      ],
+      "name": "state or province",
+      "when": {
+        "sent": [
+          "counties"
+        ]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": [
+    "counties"
+  ],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 1,
+    "DG": 1
+  },
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M",
+    "6M",
+    "2M"
+  ],
+  "modes": [
+    "CW",
+    "PH",
+    "DG"
+  ],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "2",
+      "start": "1800",
+      "hours": 24
+    }
+  ]
+}

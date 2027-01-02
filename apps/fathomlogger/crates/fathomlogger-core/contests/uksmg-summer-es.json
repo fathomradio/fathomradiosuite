@@ -1,0 +1,69 @@
+{
+  "id": "UKSMG-SUMMER-ES",
+  "name": "UKSMG Summer Es Contest",
+  "rules": "UKSMG rules for 2027",
+  "exchange": [
+    "RS(T)", "serial number", "grid square of six characters", "UKSMG number from members"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "UKSMG number",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "six": true
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "bonus": 500
+    },
+    {
+      "kind": "grid",
+      "per": "contest",
+      "bonus": 500
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["number"],
+      "name": "UKSMG member",
+      "bonus": 500
+    }
+  ],
+  "bonusStations": [
+    {
+      "calls": [
+        "G5KW", "G4IFX", "EA5NW", "G3OIL", "SA4BKD", "M1ABK", "G0GCQ", "G4FVP", "G8FXM",
+        "G0VUH", "G3XDV"
+      ],
+      "points": 1000,
+      "per": "contest"
+    }
+  ],
+  "dupe": "contest",
+  "bands": ["6M"],
+  "modes": ["CW", "PH", "FM", "RY"],
+  "dates": [
+    {
+      "date": "2027-06-19",
+      "start": "1300",
+      "hours": 24
+    }
+  ]
+}

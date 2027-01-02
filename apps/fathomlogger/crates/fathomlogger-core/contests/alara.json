@@ -1,0 +1,87 @@
+{
+  "id": "ALARA",
+  "name": "ALARA Contest",
+  "rules": "ALARA rules for 2027",
+  "exchange": ["RS(T)", "serial number", "ALARA, YL or OM", "name"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["member", "yl", "om"],
+      "name": "ALARA, YL or OM"
+    },
+    {
+      "kind": "name"
+    }
+  ],
+  "lists": {
+    "member": ["ALARA"],
+    "yl": ["YL"],
+    "om": ["OM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"],
+        "modes": ["CW"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["yl"],
+        "modes": ["CW"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "received": ["yl"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "received": ["om"],
+        "modes": ["CW"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "received": ["om"]
+      },
+      "points": 3
+    }
+  ],
+  "dupe": "band-mode",
+  "againMinutes": 60,
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "sent": ["member", "yl"]
+    },
+    {
+      "received": ["member", "yl"]
+    }
+  ],
+  "countsNote": "one of the two must be a YL",
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "last-full",
+      "start": "0600",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "id": "QRP-ARCI-FALL-QSO",
+  "name": "QRP ARCI Fall QSO Party",
+  "rules": "QRP ARCI rules for 2026",
+  "exchange": ["RS(T)", "state, province or country", "member number, or power with a W"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "member number, or power such as 5W"
+    }
+  ],
+  "lists": {
+    "power": ["#W", "#MW", "#.#W", "#.#MW"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["power"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["power"]
+      },
+      "points": 4
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "power": [
+    {
+      "name": "More than 5 watts",
+      "value": 1
+    },
+    {
+      "name": "More than 1 watt, up to 5 watts",
+      "value": 7
+    },
+    {
+      "name": "More than 250 milliwatts, up to 1 watt",
+      "value": 10
+    },
+    {
+      "name": "More than 55 milliwatts, up to 250 milliwatts",
+      "value": 15
+    },
+    {
+      "name": "55 milliwatts or less",
+      "value": 20
+    }
+  ],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "2",
+      "start": "0000",
+      "hours": 23,
+      "minutes": 59
+    }
+  ]
+}

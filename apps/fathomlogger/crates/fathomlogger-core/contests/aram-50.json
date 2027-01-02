@@ -1,0 +1,39 @@
+{
+  "id": "ARAM-50",
+  "name": "ARAM 50 MHz Contest",
+  "rules": "ARAM rules for 2026",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "six": true
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "dupe": "contest",
+  "bands": ["6M"],
+  "modes": ["CW", "PH"],
+  "cabrillo": "CONCURSO 50 MHZ 2026",
+  "dates": [
+    {
+      "date": "2026-07-04",
+      "start": "1200",
+      "hours": 11
+    }
+  ]
+}

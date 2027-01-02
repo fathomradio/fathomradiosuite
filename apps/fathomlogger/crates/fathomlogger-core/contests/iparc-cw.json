@@ -1,0 +1,68 @@
+{
+  "id": "IPARC-CW",
+  "name": "IPA Radio Club Contest, CW",
+  "rules": "IPARC rules, the edition on the DARC page in December 2026",
+  "exchange": ["RS(T)", "serial number", "IPA from members, and the state of those in the USA"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["ipa"],
+      "name": "IPA",
+      "optional": true
+    },
+    {
+      "kind": "list",
+      "list": ["states", "dc"],
+      "name": "state",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "ipa": ["IPA"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["ipa"]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "received": ["ipa"]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states"],
+      "name": "US state",
+      "when": {
+        "received": ["ipa"],
+        "theirs": ["K", "KL", "KH6"]
+      }
+    }
+  ],
+  "bandSums": true,
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "1",
+      "start": "0600",
+      "hours": 12
+    }
+  ]
+}

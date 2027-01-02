@@ -1,0 +1,121 @@
+{
+  "id": "NEQP",
+  "name": "New England QSO Party",
+  "rules": "New England QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["canada"],
+          "name": "province"
+        },
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in New England",
+  "lists": {
+    "counties": [
+      "CTCAP", "CTGBR", "CTLCR", "CTNAU", "CTNOE", "CTNOW", "CTSOC", "CTSOE", "CTWES",
+      "MABAR", "MABER", "MABRI", "MADUK", "MAESS", "MAFRA", "MAHMD", "MAHMP", "MAMID",
+      "MANAN", "MANOR", "MAPLY", "MASUF", "MAWOR", "MEAND", "MEARO", "MECUM", "MEFRA",
+      "MEHAN", "MEKEN", "MEKNO", "MELIN", "MEOXF", "MEPEN", "MEPIS", "MESAG", "MESOM",
+      "MEWAL", "MEWAS", "MEYOR", "NHBEL", "NHCAR", "NHCHE", "NHCOO", "NHGRA", "NHHIL",
+      "NHMER", "NHROC", "NHSTR", "NHSUL", "RIBRI", "RIKEN", "RINEW", "RIPRO", "RIWAS",
+      "VTADD", "VTBEN", "VTCAL", "VTCHI", "VTESS", "VTFRA", "VTGRA", "VTLAM", "VTORA",
+      "VTORL", "VTRUT", "VTWAS", "VTWND", "VTWNH"
+    ],
+    "district": ["DC=MD"],
+    "home": [
+      "CTCAP=CT", "CTGBR=CT", "CTLCR=CT", "CTNAU=CT", "CTNOE=CT", "CTNOW=CT", "CTSOC=CT",
+      "CTSOE=CT", "CTWES=CT", "MABAR=MA", "MABER=MA", "MABRI=MA", "MADUK=MA", "MAESS=MA",
+      "MAFRA=MA", "MAHMD=MA", "MAHMP=MA", "MAMID=MA", "MANAN=MA", "MANOR=MA", "MAPLY=MA",
+      "MASUF=MA", "MAWOR=MA", "MEAND=ME", "MEARO=ME", "MECUM=ME", "MEFRA=ME", "MEHAN=ME",
+      "MEKEN=ME", "MEKNO=ME", "MELIN=ME", "MEOXF=ME", "MEPEN=ME", "MEPIS=ME", "MESAG=ME",
+      "MESOM=ME", "MEWAL=ME", "MEWAS=ME", "MEYOR=ME", "NHBEL=NH", "NHCAR=NH", "NHCHE=NH",
+      "NHCOO=NH", "NHGRA=NH", "NHHIL=NH", "NHMER=NH", "NHROC=NH", "NHSTR=NH", "NHSUL=NH",
+      "RIBRI=RI", "RIKEN=RI", "RINEW=RI", "RIPRO=RI", "RIWAS=RI", "VTADD=VT", "VTBEN=VT",
+      "VTCAL=VT", "VTCHI=VT", "VTESS=VT", "VTFRA=VT", "VTGRA=VT", "VTLAM=VT", "VTORA=VT",
+      "VTORL=VT", "VTRUT=VT", "VTWAS=VT", "VTWND=VT", "VTWNH=VT"
+    ],
+    "canada": [
+      "AB", "BC", "LB=VO2", "MB", "NB", "NF=VO1", "NS", "NT", "NU", "ON", "PE", "QC", "SK",
+      "VO1", "VO2", "YT"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "canada", "district", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "digitalAsCw": true,
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0500",
+        "until": "1300"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "1",
+      "start": "2000",
+      "hours": 28
+    }
+  ]
+}

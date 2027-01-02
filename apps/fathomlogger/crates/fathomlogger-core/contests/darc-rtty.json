@@ -1,0 +1,63 @@
+{
+  "id": "DARC-RTTY",
+  "name": "DARC RTTY Short Contest",
+  "rules": "DARC rules for 2027",
+  "exchange": ["RS or RST", "DOK or NM from Germany, serial number from others"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "DOK, NM or serial number"
+    }
+  ],
+  "lists": {
+    "nm": ["NM"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "DOK",
+      "when": {
+        "theirs": ["DL"],
+        "not": {
+          "received": ["nm"]
+        }
+      }
+    },
+    {
+      "kind": "prefix",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "date": "2027-01-12",
+      "start": "1800",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-04-13",
+      "start": "1800",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-07-13",
+      "start": "1800",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-10-12",
+      "start": "1800",
+      "hours": 1,
+      "minutes": 30
+    }
+  ]
+}

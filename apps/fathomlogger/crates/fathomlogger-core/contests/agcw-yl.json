@@ -1,0 +1,63 @@
+{
+  "id": "AGCW-YL",
+  "name": "AGCW YL-CW Party",
+  "rules": "AGCW rules for 2027",
+  "exchange": ["RST", "serial number", "YL or OM", "name"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["yl", "om"],
+      "name": "YL or OM"
+    },
+    {
+      "kind": "name"
+    }
+  ],
+  "lists": {
+    "yl": ["YL"],
+    "om": ["OM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "sent": ["yl"],
+        "received": ["yl"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "sent": ["om"],
+        "received": ["om"]
+      },
+      "points": 0
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "bonus": 1
+    }
+  ],
+  "dupe": "contest",
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 1,
+      "months": [
+        3
+      ],
+      "start": "1900",
+      "hours": 2
+    }
+  ]
+}

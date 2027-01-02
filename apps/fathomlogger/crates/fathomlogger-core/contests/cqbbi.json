@@ -1,0 +1,93 @@
+{
+  "id": "CQBBI",
+  "name": "CQ Bande Basse Italia",
+  "rules": "rules for 2027",
+  "exchange": [
+    "RS(T)", "two letters of your province, or TI, GRI, SCV, RSM or SMM",
+    "MDXC number, from members"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["italian"],
+      "name": "province"
+    },
+    {
+      "kind": "list",
+      "list": ["member"],
+      "name": "MDXC number",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "italian": [
+      "AG", "AL", "AN", "AO", "AP", "AQ", "AR", "AT", "AV", "BA", "BG", "BI", "BL", "BN",
+      "BO", "BR", "BS", "BT", "BZ", "CA", "CB", "CE", "CH", "CI", "CL", "CN", "CO", "CR",
+      "CS", "CT", "CZ", "EN", "FC", "FE", "FG", "FI", "FM", "FR", "GE", "GO", "GR", "IM",
+      "IS", "KR", "LC", "LE", "LI", "LO", "LT", "LU", "MB", "MC", "MD", "ME", "MI", "MN",
+      "MO", "MS", "MT", "NA", "NO", "NU", "OG", "OR", "OT", "PA", "PC", "PD", "PE", "PG",
+      "PI", "PN", "PO", "PR", "PT", "PU", "PV", "PZ", "RA", "RC", "RE", "RG", "RI", "RM",
+      "RN", "RO", "SA", "SI", "SO", "SP", "SR", "SS", "SU", "SV", "TA", "TE", "TN", "TO",
+      "TP", "TR", "TS", "TV", "UD", "VA", "VB", "VC", "VE", "VI", "VR", "VS", "VT", "VV",
+      "TI", "GRI", "SCV", "RSM", "SMM"
+    ],
+    "member": ["#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"],
+        "prefixes": ["IQ", "IY"]
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "prefixes": ["IQ", "IY"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["italian"],
+      "name": "province"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["160M", "80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "cabrillo": "CQBB",
+  "counts": [
+    {
+      "theirs": ["I", "IS", "T7", "HV", "1A", "HB"]
+    }
+  ],
+  "countsNote": "only contacts within Italy, San Marino, the Vatican, the Order of Malta and Italian Switzerland count",
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "2",
+      "start": "1300",
+      "hours": 24
+    }
+  ]
+}

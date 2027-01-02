@@ -1,0 +1,21 @@
+{
+  "id": "RSGB-AFS-SSB",
+  "name": "RSGB Affiliated Societies Contest (AFS), SSB",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RS", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "bands": ["80M", "40M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-01-16",
+      "start": "1300",
+      "hours": 4
+    }
+  ]
+}

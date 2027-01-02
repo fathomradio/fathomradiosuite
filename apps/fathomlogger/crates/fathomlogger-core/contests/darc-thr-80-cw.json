@@ -1,0 +1,41 @@
+{
+  "id": "DARC-THR",
+  "name": "Thüringen Contest, 80 m CW",
+  "rules": "DARC rules for 2026",
+  "exchange": ["RS or RST", "DOK or NM from Germany, serial number from others"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "DOK, NM or serial number"
+    }
+  ],
+  "lists": {
+    "thr": ["X#", "Z83", "Z88", "Z90", "Z91", "THR", "DVX", "YLX"],
+    "none": ["X00"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["thr"],
+      "name": "DOK",
+      "when": {
+        "not": {
+          "received": ["none"]
+        }
+      }
+    }
+  ],
+  "leastMultipliers": 1,
+  "dupe": "band",
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "3",
+      "start": "0600",
+      "hours": 1
+    }
+  ]
+}

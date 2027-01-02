@@ -1,0 +1,59 @@
+{
+  "id": "RAEM",
+  "name": "RAEM International HF Contest",
+  "rules": "RAEM rules for 2026",
+  "exchange": ["RST", "serial number", "latitude and longitude in whole degrees, such as 57N85O"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "coordinates"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "calls": ["RAEM"],
+        "received": ["polar"]
+      },
+      "points": 450,
+      "degrees": true
+    },
+    {
+      "when": {
+        "calls": ["RAEM"]
+      },
+      "points": 350,
+      "degrees": true
+    },
+    {
+      "when": {
+        "received": ["polar"]
+      },
+      "points": 150,
+      "degrees": true
+    },
+    {
+      "points": 50,
+      "degrees": true
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "perHour": 10
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-12-27",
+      "start": "0000",
+      "hours": 12
+    }
+  ]
+}

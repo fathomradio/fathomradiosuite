@@ -1,0 +1,123 @@
+{
+  "id": "SP-PK",
+  "name": "SP-PK Contest",
+  "rules": "SP8PRZ rules for 2026",
+  "exchange": [
+    "RS(T)",
+    "county, with K in front from Podkarpackie, serial number from other countries"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "podkarpackie",
+        "organizer",
+        "letters"
+      ],
+      "name": "county or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "podkarpackie": [
+      "KBR=BR",
+      "KDE=DE",
+      "KJA=JA",
+      "KJS=JS",
+      "KKN=KN",
+      "KKO=KO",
+      "KKS=KS",
+      "KLK=LK",
+      "KLN=LN",
+      "KLZ=LZ",
+      "KLV=LV",
+      "KMC=MC",
+      "KNO=NO",
+      "KPE=PE",
+      "KPM=PM",
+      "KPR=PR",
+      "KRM=RM",
+      "KRO=RO",
+      "KRZ=RZ",
+      "KSA=SA",
+      "KST=ST",
+      "KSY=SY",
+      "KTB=TB",
+      "KTN=TN",
+      "KUD=UD"
+    ],
+    "organizer": [
+      "K"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "SP8PRZ"
+        ]
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "received": [
+          "podkarpackie"
+        ]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": [
+        "podkarpackie"
+      ],
+      "name": "Podkarpackie county"
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "organizer SP8PRZ",
+      "when": {
+        "calls": [
+          "SP8PRZ"
+        ]
+      }
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "most": 1,
+      "name": "one for every entry"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": [
+    "80M"
+  ],
+  "modes": [
+    "CW",
+    "PH"
+  ],
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 1,
+      "months": [
+        2
+      ],
+      "start": "0700",
+      "hours": 1
+    }
+  ]
+}

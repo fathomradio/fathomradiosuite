@@ -1,0 +1,58 @@
+{
+  "id": "RSGB-SSB-FD",
+  "name": "RSGB SSB Field Day",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RS", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "portable": true,
+        "theirContinents": ["EU"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "portable": true
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "myPortable": false
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "theirContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-09-04",
+      "start": "1300",
+      "hours": 24
+    }
+  ]
+}

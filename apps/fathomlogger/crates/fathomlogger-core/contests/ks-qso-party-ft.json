@@ -1,0 +1,34 @@
+{
+  "id": "KS-QSO-PARTY-FT",
+  "name": "Kansas QSO Party, FT4 and FT8",
+  "rules": "Kansas QSO Party rules for 2026, separate FT log",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "pointsPerQso": 1,
+  "bands": ["80M", "40M", "20M", "15M", "10M", "6M"],
+  "onlyModes": ["FT4", "FT8"],
+  "rover": true,
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0200",
+        "until": "1400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "last-full",
+      "start": "1400",
+      "hours": 30
+    }
+  ],
+  "dupe": "band-adif"
+}

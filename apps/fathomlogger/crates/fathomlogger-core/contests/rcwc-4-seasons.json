@@ -1,0 +1,95 @@
+{
+  "id": "RCWC-4-SEASONS",
+  "name": "RCWC Four Seasons Contest",
+  "rules": "Russian CW Club rules for the winter stage of 2027",
+  "exchange": ["RST", "serial number, or five consonants from a member"],
+  "parts": [
+    {
+      "kind": "serial",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["letters"],
+          "name": "the five consonants of a member"
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "received": ["letters"]
+      },
+      "points": 11
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "serialPerBand": ["ALL"],
+  "sums": [
+    {
+      "bands": ["20M"]
+    },
+    {
+      "bands": ["40M"]
+    },
+    {
+      "bands": ["80M"]
+    }
+  ],
+  "bestSums": 2,
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW"],
+  "power": [
+    {
+      "name": "Bug or other key",
+      "value": 1
+    },
+    {
+      "name": "Vertical key, class A3 or B3",
+      "value": 2
+    },
+    {
+      "name": "Side-swiper, class A3 or B3",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "Polar or Far East station",
+      "value": 2
+    },
+    {
+      "name": "Polar or Far East station with a vertical key",
+      "value": 4
+    },
+    {
+      "name": "Polar or Far East station with a side-swiper",
+      "value": 3
+    }
+  ],
+  "pauses": [
+    {
+      "day": "monday",
+      "hours": {
+        "from": "1200",
+        "until": "1600"
+      }
+    },
+    {
+      "day": "monday",
+      "hours": {
+        "from": "1700",
+        "until": "1900"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-01-04",
+      "start": "1100",
+      "hours": 9
+    }
+  ]
+}

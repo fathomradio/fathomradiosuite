@@ -1,0 +1,55 @@
+{
+  "id": "ARI-40-80",
+  "name": "ARI 40/80 Contest",
+  "rules": "ARI rules for 2026",
+  "exchange": ["RS(T)", "two letters of your province"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["italian"],
+      "name": "province"
+    }
+  ],
+  "lists": {
+    "italian": [
+      "AG", "AL", "AN", "AO", "AP", "AQ", "AR", "AT", "AV", "BA", "BG", "BI", "BL", "BN",
+      "BO", "BR", "BS", "BT", "BZ", "CA", "CB", "CE", "CH", "CI", "CL", "CN", "CO", "CR",
+      "CS", "CT", "CZ", "EN", "FC", "FE", "FG", "FI", "FM", "FR", "GE", "GO", "GR", "IM",
+      "IS", "KR", "LC", "LE", "LI", "LO", "LT", "LU", "MB", "MC", "MD", "ME", "MI", "MN",
+      "MO", "MS", "MT", "NA", "NO", "NU", "OG", "OR", "OT", "PA", "PC", "PD", "PE", "PG",
+      "PI", "PN", "PO", "PR", "PT", "PU", "PV", "PZ", "RA", "RC", "RE", "RG", "RI", "RM",
+      "RN", "RO", "SA", "SI", "SO", "SP", "SR", "SS", "SU", "SV", "TA", "TE", "TN", "TO",
+      "TP", "TR", "TS", "TV", "UD", "VA", "VB", "VC", "VE", "VI", "VR", "VS", "VT", "VV"
+    ]
+  },
+  "points": {
+    "CW": 3,
+    "RY": 2,
+    "PH": 1
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["italian"],
+      "name": "province"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH", "RY"],
+  "counts": [
+    {
+      "theirs": ["I", "IS"]
+    }
+  ],
+  "countsNote": "only contacts with stations in Italy count",
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "2",
+      "start": "1300",
+      "hours": 24
+    }
+  ]
+}

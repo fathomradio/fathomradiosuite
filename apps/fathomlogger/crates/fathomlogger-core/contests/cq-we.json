@@ -1,0 +1,152 @@
+{
+  "id": "CQ-WE",
+  "name": "CQ Western Electric Contest",
+  "rules": "CQ-WE rules for 2026",
+  "exchange": ["first name", "location code", "years of service"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "word",
+      "name": "location code, ZZ for others"
+    },
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "years of service"
+    }
+  ],
+  "report": false,
+  "lists": {
+    "zz": ["ZZ"]
+  },
+  "scoring": [
+    {
+      "perNumber": 1,
+      "lastNumber": true
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["letters"],
+      "name": "location code"
+    }
+  ],
+  "sums": [
+    {
+      "modes": ["CW"]
+    },
+    {
+      "modes": ["PH"]
+    },
+    {
+      "modes": ["DG"]
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "70CM"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "counts": [
+    {
+      "days": ["saturday"],
+      "hours": [
+        {
+          "from": "1900",
+          "until": "2300"
+        }
+      ],
+      "modes": ["CW", "DG"],
+      "any": [
+        {
+          "not": {
+            "sent": ["zz"]
+          }
+        },
+        {
+          "not": {
+            "received": ["zz"]
+          }
+        }
+      ]
+    },
+    {
+      "days": ["sunday"],
+      "hours": [
+        {
+          "from": "0100",
+          "until": "0500"
+        }
+      ],
+      "modes": ["PH"],
+      "any": [
+        {
+          "not": {
+            "sent": ["zz"]
+          }
+        },
+        {
+          "not": {
+            "received": ["zz"]
+          }
+        }
+      ]
+    },
+    {
+      "days": ["sunday"],
+      "hours": [
+        {
+          "from": "1900",
+          "until": "2300"
+        }
+      ],
+      "modes": ["PH"],
+      "any": [
+        {
+          "not": {
+            "sent": ["zz"]
+          }
+        },
+        {
+          "not": {
+            "received": ["zz"]
+          }
+        }
+      ]
+    },
+    {
+      "days": ["monday"],
+      "hours": [
+        {
+          "from": "0100",
+          "until": "0500"
+        }
+      ],
+      "modes": ["CW", "DG"],
+      "any": [
+        {
+          "not": {
+            "sent": ["zz"]
+          }
+        },
+        {
+          "not": {
+            "received": ["zz"]
+          }
+        }
+      ]
+    }
+  ],
+  "countsNote": "one of the two needs a location code, and each period has its own modes",
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "2",
+      "start": "1900",
+      "hours": 34
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "id": "PSC",
+  "name": "Pro SSB Contest (PSC)",
+  "rules": "Pro Radio Contest Club rules for 2027",
+  "exchange": ["RS", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band",
+      "when": {
+        "country": "other"
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": [],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 5
+    }
+  ],
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "1",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

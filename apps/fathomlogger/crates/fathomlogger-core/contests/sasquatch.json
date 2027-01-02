@@ -1,0 +1,65 @@
+{
+  "id": "SASQUATCH-STOMP",
+  "name": "Sasquatch Stomp",
+  "rules": "Pacific Northwest QRP Group rules for March 26, 2027",
+  "exchange": ["RST", "state, province or country", "Sasquatch number", "name"],
+  "parts": [
+    {
+      "kind": "word"
+    },
+    {
+      "kind": "list",
+      "list": ["numbers"],
+      "name": "Sasquatch number",
+      "optional": true
+    },
+    {
+      "kind": "list",
+      "list": ["yeti"],
+      "name": "name",
+      "or": [
+        {
+          "kind": "name"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "numbers": ["#"],
+    "yeti": ["YETI", "YETINA"]
+  },
+  "negative": true,
+  "scoring": [
+    {
+      "when": {
+        "received": ["yeti"]
+      },
+      "perNumber": 1,
+      "besides": 999,
+      "orReport": true
+    },
+    {
+      "perNumber": 1,
+      "orReport": true
+    }
+  ],
+  "multiplyByQsos": true,
+  "fixedBonus": 9999,
+  "bonuses": [
+    {
+      "name": "Straight key, bug or cootie key all the time",
+      "value": 9999
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dupe": "band",
+  "againMinutes": 60,
+  "dates": [
+    {
+      "date": "2027-03-26",
+      "start": "1900",
+      "hours": 8
+    }
+  ]
+}

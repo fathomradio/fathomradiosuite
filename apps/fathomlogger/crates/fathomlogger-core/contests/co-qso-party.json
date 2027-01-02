@@ -1,0 +1,88 @@
+{
+  "id": "CO-QSO-PARTY",
+  "name": "Colorado QSO Party",
+  "rules": "Colorado QSO Party rules for 2026, revised 24 August",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Colorado",
+  "lists": {
+    "counties": [
+      "ADA", "ALA", "ARA", "ARC", "BAC", "BEN", "BOU", "BRO", "CHA", "CHE", "CLC", "CON",
+      "COS", "CRO", "CUS", "DEL", "DEN", "DOL", "DOU", "EAG", "ELB", "ELP", "FRE", "GAR",
+      "GIL", "GRA", "GUN", "HIN", "HUE", "JAC", "JEF", "KIC", "KIO", "LAA", "LAK", "LAP",
+      "LAR", "LIN", "LOG", "MES", "MIN", "MOF", "MON", "MOR", "MOT", "OTE", "OUR", "PAR",
+      "PHI", "PIT", "PRO", "PUE", "RIB", "RIG", "ROU", "SAG", "SAJ", "SAM", "SED", "SUM",
+      "TEL", "WAS", "WEL", "YUM"
+    ],
+    "district": ["DC=MD"],
+    "home": [
+      "ADA=CO", "ALA=CO", "ARA=CO", "ARC=CO", "BAC=CO", "BEN=CO", "BOU=CO", "BRO=CO",
+      "CHA=CO", "CHE=CO", "CLC=CO", "CON=CO", "COS=CO", "CRO=CO", "CUS=CO", "DEL=CO",
+      "DEN=CO", "DOL=CO", "DOU=CO", "EAG=CO", "ELB=CO", "ELP=CO", "FRE=CO", "GAR=CO",
+      "GIL=CO", "GRA=CO", "GUN=CO", "HIN=CO", "HUE=CO", "JAC=CO", "JEF=CO", "KIC=CO",
+      "KIO=CO", "LAA=CO", "LAK=CO", "LAP=CO", "LAR=CO", "LIN=CO", "LOG=CO", "MES=CO",
+      "MIN=CO", "MOF=CO", "MON=CO", "MOR=CO", "MOT=CO", "OTE=CO", "OUR=CO", "PAR=CO",
+      "PHI=CO", "PIT=CO", "PRO=CO", "PUE=CO", "RIB=CO", "RIG=CO", "ROU=CO", "SAG=CO",
+      "SAJ=CO", "SAM=CO", "SED=CO", "SUM=CO", "TEL=CO", "WAS=CO", "WEL=CO", "YUM=CO"
+    ],
+    "dx": ["DX"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "provinces", "district", "home", "dx"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "pointsPerQso": 2,
+  "bands": ["80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bonuses": [
+    {
+      "name": "County a mobile or portable made 15 contacts from",
+      "value": 500,
+      "most": 64
+    }
+  ],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "2",
+      "start": "1400",
+      "hours": 14
+    }
+  ]
+}

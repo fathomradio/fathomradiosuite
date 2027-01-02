@@ -1,0 +1,179 @@
+{
+  "id": "NV-QSO-PARTY",
+  "name": "Nevada QSO Party",
+  "rules": "Nevada QSO Party rules for 2027",
+  "exchange": ["RS or RST", "county, or section or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, section or DX",
+      "or": [
+        {
+          "kind": "section",
+          "also": ["DX"]
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Nevada",
+  "lists": {
+    "counties": [
+      "NVCAR", "NVCHU", "NVCLA", "NVDOU", "NVELK", "NVESM", "NVEUR", "NVHUM", "NVLAN",
+      "NVLIN", "NVLYO", "NVMIN", "NVNYE", "NVPER", "NVSTO", "NVWAS", "NVWHI"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["sections"],
+      "name": "section",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "most": 20,
+      "when": {
+        "sent": ["counties"],
+        "bands": ["160M"],
+        "not": {
+          "received": ["counties", "sections"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "most": 20,
+      "when": {
+        "sent": ["counties"],
+        "bands": ["80M"],
+        "not": {
+          "received": ["counties", "sections"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "most": 20,
+      "when": {
+        "sent": ["counties"],
+        "bands": ["40M"],
+        "not": {
+          "received": ["counties", "sections"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "most": 20,
+      "when": {
+        "sent": ["counties"],
+        "bands": ["20M"],
+        "not": {
+          "received": ["counties", "sections"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "most": 20,
+      "when": {
+        "sent": ["counties"],
+        "bands": ["15M"],
+        "not": {
+          "received": ["counties", "sections"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "most": 20,
+      "when": {
+        "sent": ["counties"],
+        "bands": ["10M"],
+        "not": {
+          "received": ["counties", "sections"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "most": 20,
+      "when": {
+        "sent": ["counties"],
+        "bands": ["6M", "2M", "1.25M", "70CM", "33CM", "23CM"],
+        "not": {
+          "received": ["counties", "sections"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "scoring": [
+    {
+      "when": {
+        "any": [
+          {
+            "bands": ["6M", "2M", "1.25M", "70CM", "33CM", "23CM"]
+          },
+          {
+            "satellite": true
+          }
+        ]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "modes": ["PH"]
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "bandsAsOne": ["6M", "2M", "1.25M", "70CM", "33CM", "23CM"],
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM", "23CM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "notModes": [
+    "FT8", "FT4", "JT65", "JT9", "JT6M", "MSK144", "Q65", "FST4", "FST4W", "JS8", "WSPR"
+  ],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "2",
+      "start": "0300",
+      "hours": 42
+    }
+  ]
+}

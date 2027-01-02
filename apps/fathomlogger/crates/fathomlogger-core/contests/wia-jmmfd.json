@@ -1,0 +1,67 @@
+{
+  "id": "WIA-JMMFD",
+  "name": "John Moyle Memorial Field Day",
+  "rules": "WIA rules for 2026",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "points": {
+    "PH": 1,
+    "CW": 2
+  },
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band-mode-slot",
+      "name": "prefix of VK, ZL and P2",
+      "when": {
+        "theirs": ["VK", "ZL", "P2"]
+      }
+    }
+  ],
+  "sums": [
+    {
+      "bands": ["160M", "80M", "40M", "20M", "15M", "10M"]
+    },
+    {
+      "bands": [
+        "6M", "2M", "70CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM",
+        "2.5MM", "2MM", "1MM"
+      ]
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 180,
+  "slotStart": "0100",
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "70CM", "23CM", "13CM", "9CM",
+    "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "mine": ["VK", "ZL", "P2"]
+    },
+    {
+      "theirs": ["VK", "ZL", "P2"]
+    }
+  ],
+  "countsNote": "a station outside Australia, New Zealand and Papua New Guinea needs one of them",
+  "serialPerBand": ["TWO", "UNLIMITED"],
+  "stretch": {
+    "name": "Entry of six hours",
+    "hours": 6
+  },
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "3",
+      "start": "0100",
+      "hours": 24
+    }
+  ]
+}

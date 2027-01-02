@@ -1,0 +1,76 @@
+{
+  "id": "EA-MAJESTAD-CW",
+  "name": "King of Spain Contest, CW",
+  "rules": "URE rules for 2026",
+  "exchange": ["RST", "province from Spain, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["provinces_ea", "office"],
+      "name": "province or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "provinces_ea": [
+      "AV", "BU", "C", "LE", "LO", "LU", "O", "OU", "P", "PO", "S", "SA", "SG", "SO", "VA",
+      "ZA", "BI", "HU", "NA", "SS", "TE", "VI", "Z", "B", "GI", "L", "T", "BA", "CC", "CR",
+      "CU", "GU", "M", "TO", "A", "AB", "CS", "MU", "V", "IB", "AL", "CA", "CO", "GR", "H",
+      "J", "MA", "SE", "GC", "TF", "CE", "ML"
+    ],
+    "office": ["SMR"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["EA", "EA6", "EA8", "EA9"],
+        "theirs": ["EA", "EA6", "EA8", "EA9"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirs": ["EA", "EA6", "EA8", "EA9"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["provinces_ea", "office"],
+      "name": "Spanish province",
+      "when": {
+        "theirs": ["EA", "EA6", "EA8", "EA9"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["EA", "EA6", "EA8", "EA9"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "3",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

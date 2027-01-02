@@ -1,0 +1,162 @@
+{
+  "id": "VT-QSO-PARTY",
+  "name": "Vermont QSO Party",
+  "rules": "Vermont QSO Party rules for 2027",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        },
+        {
+          "kind": "grid"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"],
+      "bands": [
+        "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "23CM",
+        "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+      ]
+    },
+    {
+      "received": ["counties"],
+      "bands": [
+        "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "23CM",
+        "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+      ]
+    },
+    {
+      "modes": ["DG"],
+      "received": ["vermont"]
+    },
+    {
+      "modes": ["DG"],
+      "sent": ["vermont"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Vermont, and 30, 17 and 12 m are for FT8 and FT4",
+  "lists": {
+    "counties": [
+      "ADD", "BEN", "CAL", "CHI", "ESS", "FRA", "GRA", "LAM", "ORA", "ORL", "RUT", "WAS",
+      "WNH", "WNS"
+    ],
+    "district": ["DC=MD"],
+    "home": [
+      "ADD=VT", "BEN=VT", "CAL=VT", "CHI=VT", "ESS=VT", "FRA=VT", "GRA=VT", "LAM=VT",
+      "ORA=VT", "ORL=VT", "RUT=VT", "WAS=VT", "WNH=VT", "WNS=VT"
+    ],
+    "vermont": ["FN32", "FN33", "FN34", "FN35", "FN44"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "provinces", "district", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties", "vermont"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "mode",
+      "when": {
+        "sent": ["counties", "vermont"],
+        "not": {
+          "any": [
+            {
+              "theirs": ["K", "KL", "KH6", "VE"]
+            },
+            {
+              "modes": ["DG"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "call",
+      "per": "mode",
+      "name": "club station",
+      "when": {
+        "calls": ["W1NVT"]
+      }
+    },
+    {
+      "kind": "grid",
+      "per": "contest",
+      "name": "grid squares",
+      "group": 3,
+      "when": {
+        "sent": ["counties", "vermont"],
+        "modes": ["DG"]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["vermont"],
+      "name": "grid square",
+      "when": {
+        "modes": ["DG"],
+        "not": {
+          "sent": ["counties", "vermont"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "FM": 1,
+    "RY": 2,
+    "DG": 2,
+    "CW": 3
+  },
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "30M", "17M", "12M", "6M", "2M", "1.25M",
+    "70CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "cabrilloModes": {
+    "FM": "PH"
+  },
+  "power": [
+    {
+      "name": "More than 150 watts",
+      "value": 1
+    },
+    {
+      "name": "More than 5 and up to 150 watts",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "5 watts or less",
+      "value": 2
+    }
+  ],
+  "dates": [
+    {
+      "month": 2,
+      "saturday": "1",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

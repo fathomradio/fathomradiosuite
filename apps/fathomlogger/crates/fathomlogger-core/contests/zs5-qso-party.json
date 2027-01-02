@@ -1,0 +1,78 @@
+{
+  "id": "ZS5-QSO-PARTY",
+  "name": "ZS5 QSO Party",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS(T)", "town in one word from ZS5, or else province or country"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["home", "others"],
+      "name": "town, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "home": ["KN"],
+    "others": [
+      "EC", "FS", "GP", "LP", "MP", "NC", "NW", "WC", "AO", "AQ", "BW", "CD", "KM", "LS",
+      "MG", "MI", "MW", "MU", "MZ", "NA", "SC", "SZ", "TZ", "ZM", "ZW"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["ZS5HAM", "ZS5D", "ZS5HAC", "ZS5ZLB", "ZS5PMB", "ZS5NAK"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "not": {
+          "any": [
+            {
+              "sent": ["others"]
+            },
+            {
+              "received": ["others"]
+            }
+          ]
+        }
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "not": {
+          "sent": ["others"]
+        }
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "not": {
+          "received": ["others"]
+        }
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-07-04",
+      "start": "1400",
+      "hours": 1
+    }
+  ]
+}

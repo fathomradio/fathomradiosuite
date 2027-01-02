@@ -1,0 +1,48 @@
+{
+  "id": "AMSAT-FIELD-DAY",
+  "name": "AMSAT Field Day",
+  "rules": "AMSAT Field Day 2026 rules",
+  "exchange": ["class", "section"],
+  "parts": [
+    {
+      "kind": "class",
+      "letters": "ABCDEF"
+    },
+    {
+      "kind": "section",
+      "also": ["DX"]
+    }
+  ],
+  "report": false,
+  "points": {
+    "CW": 3,
+    "PH": 1,
+    "DG": 3
+  },
+  "dupe": "satellite",
+  "counts": [
+    {
+      "satellite": true
+    }
+  ],
+  "countsNote": "only a contact through a satellite counts",
+  "stretch": {
+    "name": "Class A or B that began to set up before 1800 UTC on Saturday",
+    "hours": 24
+  },
+  "bonuses": [
+    {
+      "name": "Field Day greetings and pictures sent to or copied from a satellite",
+      "value": 3,
+      "most": 99
+    }
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "4",
+      "start": "1800",
+      "hours": 27
+    }
+  ]
+}

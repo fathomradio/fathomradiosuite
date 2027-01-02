@@ -1,0 +1,35 @@
+{
+  "id": "SPRING-SPRINT-MICROWAVE",
+  "name": "Spring Sprint, 902 MHz and up",
+  "rules": "Central States VHF Society rules for 2027",
+  "exchange": ["grid square of six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "rover": true,
+  "theirPlace": ["grid"],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "nearest",
+        "six": true,
+        "least": 1
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "dates": [
+    {
+      "date": "2027-05-01",
+      "start": "1200",
+      "hours": 9
+    }
+  ]
+}

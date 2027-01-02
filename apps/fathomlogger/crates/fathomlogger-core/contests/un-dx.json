@@ -1,0 +1,72 @@
+{
+  "id": "UN-DX",
+  "name": "UN DX Contest",
+  "rules": "UN DX rules for 2026",
+  "exchange": ["RS or RST", "KDA district from Kazakhstan, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["kda"],
+      "name": "KDA district or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "kda": [
+      "A#", "B#", "C#", "D#", "E#", "F#", "G#", "H#", "I#", "J#", "K#", "L#", "M#", "N#",
+      "O#", "P#", "Q#", "R#", "S#", "T#", "U#", "V#", "W#", "X#", "Y#", "Z#"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "theirs": ["UN"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["kda"],
+      "name": "KDA district",
+      "when": {
+        "theirs": ["UN"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-05-16",
+      "start": "0600",
+      "hours": 15
+    }
+  ]
+}

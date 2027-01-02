@@ -1,0 +1,92 @@
+{
+  "id": "NJ-QSO-PARTY",
+  "name": "New Jersey QSO Party",
+  "rules": "New Jersey QSO Party rules for 2026, revision 0.5",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["canada"],
+          "name": "province"
+        },
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in New Jersey",
+  "lists": {
+    "counties": [
+      "ATLA", "BERG", "BURL", "CAPE", "CMDN", "CUMB", "ESSE", "GLOU", "HUDS", "HUNT",
+      "MERC", "MIDD", "MONM", "MORR", "OCEA", "PASS", "SALE", "SOME", "SUSS", "UNIO", "WRRN"
+    ],
+    "dx": ["DX"],
+    "canada": [
+      "AB", "BC", "MB", "NB", "NF", "NL=NF", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "canada", "dx"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties", "states", "canada"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 2
+  },
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "cabrillo": "NJ-QSO-Party",
+  "power": [
+    {
+      "name": "High power",
+      "value": 1
+    },
+    {
+      "name": "Low power",
+      "value": 2
+    },
+    {
+      "name": "QRP",
+      "value": 4
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-09-12",
+      "start": "1400",
+      "hours": 12
+    }
+  ]
+}

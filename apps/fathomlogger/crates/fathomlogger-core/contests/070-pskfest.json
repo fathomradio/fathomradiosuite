@@ -1,0 +1,45 @@
+{
+  "id": "070-PSKFEST",
+  "name": "PODXS 070 Club PSKFest",
+  "rules": "PODXS 070 Club rules, read in December 2026",
+  "exchange": ["state, province or country"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "modes": ["DG"],
+  "onlyModes": ["PSK", "PSK31", "BPSK31"],
+  "notModes": [
+    "PSK10", "PSK63", "PSK63F", "PSK125", "PSK250", "PSK500", "PSK1000", "BPSK63", "QPSK31",
+    "QPSK63", "QPSK125", "QPSK250", "QPSK500"
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "dates": [
+    {
+      "date": "2027-01-02",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

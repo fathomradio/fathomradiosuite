@@ -1,0 +1,76 @@
+{
+  "id": "FT-CHALLENGE",
+  "name": "FT Challenge",
+  "rules": "RTTYops rules for 2026",
+  "exchange": [
+    "signal report",
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid",
+      "or": [
+        {
+          "kind": "list",
+          "list": [
+            "none"
+          ]
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "none": [
+      "ZZ00"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": [
+          "none"
+        ]
+      },
+      "points": 1
+    },
+    {
+      "distance": {
+        "perKm": 3000,
+        "base": 1
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "field",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "onlyModes": [
+    "FT8",
+    "FT4"
+  ],
+  "offMinutes": 31,
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "1",
+      "start": "1800",
+      "hours": 30
+    }
+  ]
+}

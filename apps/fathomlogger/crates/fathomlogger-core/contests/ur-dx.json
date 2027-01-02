@@ -1,0 +1,75 @@
+{
+  "id": "UR-DX",
+  "name": "Ukrainian DX Contest",
+  "rules": "UCC rules for 2021, cancelled until the war ends",
+  "exchange": ["RS(T)", "oblast in Ukraine, or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["oblasts"],
+      "name": "oblast or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "oblasts": [
+      "CH", "CN", "CR", "DN", "DO", "HA", "HE", "HM", "IF", "KI", "KO", "KR", "KV", "LU",
+      "LV", "NI", "OD", "PO", "RI", "SL", "SU", "TE", "VI", "VO", "ZA", "ZH", "ZP"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "theirs": ["UR"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "band"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["oblasts"],
+      "name": "oblast",
+      "when": {
+        "theirs": ["UR"],
+        "not": {
+          "mine": ["UR"]
+        }
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "dates": [
+    {
+      "date": "2021-11-06",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "id": "NA-SPRINT-RTTY",
+  "name": "North American Sprint, RTTY",
+  "rules": "NCJ rules for 2027",
+  "exchange": [
+    "serial number",
+    "name",
+    "state, province or country"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "location",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "myContinents": [
+        "NA"
+      ]
+    },
+    {
+      "theirContinents": [
+        "NA"
+      ]
+    },
+    {
+      "mine": [
+        "KH6"
+      ]
+    },
+    {
+      "theirs": [
+        "KH6"
+      ]
+    }
+  ],
+  "countsNote": "one of the two stations must be in North America",
+  "bands": [
+    "80M",
+    "40M",
+    "20M"
+  ],
+  "modes": [
+    "RY"
+  ],
+  "dates": [
+    {
+      "date": "2027-03-14",
+      "start": "0000",
+      "hours": 4
+    },
+    {
+      "date": "2027-09-19",
+      "start": "0000",
+      "hours": 4
+    }
+  ]
+}

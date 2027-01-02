@@ -1,0 +1,104 @@
+{
+  "id": "USI-QSO-PARTY",
+  "name": "U.S. Islands QSO Party",
+  "rules": "USI rules for 2026",
+  "exchange": ["RS or RST", "state or DX", "island number from islands"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["states", "dx", "islands"],
+      "name": "state, island number or DX"
+    },
+    {
+      "kind": "list",
+      "list": ["islands"],
+      "name": "island number",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "dx": ["DX"],
+    "islands": [
+      "AL#", "AL#L", "AL#R", "AL#S", "ALNEW", "AK#", "AK#L", "AK#R", "AK#S", "AKNEW", "AZ#",
+      "AZ#L", "AZ#R", "AZ#S", "AZNEW", "AR#", "AR#L", "AR#R", "AR#S", "ARNEW", "CA#",
+      "CA#L", "CA#R", "CA#S", "CANEW", "CO#", "CO#L", "CO#R", "CO#S", "CONEW", "CT#",
+      "CT#L", "CT#R", "CT#S", "CTNEW", "DE#", "DE#L", "DE#R", "DE#S", "DENEW", "FL#",
+      "FL#L", "FL#R", "FL#S", "FLNEW", "GA#", "GA#L", "GA#R", "GA#S", "GANEW", "HI#",
+      "HI#L", "HI#R", "HI#S", "HINEW", "ID#", "ID#L", "ID#R", "ID#S", "IDNEW", "IL#",
+      "IL#L", "IL#R", "IL#S", "ILNEW", "IN#", "IN#L", "IN#R", "IN#S", "INNEW", "IA#",
+      "IA#L", "IA#R", "IA#S", "IANEW", "KS#", "KS#L", "KS#R", "KS#S", "KSNEW", "KY#",
+      "KY#L", "KY#R", "KY#S", "KYNEW", "LA#", "LA#L", "LA#R", "LA#S", "LANEW", "ME#",
+      "ME#L", "ME#R", "ME#S", "MENEW", "MD#", "MD#L", "MD#R", "MD#S", "MDNEW", "MA#",
+      "MA#L", "MA#R", "MA#S", "MANEW", "MI#", "MI#L", "MI#R", "MI#S", "MINEW", "MN#",
+      "MN#L", "MN#R", "MN#S", "MNNEW", "MS#", "MS#L", "MS#R", "MS#S", "MSNEW", "MO#",
+      "MO#L", "MO#R", "MO#S", "MONEW", "MT#", "MT#L", "MT#R", "MT#S", "MTNEW", "NE#",
+      "NE#L", "NE#R", "NE#S", "NENEW", "NV#", "NV#L", "NV#R", "NV#S", "NVNEW", "NH#",
+      "NH#L", "NH#R", "NH#S", "NHNEW", "NJ#", "NJ#L", "NJ#R", "NJ#S", "NJNEW", "NM#",
+      "NM#L", "NM#R", "NM#S", "NMNEW", "NY#", "NY#L", "NY#R", "NY#S", "NYNEW", "NC#",
+      "NC#L", "NC#R", "NC#S", "NCNEW", "ND#", "ND#L", "ND#R", "ND#S", "NDNEW", "OH#",
+      "OH#L", "OH#R", "OH#S", "OHNEW", "OK#", "OK#L", "OK#R", "OK#S", "OKNEW", "OR#",
+      "OR#L", "OR#R", "OR#S", "ORNEW", "PA#", "PA#L", "PA#R", "PA#S", "PANEW", "RI#",
+      "RI#L", "RI#R", "RI#S", "RINEW", "SC#", "SC#L", "SC#R", "SC#S", "SCNEW", "SD#",
+      "SD#L", "SD#R", "SD#S", "SDNEW", "TN#", "TN#L", "TN#R", "TN#S", "TNNEW", "TX#",
+      "TX#L", "TX#R", "TX#S", "TXNEW", "UT#", "UT#L", "UT#R", "UT#S", "UTNEW", "VT#",
+      "VT#L", "VT#R", "VT#S", "VTNEW", "VA#", "VA#L", "VA#R", "VA#S", "VANEW", "WA#",
+      "WA#L", "WA#R", "WA#S", "WANEW", "WV#", "WV#L", "WV#R", "WV#S", "WVNEW", "WI#",
+      "WI#L", "WI#R", "WI#S", "WINEW", "WY#", "WY#L", "WY#R", "WY#S", "WYNEW", "DC#",
+      "DC#L", "DC#R", "DC#S", "DCNEW", "AS#", "AS#L", "AS#R", "AS#S", "ASNEW", "GU#",
+      "GU#L", "GU#R", "GU#S", "GUNEW", "NI#", "NI#L", "NI#R", "NI#S", "NINEW", "PR#",
+      "PR#L", "PR#R", "PR#S", "PRNEW", "VI#", "VI#L", "VI#R", "VI#S", "VINEW", "OI#",
+      "OI#L", "OI#R", "OI#S", "OINEW"
+    ]
+  },
+  "counts": [
+    {
+      "sent": ["islands"]
+    },
+    {
+      "received": ["islands"]
+    }
+  ],
+  "countsNote": "only contacts with an island count",
+  "scoring": [
+    {
+      "when": {
+        "received": ["islands"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "modes": ["PH"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states"],
+      "name": "state"
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["islands"],
+      "name": "island"
+    }
+  ],
+  "threeModes": true,
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW", "PH", "RY", "DG"],
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "last-full",
+      "start": "1200",
+      "hours": 15
+    }
+  ]
+}

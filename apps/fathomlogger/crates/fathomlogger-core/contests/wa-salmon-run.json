@@ -1,0 +1,99 @@
+{
+  "id": "WA-QSO-PARTY",
+  "name": "Washington State Salmon Run",
+  "rules": "Salmon Run rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Washington",
+  "lists": {
+    "counties": [
+      "ADA", "ASO", "BEN", "CHE", "CLAL", "CLAR", "COL", "COW", "DOU", "FER", "FRA", "GAR",
+      "GRAN", "GRAY", "ISL", "JEFF", "KING", "KITS", "KITT", "KLI", "LEW", "LIN", "MAS",
+      "OKA", "PAC", "PEND", "PIE", "SAN", "SKAG", "SKAM", "SNO", "SPO", "STE", "THU", "WAH",
+      "WAL", "WHA", "WHI", "YAK"
+    ],
+    "district": ["DC=MD"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "district"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      },
+      "most": 10
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "cabrillo": "WA-SALMON-RUN",
+  "points": {
+    "PH": 2,
+    "CW": 3
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": ["W7DX"],
+      "points": 500,
+      "per": "mode"
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0700",
+        "until": "1600"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "3",
+      "start": "1600",
+      "hours": 32
+    }
+  ]
+}

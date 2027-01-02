@@ -1,0 +1,70 @@
+{
+  "id": "OK-DX-RTTY",
+  "name": "OK DX RTTY Contest",
+  "rules": "Czech Radio Club rules for 2026",
+  "exchange": ["RST", "CQ zone"],
+  "parts": [
+    {
+      "kind": "zone"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["80M", "40M"],
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["80M", "40M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "Czech station",
+      "when": {
+        "theirs": ["OK"],
+        "not": {
+          "mine": ["OK"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "bandChanges": [
+    {
+      "categories": [],
+      "minutesOnBand": 5
+    }
+  ],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "3",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

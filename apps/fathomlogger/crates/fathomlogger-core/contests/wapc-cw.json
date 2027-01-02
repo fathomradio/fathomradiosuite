@@ -1,0 +1,204 @@
+{
+  "id": "WAPC-CW",
+  "name": "Worked All China Provinces Contest (WAPC), CW",
+  "rules": "Mulan DX Club rules for 2026",
+  "exchange": ["RST", "serial number, or province from China"],
+  "parts": [
+    {
+      "kind": "serial",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["chinese-provinces"],
+          "name": "Chinese province"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "chinese-provinces": [
+      "BJ", "FJ", "YN", "TJ", "JX", "XZ", "HE", "SD", "SN", "SX", "HA", "GS", "NM", "HB",
+      "QH", "LN", "HN", "NX", "JL", "GD", "XJ", "HL", "GX", "TW", "SH", "HI", "HK", "JS",
+      "CQ", "MO", "ZJ", "SC", "AH", "GZ"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "bands": ["80M"],
+        "atSea": true
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "bands": ["80M"],
+        "mine": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"],
+        "theirContinents": ["AS"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["80M"],
+        "mine": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "bands": ["80M"],
+        "theirs": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"],
+        "continent": "same"
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "bands": ["80M"],
+        "theirs": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"]
+      },
+      "points": 24
+    },
+    {
+      "when": {
+        "bands": ["80M"],
+        "continent": "same"
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["80M"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "bands": ["40M", "10M"],
+        "atSea": true
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["40M", "10M"],
+        "mine": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"],
+        "theirContinents": ["AS"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["40M", "10M"],
+        "mine": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "bands": ["40M", "10M"],
+        "theirs": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"],
+        "continent": "same"
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["40M", "10M"],
+        "theirs": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "bands": ["40M", "10M"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["40M", "10M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "bands": ["20M", "15M"],
+        "atSea": true
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["20M", "15M"],
+        "mine": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"],
+        "theirContinents": ["AS"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["20M", "15M"],
+        "mine": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["20M", "15M"],
+        "theirs": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["20M", "15M"],
+        "theirs": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "bands": ["20M", "15M"],
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["20M", "15M"]
+      },
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["chinese-provinces"],
+      "name": "Chinese province",
+      "when": {
+        "theirs": ["BY", "VR", "XX9", "BV", "BV9P", "BS7"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "1",
+      "start": "0600",
+      "hours": 24
+    }
+  ]
+}

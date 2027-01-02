@@ -1,0 +1,71 @@
+{
+  "id": "UBA-SPRING-6M",
+  "name": "UBA Spring Contest, 6 m",
+  "rules": "UBA rules for 2026",
+  "exchange": ["RS or RST", "serial number", "UBA section from Belgium"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["uba", "nonmember"],
+      "name": "UBA section",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "uba": [
+      "AAA", "ACC", "ALT", "ARA", "ARC", "ATH", "ATO", "BDX", "BLW", "BRC", "BSE", "BTS",
+      "BXE", "CDZ", "CLR", "CPN", "CRD", "DNZ", "DRC", "DST", "EKO", "ERA", "GBN", "GBX",
+      "GDV", "GNT", "GTM", "HAC", "HCC", "HOB", "HRT", "IPR", "KSD", "KTK", "LGE", "LIR",
+      "LLV", "LUS", "LVN", "MCL", "MLB", "MNS", "MTT", "MWV", "NBT", "NLB", "NMR", "NNV",
+      "NOK", "NOL", "OBR", "ODE", "ONZ", "ORA", "OSA", "OSB", "OST", "PHI", "RAC", "RAF",
+      "RAM", "RAT", "RBO", "RCA", "RCN", "REM", "RST", "RSX", "SNW", "TLS", "TOR", "TRA",
+      "TRC", "TWS", "UBA", "VHF", "WLD", "WRA", "WRC", "WTO", "ZLB", "ZLZ", "ZTM"
+    ],
+    "nonmember": ["XXX"]
+  },
+  "pointsPerQso": 3,
+  "counts": [
+    {
+      "mine": ["ON"]
+    },
+    {
+      "theirs": ["ON"]
+    }
+  ],
+  "countsNote": "stations outside Belgium work only Belgium",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["uba", "nonmember"],
+      "name": "UBA section",
+      "when": {
+        "theirs": ["ON"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "mine": ["ON"],
+        "not": {
+          "theirs": ["ON"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["6M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-03-15",
+      "start": "0700",
+      "hours": 4
+    }
+  ]
+}

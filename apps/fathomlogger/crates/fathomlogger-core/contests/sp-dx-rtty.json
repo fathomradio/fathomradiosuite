@@ -1,0 +1,75 @@
+{
+  "id": "SP-DX-RTTY",
+  "name": "SP DX RTTY Contest",
+  "rules": "PK RVG rules for 2026",
+  "exchange": ["RST", "poviat from Poland, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["letters"],
+      "name": "poviat of two letters, or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 5
+    },
+    {
+      "points": 10
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "poviat",
+      "when": {
+        "theirs": ["SP"]
+      }
+    },
+    {
+      "kind": "continent",
+      "per": "contest",
+      "factor": true
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "counts": [
+    {
+      "not": {
+        "theirs": ["UA", "UA2", "UA9", "EU"]
+      }
+    }
+  ],
+  "countsNote": "contacts with Russia and Belarus do not count",
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "4",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

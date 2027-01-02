@@ -1,0 +1,18 @@
+[package]
+name = "fathomlogger-screens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Shows the map and the spot list on other screens of a private network"
+readme = "../../README.md"
+
+# No station, rig, log or IPC crate here: a screen gives no way to a radio or
+# to the log.
+[dependencies]
+fathom-pairing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

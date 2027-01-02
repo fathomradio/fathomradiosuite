@@ -1,0 +1,57 @@
+{
+  "id": "FIRAC-VHF",
+  "name": "FIRAC VHF Contest",
+  "rules": "FIRAC VHF edition 2021, calendar checked December 2026",
+  "exchange": ["RS(T)", "serial number", "locator", "FIRAC for a member"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "list",
+      "list": ["member"],
+      "optional": true,
+      "name": "FIRAC"
+    }
+  ],
+  "lists": {
+    "member": ["FIRAC"]
+  },
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "when": {
+        "received": ["member"]
+      }
+    }
+  ],
+  "edi": true,
+  "dupe": "band",
+  "bands": ["2M"],
+  "onlyModes": ["SSB", "USB", "LSB"],
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 3,
+      "months": [
+        6
+      ],
+      "start": "1200",
+      "hours": 5
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "WIA-AUSTRALIA-DAY",
+  "name": "WIA Australia Day Contest",
+  "rules": "WIA rules, read in December 2026",
+  "exchange": ["RS or RST", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "least": 1
+      }
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["VK"]
+    },
+    {
+      "theirs": ["VK"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Australia",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "dates": [
+    {
+      "month": 1,
+      "day": 25,
+      "start": "2200",
+      "hours": 12
+    }
+  ],
+  "modes": ["CW", "PH"],
+  "threeModes": true
+}

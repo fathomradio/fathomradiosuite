@@ -1,0 +1,55 @@
+{
+  "id": "LABRE-RS-DIGI",
+  "name": "LABRE-RS Digi Contest",
+  "rules": "LABRE-RS rules for 2027",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "theirs": [
+          "PY"
+        ],
+        "areas": [
+          "3"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "field",
+      "per": "band"
+    }
+  ],
+  "dupe": "band-adif",
+  "bands": [
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "onlyModes": [
+    "FT8",
+    "FT4"
+  ],
+  "dates": [
+    {
+      "date": "2027-02-07",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "id": "CME",
+  "name": "Spanish Municipalities Contest",
+  "rules": "URE rules for 2026",
+  "exchange": ["RS", "municipality number from Spain, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["hq"],
+      "name": "municipality number, HQ or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "hq": ["HQ"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["number", "hq"],
+      "name": "municipality",
+      "when": {
+        "theirs": ["EA", "EA6", "EA8", "EA9"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "2300",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0500"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

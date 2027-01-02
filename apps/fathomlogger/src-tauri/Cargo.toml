@@ -1,0 +1,66 @@
+[package]
+name = "fathomlogger-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "FathomLogger desktop shell for Windows, macOS and Linux"
+license = "GPL-2.0-or-later"
+publish = false
+
+# Outside the engine workspace, like FathomCW's shell: `cargo test --workspace`
+# stays free of the WebView toolchain.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+getrandom = "0.4"
+# The system's own TLS and certificate list. HRDLOG.net's server offers only
+# cipher suites that rustls leaves out, and no crate that carries a certificate
+# list of its own (CDLA license) is pulled in.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# The sound cards, for listening and replay. Needs ALSA's headers on Linux.
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+# The log for diagnosis.
+fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathomlogger-core = { path = "../crates/fathomlogger-core" }
+fathomlogger-db = { path = "../crates/fathomlogger-db" }
+fathomlogger-adif = { path = "../crates/fathomlogger-adif" }
+fathomlogger-live = { path = "../crates/fathomlogger-live" }
+fathomlogger-screens = { path = "../crates/fathomlogger-screens" }
+fathomlogger-ipc = { path = "../crates/fathomlogger-ipc" }
+fathomlogger-spots = { path = "../crates/fathomlogger-spots" }
+fathomlogger-awards = { path = "../crates/fathomlogger-awards" }
+fathomlogger-sync = { path = "../crates/fathomlogger-sync" }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.23"
+# Club Log packs its list of users.
+flate2 = "1"
+# The radar picture of NOAA is one.
+png = "0.18"
+# The pieces of the street map that are kept.
+rusqlite = { version = "0.44", features = ["bundled"] }
+sha2 = "0.11"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+# Downloads a version, checks its signature and installs it, with the system's
+# own TLS. The page may not use it.
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["native-tls"] }
+tauri-plugin-window-state = "2"
+
+# A picture of the window. The other systems have their own way for it.
+[target.'cfg(target_os = "linux")'.dependencies]
+cairo-rs = { version = "0.22", features = ["png"] }
+webkit2gtk = "3.1"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

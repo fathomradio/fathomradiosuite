@@ -1,0 +1,84 @@
+{
+  "id": "IN-QSO-PARTY",
+  "name": "Indiana QSO Party",
+  "rules": "Indiana QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties", "outside", "provinces"],
+      "name": "county, state, province or DX"
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Indiana",
+  "lists": {
+    "counties": [
+      "INADA", "INALL", "INBAR", "INBEN", "INBLA", "INBOO", "INBRO", "INCAR", "INCAS",
+      "INCLR", "INCLY", "INCLI", "INCRA", "INDAV", "INDEA", "INDEC", "INDEK", "INDEL",
+      "INDUB", "INELK", "INFAY", "INFLO", "INFOU", "INFRA", "INFUL", "INGIB", "INGRA",
+      "INGRE", "INHAM", "INHAN", "INHAR", "INHND", "INHNR", "INHOW", "INHUN", "INJAC",
+      "INJAS", "INJAY", "INJEF", "INJEN", "INJOH", "INKNO", "INKOS", "INLAG", "INLAK",
+      "INLAP", "INLAW", "INMAD", "INMRN", "INMRS", "INMRT", "INMIA", "INMNR", "INMNT",
+      "INMOR", "INNEW", "INNOB", "INOHI", "INORA", "INOWE", "INPAR", "INPER", "INPIK",
+      "INPOR", "INPOS", "INPUL", "INPUT", "INRAN", "INRIP", "INRUS", "INSCO", "INSHE",
+      "INSPE", "INSTA", "INSTE", "INSTJ", "INSUL", "INSWI", "INTPP", "INTPT", "INUNI",
+      "INVAN", "INVER", "INVIG", "INWAB", "INWRN", "INWRK", "INWAS", "INWAY", "INWEL",
+      "INWHT", "INWHL"
+    ],
+    "outside": [
+      "DX", "DC", "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID",
+      "IL", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE",
+      "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD",
+      "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"
+    ],
+    "others": [
+      "DC=MD", "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL",
+      "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV",
+      "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN",
+      "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["others", "provinces"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 2,
+    "PH": 2
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "1",
+      "start": "1500",
+      "hours": 12
+    }
+  ]
+}

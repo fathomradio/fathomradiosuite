@@ -1,0 +1,52 @@
+{
+  "id": "RSGB-VHF-FIXED",
+  "name": "RSGB VHF Fixed Station Contest",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["6M", "4M", "2M", "70CM", "23CM"],
+  "dates": [
+    {
+      "date": "2027-07-03",
+      "start": "1400",
+      "hours": 24
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"],
+  "serialPerBand": ["ALL"],
+  "counts": [
+    {
+      "bands": ["4M"],
+      "hours": [
+        {
+          "from": "0800",
+          "until": "1400"
+        }
+      ]
+    },
+    {
+      "bands": ["6M", "2M", "70CM", "23CM"]
+    }
+  ],
+  "countsNote": "4 m is from 0800 to 1400 UTC on Sunday"
+}

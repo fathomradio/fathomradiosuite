@@ -1,0 +1,72 @@
+{
+  "id": "NA-SPRINT-CW",
+  "name": "North American Sprint, CW",
+  "rules": "NCJ rules for 2027",
+  "exchange": [
+    "serial number",
+    "name",
+    "state, province or country"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "location",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "myContinents": [
+        "NA"
+      ]
+    },
+    {
+      "theirContinents": [
+        "NA"
+      ]
+    },
+    {
+      "mine": [
+        "KH6"
+      ]
+    },
+    {
+      "theirs": [
+        "KH6"
+      ]
+    }
+  ],
+  "countsNote": "one of the two stations must be in North America",
+  "bands": [
+    "80M",
+    "40M",
+    "20M"
+  ],
+  "modes": [
+    "CW"
+  ],
+  "dates": [
+    {
+      "date": "2027-02-07",
+      "start": "0000",
+      "hours": 4
+    },
+    {
+      "date": "2027-09-12",
+      "start": "0000",
+      "hours": 4
+    }
+  ]
+}

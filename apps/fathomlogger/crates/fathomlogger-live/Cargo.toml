@@ -1,0 +1,23 @@
+[package]
+name = "fathomlogger-live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Live exchange of a club log between computers on a private network"
+readme = "../../README.md"
+
+# No station, rig or IPC crate here: joining a log gives no way to a radio.
+[dependencies]
+fathom-pairing = { workspace = true }
+fathomlogger-core = { workspace = true }
+ring = "0.17.14"
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+fathomlogger-adif = { workspace = true }
+fathomlogger-db = { workspace = true }
+
+[lints]
+workspace = true

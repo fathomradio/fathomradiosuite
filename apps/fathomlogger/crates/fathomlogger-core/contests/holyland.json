@@ -1,0 +1,106 @@
+{
+  "id": "HOLYLAND",
+  "name": "World Wide Holyland Contest",
+  "rules": "IARC rules for 2027",
+  "exchange": ["RS or RST", "serial number, or area from Israel"],
+  "parts": [
+    {
+      "kind": "serial",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["letters"],
+          "name": "area"
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "mine": ["4X"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "mine": ["4X"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "theirs": ["4X"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 4
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "area",
+      "when": {
+        "theirs": ["4X"],
+        "not": {
+          "mine": ["4X"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["letters"],
+      "name": "area",
+      "when": {
+        "mine": ["4X"],
+        "theirs": ["4X"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "3",
+      "days": -1,
+      "start": "2100",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "ASIA-RUS-CHAMP",
+  "name": "Championship of the Asiatic Part of Russia",
+  "rules": "SRR rules for 2026, date of 2027",
+  "exchange": ["tens of degrees of latitude and longitude with the serial number, such as 69001"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "place and serial number, such as 69001"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "points": 5,
+      "tens": true
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 120,
+  "slotStart": "1300",
+  "bands": ["160M", "80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-01-16",
+      "start": "1300",
+      "hours": 4
+    }
+  ]
+}

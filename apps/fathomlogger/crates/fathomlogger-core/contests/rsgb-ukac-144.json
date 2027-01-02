@@ -1,0 +1,77 @@
+{
+  "id": "RSGB-UKAC-144",
+  "name": "RSGB UK Activity Contest, 144 MHz",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["2M"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 1,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "2000",
+      "hours": 2,
+      "minutes": 30
+    },
+    {
+      "weekday": "tuesday",
+      "week": 1,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1900",
+      "hours": 2,
+      "minutes": 30
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"],
+  "counts": [
+    {
+      "mine": ["G", "GM", "GM/s", "GW", "GI", "GJ", "GU", "GD"]
+    },
+    {
+      "theirs": ["G", "GM", "GM/s", "GW", "GI", "GJ", "GU", "GD"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in the UK, the Channel Islands or the Isle of Man"
+}

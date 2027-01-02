@@ -1,0 +1,196 @@
+{
+  "id": "DU3MY",
+  "name": "DU3MY Memorial Contest",
+  "rules": "DX3H rules of 20 June 2026",
+  "exchange": ["RS or RST", "ZIP code, or 0000 from abroad"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "ZIP code"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["6M"],
+        "modes": ["FM"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "bands": ["6M"]
+      },
+      "points": 7
+    },
+    {
+      "when": {
+        "bands": ["2M"],
+        "modes": ["FM"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["2M"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["70CM"],
+        "modes": ["FM"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "bands": ["70CM"]
+      },
+      "points": 7
+    },
+    {
+      "when": {
+        "bands": ["40M"],
+        "modes": ["FM"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["40M"]
+      },
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["number"],
+      "name": "ZIP code",
+      "when": {
+        "theirs": ["DU"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix DU",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["DU"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix DV",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["DV"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix DW",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["DW"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix DX",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["DX"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix DY",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["DY"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix DZ",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["DZ"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix 4D",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["4D"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix 4E",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["4E"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix 4F",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["4F"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix 4G",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["4G"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix 4H",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["4H"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "prefix 4I",
+      "when": {
+        "theirs": ["DU"],
+        "prefixes": ["4I"]
+      }
+    }
+  ],
+  "bands": ["40M", "6M", "2M", "70CM"],
+  "modes": ["CW", "PH", "FM"],
+  "onlyModes": ["CW", "SSB", "USB", "LSB", "FM"],
+  "dates": [
+    {
+      "date": "2026-08-22",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

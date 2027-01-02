@@ -1,0 +1,66 @@
+{
+  "id": "070-ST-PATS-DAY",
+  "name": "PODXS 070 Club St. Patrick's Day Contest",
+  "rules": "PODXS 070 Club rules, read in December 2026",
+  "exchange": ["state, province or country"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "modes": ["DG"],
+  "onlyModes": ["PSK", "PSK31", "BPSK31"],
+  "notModes": [
+    "PSK10", "PSK63", "PSK63F", "PSK125", "PSK250", "PSK500", "PSK1000", "BPSK63", "QPSK31",
+    "QPSK63", "QPSK125", "QPSK250", "QPSK500"
+  ],
+  "report": false,
+  "lists": {
+    "district": ["DC=MD"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "district"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "bonuses": [
+    {
+      "name": "First letters of the suffixes spell ERIN",
+      "value": 100,
+      "most": 1
+    },
+    {
+      "name": "They spell BRAGH",
+      "value": 100,
+      "most": 1
+    },
+    {
+      "name": "They spell ERIN GO BRAGH, besides the two above",
+      "value": 300,
+      "most": 1
+    }
+  ],
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "3",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

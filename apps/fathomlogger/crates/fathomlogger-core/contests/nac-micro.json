@@ -1,0 +1,185 @@
+{
+  "id": "NAC-MICRO",
+  "name": "Nordic Activity Contest, microwaves",
+  "rules": "SSA rules for the Nordic Activity Contest, read in December 2026",
+  "exchange": ["RS(T)", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["13CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 4
+      }
+    },
+    {
+      "when": {
+        "bands": ["9CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 9
+      }
+    },
+    {
+      "when": {
+        "bands": ["6CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 16
+      }
+    },
+    {
+      "when": {
+        "bands": ["3CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 25
+      }
+    },
+    {
+      "when": {
+        "bands": ["1.25CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 36
+      }
+    },
+    {
+      "when": {
+        "bands": ["6MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 49
+      }
+    },
+    {
+      "when": {
+        "bands": ["4MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 64
+      }
+    },
+    {
+      "when": {
+        "bands": ["2.5MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 81
+      }
+    },
+    {
+      "when": {
+        "bands": ["2MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 100
+      }
+    },
+    {
+      "when": {
+        "bands": ["1MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000,
+        "times": 121
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500,
+      "name": "square"
+    }
+  ],
+  "bands": ["13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 4,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1800",
+      "hours": 4
+    },
+    {
+      "weekday": "tuesday",
+      "week": 4,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

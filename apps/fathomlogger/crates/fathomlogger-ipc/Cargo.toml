@@ -1,0 +1,23 @@
+[package]
+name = "fathomlogger-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Suite event bus and a WSJT-X UDP codec for third-party loggers"
+readme = "../../README.md"
+
+[dependencies]
+fathom-ipc.workspace = true
+fathomlogger-core.workspace = true
+fathomlogger-adif.workspace = true
+
+[dev-dependencies]
+fathomlogger-db.workspace = true
+# The real station and its fake rigctld, at the same foundation commit as
+# fathom-ipc, for the end-to-end test.
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+
+[lints]
+workspace = true

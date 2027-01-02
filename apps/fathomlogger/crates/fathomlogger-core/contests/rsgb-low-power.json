@@ -1,0 +1,70 @@
+{
+  "id": "RSGB-LOW-POWER",
+  "name": "RSGB International QRP Contest",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RS or RST", "serial number", "power, such as 5W, 1W5 or QRO"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["qrp", "qro"],
+      "name": "power such as 5W, 1W5 or QRO",
+      "optional": true,
+      "blank": "---"
+    }
+  ],
+  "lists": {
+    "qrp": [
+      "0W0", "0W1", "0W2", "0W3", "0W4", "0W5", "0W6", "0W7", "0W8", "0W9", "1W", "1W0",
+      "1W1", "1W2", "1W3", "1W4", "1W5", "1W6", "1W7", "1W8", "1W9", "2W", "2W0", "2W1",
+      "2W2", "2W3", "2W4", "2W5", "2W6", "2W7", "2W8", "2W9", "3W", "3W0", "3W1", "3W2",
+      "3W3", "3W4", "3W5", "3W6", "3W7", "3W8", "3W9", "4W", "4W0", "4W1", "4W2", "4W3",
+      "4W4", "4W5", "4W6", "4W7", "4W8", "4W9", "5W", "5W0", "5W1", "5W2", "5W3", "5W4",
+      "5W5", "5W6", "5W7", "5W8", "5W9", "6W", "6W0", "6W1", "6W2", "6W3", "6W4", "6W5",
+      "6W6", "6W7", "6W8", "6W9", "7W", "7W0", "7W1", "7W2", "7W3", "7W4", "7W5", "7W6",
+      "7W7", "7W8", "7W9", "8W", "8W0", "8W1", "8W2", "8W3", "8W4", "8W5", "8W6", "8W7",
+      "8W8", "8W9", "9W", "9W0", "9W1", "9W2", "9W3", "9W4", "9W5", "9W6", "9W7", "9W8",
+      "9W9", "10W"
+    ],
+    "qro": ["QRO"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["qrp"],
+        "portable": true
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "received": ["qrp"]
+      },
+      "points": 10
+    },
+    {
+      "points": 5
+    }
+  ],
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "1200",
+        "until": "1300"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-07-18",
+      "start": "0900",
+      "hours": 7
+    }
+  ]
+}

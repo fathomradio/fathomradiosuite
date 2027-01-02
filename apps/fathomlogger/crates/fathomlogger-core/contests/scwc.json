@@ -1,0 +1,54 @@
+{
+  "id": "SCWC",
+  "name": "Serbian CW Club Short Wave Contest",
+  "rules": "SCWC rules, read in December 2026",
+  "exchange": ["RST", "serial number, or M and the member number"],
+  "parts": [
+    {
+      "kind": "serial",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["member"]
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "member": ["M#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 9
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "slot",
+      "list": ["member"],
+      "name": "member"
+    }
+  ],
+  "slotMinutes": 30,
+  "dupe": "band",
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "friday",
+      "week": 3,
+      "months": [
+        3
+      ],
+      "start": "1700",
+      "hours": 2
+    }
+  ]
+}

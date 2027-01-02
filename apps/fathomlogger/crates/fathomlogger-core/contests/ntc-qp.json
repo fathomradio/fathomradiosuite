@@ -1,0 +1,150 @@
+{
+  "id": "NTC-QP",
+  "name": "NTC QSO Party",
+  "rules": "NTC rules for 2027",
+  "exchange": ["RST", "name", "NTC member number, or NM"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["members", "nm"],
+      "name": "member number or NM"
+    }
+  ],
+  "lists": {
+    "members": ["#"],
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "theirs": ["PA"],
+        "months": [
+          2
+        ],
+        "calls": ["PF6NTC", "PG6NTC", "PI4NTC"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "theirs": ["PA"],
+        "months": [
+          2
+        ],
+        "received": ["members"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "theirs": ["PA"],
+        "months": [
+          2
+        ]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirs": ["DL"],
+        "months": [
+          4
+        ],
+        "calls": ["PF6NTC", "PG6NTC", "PI4NTC"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "theirs": ["DL"],
+        "months": [
+          4
+        ],
+        "received": ["members"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "theirs": ["DL"],
+        "months": [
+          4
+        ]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "not": {
+          "theirs": ["PA"]
+        },
+        "months": [
+          10
+        ],
+        "calls": ["PF6NTC", "PG6NTC", "PI4NTC"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "not": {
+          "theirs": ["PA"]
+        },
+        "months": [
+          10
+        ],
+        "received": ["members"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "not": {
+          "theirs": ["PA"]
+        },
+        "months": [
+          10
+        ]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["nm"],
+        "months": [
+          6
+        ]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "calls": ["PF6NTC", "PG6NTC", "PI4NTC"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "thursday",
+      "week": 3,
+      "start": "1900",
+      "hours": 1
+    }
+  ]
+}

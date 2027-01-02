@@ -1,0 +1,55 @@
+{
+  "id": "AFRICA-FT4-DX",
+  "name": "Africa FT4 DX Contest",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["report", "grid square"],
+  "parts": [
+    {
+      "kind": "grid",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "myContinents": ["AF"],
+        "theirContinents": ["AF"],
+        "country": "other"
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "theirContinents": ["AF"]
+      },
+      "points": 4
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "myContinents": ["AF"]
+    },
+    {
+      "theirContinents": ["AF"]
+    }
+  ],
+  "countsNote": "stations outside Africa work only stations in Africa",
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M"],
+  "onlyModes": ["FT4"],
+  "dates": [
+    {
+      "date": "2027-04-10",
+      "start": "1500",
+      "hours": 3
+    },
+    {
+      "date": "2027-09-11",
+      "start": "1500",
+      "hours": 3
+    }
+  ]
+}

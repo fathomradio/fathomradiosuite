@@ -1,0 +1,68 @@
+{
+  "id": "WW-DIGI",
+  "name": "World Wide Digi DX Contest",
+  "rules": "WW Digi rules for 2026",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 3000,
+        "base": 1
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "field",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "onlyModes": [
+    "FT8",
+    "FT4"
+  ],
+  "bandChanges": [
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "ONE"
+      ],
+      "perHour": 8
+    },
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "TWO"
+      ],
+      "perHour": 8
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-08-29",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

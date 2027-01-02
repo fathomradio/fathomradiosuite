@@ -1,0 +1,113 @@
+{
+  "id": "KS-QSO-PARTY",
+  "name": "Kansas QSO Party",
+  "rules": "Kansas QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "name": "county, state, province or DX",
+      "list": ["counties", "outside", "provinces"]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Kansas",
+  "lists": {
+    "counties": [
+      "ALL", "AND", "ATC", "BAR", "BOU", "BRO", "BRT", "BUT", "CHE", "CHS", "CHT", "CHY",
+      "CLK", "CLO", "CLY", "COF", "COM", "COW", "CRA", "DEC", "DIC", "DON", "DOU", "EDW",
+      "ELK", "ELL", "ELS", "FIN", "FOR", "FRA", "GEA", "GLY", "GOV", "GRE", "GRM", "GRT",
+      "GRY", "HAM", "HAS", "HOG", "HPR", "HVY", "JAC", "JEF", "JEW", "JOH", "KEA", "KIN",
+      "KIO", "LAB", "LAN", "LCN", "LEA", "LIN", "LOG", "LYO", "MCP", "MEA", "MGY", "MIA",
+      "MIT", "MOR", "MRN", "MSH", "MTN", "NEM", "NEO", "NES", "NOR", "OSA", "OSB", "OTT",
+      "PAW", "PHI", "POT", "PRA", "RAW", "REN", "REP", "RIC", "RIL", "ROO", "RSL", "RUS",
+      "SAL", "SCO", "SED", "SEW", "SHA", "SHE", "SMI", "SMN", "STA", "STE", "STN", "SUM",
+      "THO", "TRE", "WAB", "WAL", "WAS", "WIC", "WIL", "WOO", "WYA"
+    ],
+    "outside": [
+      "DX", "DC=MD", "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI",
+      "ID", "IL", "IN", "IA", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT",
+      "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+      "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"
+    ],
+    "home": [
+      "ALL=KS", "AND=KS", "ATC=KS", "BAR=KS", "BOU=KS", "BRO=KS", "BRT=KS", "BUT=KS",
+      "CHE=KS", "CHS=KS", "CHT=KS", "CHY=KS", "CLK=KS", "CLO=KS", "CLY=KS", "COF=KS",
+      "COM=KS", "COW=KS", "CRA=KS", "DEC=KS", "DIC=KS", "DON=KS", "DOU=KS", "EDW=KS",
+      "ELK=KS", "ELL=KS", "ELS=KS", "FIN=KS", "FOR=KS", "FRA=KS", "GEA=KS", "GLY=KS",
+      "GOV=KS", "GRE=KS", "GRM=KS", "GRT=KS", "GRY=KS", "HAM=KS", "HAS=KS", "HOG=KS",
+      "HPR=KS", "HVY=KS", "JAC=KS", "JEF=KS", "JEW=KS", "JOH=KS", "KEA=KS", "KIN=KS",
+      "KIO=KS", "LAB=KS", "LAN=KS", "LCN=KS", "LEA=KS", "LIN=KS", "LOG=KS", "LYO=KS",
+      "MCP=KS", "MEA=KS", "MGY=KS", "MIA=KS", "MIT=KS", "MOR=KS", "MRN=KS", "MSH=KS",
+      "MTN=KS", "NEM=KS", "NEO=KS", "NES=KS", "NOR=KS", "OSA=KS", "OSB=KS", "OTT=KS",
+      "PAW=KS", "PHI=KS", "POT=KS", "PRA=KS", "RAW=KS", "REN=KS", "REP=KS", "RIC=KS",
+      "RIL=KS", "ROO=KS", "RSL=KS", "RUS=KS", "SAL=KS", "SCO=KS", "SED=KS", "SEW=KS",
+      "SHA=KS", "SHE=KS", "SMI=KS", "SMN=KS", "STA=KS", "STE=KS", "STN=KS", "SUM=KS",
+      "THO=KS", "TRE=KS", "WAB=KS", "WAL=KS", "WAS=KS", "WIC=KS", "WIL=KS", "WOO=KS",
+      "WYA=KS"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["outside", "provinces", "home"],
+      "name": "state, province or DX",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 3,
+    "PH": 2,
+    "RY": 3
+  },
+  "bands": ["80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW", "PH", "RY"],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0200",
+        "until": "1400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "last-full",
+      "start": "1400",
+      "hours": 30
+    }
+  ],
+  "onlyModes": ["CW", "SSB", "USB", "LSB", "AM", "RTTY"],
+  "bonusStations": [
+    {
+      "calls": ["KS0KS"],
+      "points": 100
+    }
+  ]
+}

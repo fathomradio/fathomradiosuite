@@ -1,0 +1,33 @@
+{
+  "id": "ISTRA-OPEN",
+  "name": "Istra Open Contest",
+  "rules": "rules for 2026",
+  "exchange": ["RS(T)", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "slot",
+      "when": {
+        "exchange": "other"
+      }
+    }
+  ],
+  "slotMinutes": 30,
+  "dupe": "band",
+  "bands": ["40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-05-24",
+      "start": "1300",
+      "hours": 2
+    }
+  ]
+}

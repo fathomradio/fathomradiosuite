@@ -1,0 +1,132 @@
+{
+  "id": "ARRL-SCR",
+  "name": "ARRL School Club Roundup",
+  "rules": "ARRL rules, dates for 2027",
+  "exchange": [
+    "RS or RST",
+    "class (I, C or S)",
+    "state, province or DX"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "class"
+      ],
+      "name": "class: I, C or S"
+    },
+    {
+      "kind": "location"
+    }
+  ],
+  "lists": {
+    "class": [
+      "I",
+      "C",
+      "S"
+    ],
+    "club": [
+      "C"
+    ],
+    "school": [
+      "S"
+    ]
+  },
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 2
+  },
+  "threeModes": true,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": [
+        "states",
+        "provinces",
+        "dc"
+      ],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": [
+            "K",
+            "KL",
+            "KH6",
+            "VE"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "club",
+      "worth": 2,
+      "when": {
+        "received": [
+          "club"
+        ]
+      }
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "school",
+      "worth": 5,
+      "when": {
+        "received": [
+          "school"
+        ]
+      }
+    }
+  ],
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M",
+    "6M",
+    "2M",
+    "1.25M",
+    "70CM",
+    "33CM",
+    "23CM",
+    "13CM",
+    "9CM",
+    "6CM",
+    "3CM",
+    "1.25CM",
+    "6MM",
+    "4MM",
+    "2.5MM",
+    "2MM",
+    "1MM"
+  ],
+  "offMinutes": 11,
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-02-08",
+      "start": "1300",
+      "hours": 107
+    },
+    {
+      "date": "2027-10-18",
+      "start": "1300",
+      "hours": 107
+    }
+  ]
+}

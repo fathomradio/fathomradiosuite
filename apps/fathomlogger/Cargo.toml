@@ -1,0 +1,49 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fathomlogger-core",
+    "crates/fathomlogger-adif",
+    "crates/fathomlogger-db",
+    "crates/fathomlogger-awards",
+    "crates/fathomlogger-spots",
+    "crates/fathomlogger-sync",
+    "crates/fathomlogger-ipc",
+    "crates/fathomlogger-live",
+    "crates/fathomlogger-screens",
+    "crates/fathomlogger-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+repository = "https://github.com/fathomradio/fathomlogger"
+readme = "README.md"
+
+[workspace.dependencies]
+fathom-adif = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathom-pairing = { git = "https://github.com/fathomradio/fathom", rev = "2f4fd97fc8b08f4f9e591948685821805fe3e93b" }
+fathomlogger-core = { path = "crates/fathomlogger-core" }
+fathomlogger-adif = { path = "crates/fathomlogger-adif" }
+fathomlogger-db = { path = "crates/fathomlogger-db" }
+fathomlogger-awards = { path = "crates/fathomlogger-awards" }
+fathomlogger-spots = { path = "crates/fathomlogger-spots" }
+fathomlogger-sync = { path = "crates/fathomlogger-sync" }
+fathomlogger-live = { path = "crates/fathomlogger-live" }
+fathomlogger-ipc = { path = "crates/fathomlogger-ipc" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 2

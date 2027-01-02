@@ -1,0 +1,65 @@
+{
+  "id": "WWA",
+  "name": "World Wide Award",
+  "rules": "rules for January 2027, with the stations named on 26 December 2026",
+  "exchange": ["report"],
+  "parts": [],
+  "counts": [
+    {
+      "calls": [
+        "3B8WWA", "4M5A", "4M5DX", "8A1WWA", "9M2WWA", "9M4WWA", "9M8WWA", "A43WWA",
+        "A91WWA", "BA3RA", "BA4OP", "BA7CK", "BH9CA", "BI4SSB", "BY0AB", "BY1RX", "BY2AA",
+        "BY4DX", "BY5EA", "BY6SX", "BY8GA", "CB4WWA", "CV1WWA", "D4Z", "DA0WWA", "DU0WWA",
+        "E2WWA", "EG2WWA", "EG3WWA", "EG5WWA", "EG6WWA", "EG7WWA", "EG8WWA", "EM0WWA",
+        "FR4KM", "GB2WWA", "GB4WWA", "GB6WWA", "GB8WWA", "GB9WWA", "HB9WWA", "HI0WWA",
+        "HI3WWA", "HI4WWA", "HI5WWA", "HI6WWA", "HI7WWA", "HI8WWA", "HI9WWA", "II0WWA",
+        "II1WWA", "II2WWA", "II3WWA", "II4WWA", "II5WWA", "II6WWA", "II7WWA", "II8WWA",
+        "II9WWA", "IR0AWW", "IR0WWA", "IR1WWA", "IR3WWA", "KP4WWA", "LA1WWA", "LA2WWA",
+        "LA5WWA", "LZ0WWA", "N1W", "N4W", "N7W", "N8W", "N9W", "OH5WWA", "OL7WWA",
+        "OP0WWA", "OP5WWA", "PA6WWA", "PD27WWA", "PF27WWA", "RU0LL", "RW1F", "SB9WWA",
+        "SC9WWA", "SK3WWA", "SN0WWA", "SN1WWA", "SN2WWA", "SN3WWA", "SN4WWA", "SN5WWA",
+        "SN6WWA", "SN7WWA", "SX27W", "TM1WWA", "TM5WWA", "TM9WWA", "UP7WWA", "VE6WWA",
+        "VE9WWA", "YO0WWA", "YT5WWA"
+      ]
+    },
+    {
+      "endings": ["WWA"]
+    }
+  ],
+  "countsNote": "only the special stations of the award count",
+  "scoring": [
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "modes": ["PH"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "onlyModes": ["FT8", "FT4", "FT2"]
+      },
+      "points": 2
+    },
+    {
+      "points": 5
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 1440,
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-01-01",
+      "start": "0000",
+      "hours": 744
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "id": "INORC",
+  "name": "INORC Contest",
+  "rules": "INORC rules for 2026",
+  "exchange": ["RST", "club code and member number, or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["letters"],
+      "name": "member number such as IN661, or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "received": ["letters"]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "naval station",
+      "when": {
+        "received": ["letters"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "id": "RF-CUP-SSB",
+  "name": "Cup of Russia, SSB",
+  "rules": "Cup of Russia rules for 2027",
+  "exchange": ["serial number", "grid square"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "nearer": 2000500
+      },
+      "points": 35
+    },
+    {
+      "when": {
+        "nearer": 3000500
+      },
+      "points": 38
+    },
+    {
+      "when": {
+        "nearer": 4000500
+      },
+      "points": 42
+    },
+    {
+      "when": {
+        "nearer": 5000500
+      },
+      "points": 47
+    },
+    {
+      "when": {
+        "nearer": 6000500
+      },
+      "points": 52
+    },
+    {
+      "when": {
+        "nearer": 7000500
+      },
+      "points": 57
+    },
+    {
+      "points": 62
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "field",
+      "per": "band",
+      "bonus": 100,
+      "name": "grid field"
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 1440,
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1700",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-01-02",
+      "start": "1300",
+      "hours": 19
+    }
+  ]
+}

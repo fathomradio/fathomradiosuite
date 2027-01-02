@@ -1,0 +1,103 @@
+{
+  "id": "LABRE-DX",
+  "name": "LABRE DX Contest",
+  "rules": "LABRE DX rules for 2026",
+  "exchange": ["RS or RST", "state from Brazil, HQ from LABRE stations, continent from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["estados", "hq", "continents"],
+      "name": "Brazilian state, HQ or continent"
+    }
+  ],
+  "lists": {
+    "estados": [
+      "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "FN", "GO", "MA", "MT", "MS", "MG",
+      "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"
+    ],
+    "hq": ["HQ"],
+    "continents": ["AF", "AN", "AS", "EU", "OC", "NA", "SA"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "country": "same",
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 6
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["estados"],
+      "name": "Brazilian state"
+    },
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "LABRE station",
+      "when": {
+        "received": ["hq"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "offMinutes": 60,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 36
+    }
+  ],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "perHour": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 7,
+      "saturday": "3",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

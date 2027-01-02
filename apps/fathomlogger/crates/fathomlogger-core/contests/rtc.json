@@ -1,0 +1,54 @@
+{
+  "id": "RTC",
+  "name": "Real Time Contest (RTC)",
+  "rules": "RTC rules, read in December 2026",
+  "exchange": ["serial number", "grid square"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "nearer": 2000000
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "nearer": 4000000
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "nearer": 8000000
+      },
+      "points": 3
+    },
+    {
+      "points": 4
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-11-01",
+      "start": "1600",
+      "hours": 4
+    }
+  ]
+}

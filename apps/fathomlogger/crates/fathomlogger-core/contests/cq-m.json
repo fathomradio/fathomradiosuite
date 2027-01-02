@@ -1,0 +1,70 @@
+{
+  "id": "CQ-M",
+  "name": "CQ-M International DX Contest",
+  "rules": "SRR rules for 2026, date of 2027",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "myContinents": ["EU", "AS"],
+        "theirContinents": ["EU", "AS"]
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "R-150-S country",
+      "regions": {
+        "UA": ["russian-republics"],
+        "UA9": ["russian-republics"],
+        "UA2": ["russian-republics"],
+        "TA1": ["european-turkey"],
+        "IG9": ["pantelleria"],
+        "VK": ["tasmania"],
+        "SM": ["gotland"]
+      }
+    }
+  ],
+  "lists": {
+    "russian-republics": [
+      "0E=SL", "0F=SL", "0O=BU", "0Q=YA", "0W=HA", "0Y=TU", "1I=KO", "1N=KL", "2F=KA",
+      "2K=KA", "4S=MR", "4T=MR", "4U=MD", "4W=UD", "6E=KC", "6I=KM", "6J=SO", "6K=RK",
+      "6O=DO", "6P=CN", "6Q=IN", "6W=DA", "6X=KB", "6Y=AD", "6Z=LU", "7E=KC", "7I=KM",
+      "7J=SO", "7K=RK", "7O=DO", "7P=CN", "7Q=IN", "7W=DA", "7X=KB", "7Y=AD", "7Z=LU",
+      "8W=BA", "8X=KO", "9W=BA", "9X=KO", "9Z=GA"
+    ],
+    "european-turkey": ["1=TA1"],
+    "pantelleria": ["9=IG9"],
+    "tasmania": ["7=VK7"],
+    "gotland": ["1=SM1"]
+  },
+  "dupe": "band-mode",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

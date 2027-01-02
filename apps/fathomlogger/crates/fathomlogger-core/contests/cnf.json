@@ -1,0 +1,62 @@
+{
+  "id": "CNF",
+  "name": "Concurso Nacional de Fonía",
+  "rules": "Radio Club Sevilla rules for 2027",
+  "exchange": ["RS", "province"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["provinces_ea"],
+      "name": "province"
+    }
+  ],
+  "lists": {
+    "provinces_ea": [
+      "AV", "BU", "C", "LE", "LO", "LU", "O", "OU", "P", "PO", "S", "SA", "SG", "SO", "VA",
+      "ZA", "BI", "HU", "NA", "SS", "TE", "VI", "Z", "B", "GI", "L", "T", "BA", "CC", "CR",
+      "CU", "GU", "M", "TO", "A", "AB", "CS", "MU", "V", "IB", "AL", "CA", "CO", "GR", "H",
+      "J", "MA", "SE", "GC", "TF", "CE", "ML"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["provinces_ea"],
+      "name": "province"
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "district"
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 1440,
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "theirs": ["EA", "EA6", "EA8", "EA9"]
+    }
+  ],
+  "countsNote": "only Spanish stations count",
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0500"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "2",
+      "start": "1300",
+      "hours": 24
+    }
+  ]
+}

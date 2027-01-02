@@ -1,0 +1,60 @@
+{
+  "id": "DARC-BBC",
+  "name": "Brandenburg-Berlin Contest, 2 m and 70 cm",
+  "rules": "DARC rules for 2026",
+  "exchange": ["RS or RST", "DOK or NM from Germany, serial number from others"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "DOK, NM or serial number"
+    }
+  ],
+  "lists": {
+    "bb": [
+      "D#", "Y#", "Z20", "Z86", "Z94", "BLN", "BRA", "DVD", "DVY", "NOTD", "NOTY", "YLD",
+      "YLY"
+    ],
+    "nm": ["NM"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "DOK",
+      "when": {
+        "sent": ["bb"],
+        "theirs": ["DL"],
+        "not": {
+          "received": ["nm"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["bb"],
+      "name": "DOK of Berlin or Brandenburg",
+      "when": {
+        "not": {
+          "sent": ["bb"]
+        }
+      }
+    }
+  ],
+  "pointsPerQso": 3,
+  "dupe": "band",
+  "bands": ["2M", "70CM"],
+  "modes": ["CW", "PH", "FM"],
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 1,
+      "months": [
+        12
+      ],
+      "start": "1300",
+      "hours": 2
+    }
+  ]
+}

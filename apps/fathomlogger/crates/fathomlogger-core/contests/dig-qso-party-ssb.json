@@ -1,0 +1,84 @@
+{
+  "id": "DIG-QSO-PARTY-SSB",
+  "name": "DIG QSO Party, SSB",
+  "rules": "DIG rules of 2025",
+  "exchange": ["RS or RST", "member number from DIG members"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "name": "DIG member number",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "members": ["#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "DIG member",
+      "when": {
+        "received": ["members"]
+      }
+    },
+    {
+      "kind": "country",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "bands": ["20M", "15M", "10M"],
+      "hours": [
+        {
+          "from": "1200",
+          "until": "1700"
+        }
+      ]
+    },
+    {
+      "bands": ["80M"],
+      "hours": [
+        {
+          "from": "0700",
+          "until": "0900"
+        }
+      ]
+    },
+    {
+      "bands": ["40M"],
+      "hours": [
+        {
+          "from": "0900",
+          "until": "1100"
+        }
+      ]
+    }
+  ],
+  "countsNote": "20, 15 and 10 m count from 1200 to 1700 UTC on Saturday, 80 m from 0700 to 0900 and 40 m from 0900 to 1100 on Sunday",
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 23
+    }
+  ]
+}

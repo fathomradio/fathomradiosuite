@@ -1,0 +1,42 @@
+{
+  "id": "OMAC",
+  "name": "OM Activity Contest",
+  "rules": "SZR rules in force from 1 July 2024, read in December 2026",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["OM", "OK"],
+      "theirs": ["OM", "OK"]
+    }
+  ],
+  "countsNote": "only Slovak and Czech stations take part",
+  "pointsPerQso": 1,
+  "secondMode": 1,
+  "multipliers": [
+    {
+      "kind": "last-character",
+      "per": "contest",
+      "name": "last letter",
+      "own": true
+    }
+  ],
+  "mostMultipliers": 26,
+  "dupe": "band-mode",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "local": true,
+      "weekday": "saturday",
+      "week": 2,
+      "start": "0600",
+      "hours": 2
+    }
+  ]
+}

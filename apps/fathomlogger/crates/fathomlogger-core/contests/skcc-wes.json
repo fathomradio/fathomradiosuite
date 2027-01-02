@@ -1,0 +1,83 @@
+{
+  "id": "SKCC-WES",
+  "name": "SKCC Weekend Sprintathon (WES)",
+  "rules": "SKCC rules, read in December 2026",
+  "exchange": ["RST", "state, province or country", "name", "SKCC number or NONE"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "word",
+      "name": "SKCC number or NONE"
+    }
+  ],
+  "lists": {
+    "centurion": ["#C"],
+    "tribune": ["#T"],
+    "senator": ["#S"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW"],
+  "bonusStations": [
+    {
+      "received": ["centurion"],
+      "points": 5
+    },
+    {
+      "received": ["tribune"],
+      "points": 10
+    },
+    {
+      "received": ["senator"],
+      "points": 15
+    },
+    {
+      "calls": ["KS1KCC"],
+      "points": 25,
+      "per": "band"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Points of the month's theme",
+      "value": 1,
+      "most": 10000
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 2,
+      "start": "1200",
+      "hours": 36
+    }
+  ]
+}

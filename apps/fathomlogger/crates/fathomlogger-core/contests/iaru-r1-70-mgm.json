@@ -1,0 +1,46 @@
+{
+  "id": "IARU-R1-70-MGM",
+  "name": "IARU Region 1 70 MHz MGM Contest",
+  "rules": "IARU Region 1 VHF rules, General Conference 2023",
+  "exchange": ["report", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "nearer": 1
+      },
+      "points": 50
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "bands": ["4M"],
+  "modes": ["DG", "RY"],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "3",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

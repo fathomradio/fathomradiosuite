@@ -1,0 +1,77 @@
+{
+  "id": "CBNR",
+  "name": "Riachuelo Naval Battle Contest (CBNR)",
+  "rules": "CBNR rules for 2026",
+  "exchange": ["RS or RST", "state, or YL, QRP or MIL"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["uf", "yl", "qrp", "mil"],
+      "name": "state, YL, QRP or MIL"
+    }
+  ],
+  "lists": {
+    "uf": [
+      "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
+      "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"
+    ],
+    "yl": ["YL"],
+    "qrp": ["QRP"],
+    "mil": ["MIL"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["PY1BJN"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "received": ["mil"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "received": ["yl"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "received": ["qrp"]
+      },
+      "points": 3
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["uf"],
+      "name": "Brazilian state"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "Brazilian island or Antarctica",
+      "when": {
+        "theirs": ["PY0F", "PY0S", "PY0T", "CE9"]
+      }
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-06-27",
+      "start": "1800",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "13-COLONIES",
+  "name": "13 Colonies Special Event",
+  "rules": "rules and dates for 2026",
+  "exchange": ["RS(T)", "state, province or country"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "state, province or country",
+      "optional": true
+    }
+  ],
+  "pointsPerQso": 0,
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "colony",
+      "bonus": 1,
+      "when": {
+        "calls": [
+          "K2A", "K2B", "K2C", "K2D", "K2E", "K2F", "K2G", "K2H", "K2I", "K2J", "K2K",
+          "K2L", "K2M"
+        ]
+      }
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "bonus station",
+      "bonus": 1,
+      "when": {
+        "calls": ["WM3PEN", "GB13COL", "TM13COL"]
+      }
+    }
+  ],
+  "counts": [
+    {
+      "calls": [
+        "K2A", "K2B", "K2C", "K2D", "K2E", "K2F", "K2G", "K2H", "K2I", "K2J", "K2K",
+        "K2L", "K2M", "WM3PEN", "GB13COL", "TM13COL"
+      ]
+    }
+  ],
+  "countsNote": "only the 13 colonies and the three bonus stations count",
+  "dupe": "band-mode",
+  "bands": ["160M", "80M", "40M", "30M", "20M", "17M", "15M", "12M", "10M", "6M", "2M"],
+  "dates": [
+    {
+      "date": "2026-07-01",
+      "start": "1300",
+      "hours": 159
+    }
+  ]
+}

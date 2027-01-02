@@ -1,0 +1,101 @@
+{
+  "id": "HG-URH-OB",
+  "name": "Hungarian VHF Championship (URH-OB)",
+  "rules": "MRASZ rules, read in December 2026",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "base": 100,
+        "six": true
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "mode",
+      "name": "station"
+    }
+  ],
+  "sums": [
+    {
+      "hours": [
+        {
+          "from": "0800",
+          "until": "0850"
+        }
+      ],
+      "modes": ["PH"]
+    },
+    {
+      "hours": [
+        {
+          "from": "0900",
+          "until": "0950"
+        }
+      ],
+      "modes": ["CW"]
+    },
+    {
+      "hours": [
+        {
+          "from": "1000",
+          "until": "1100"
+        }
+      ]
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 10,
+  "bands": ["2M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "hours": [
+        {
+          "from": "0800",
+          "until": "0850"
+        }
+      ],
+      "modes": ["PH"]
+    },
+    {
+      "hours": [
+        {
+          "from": "0900",
+          "until": "0950"
+        }
+      ],
+      "modes": ["CW"]
+    },
+    {
+      "hours": [
+        {
+          "from": "1000",
+          "until": "1100"
+        }
+      ]
+    }
+  ],
+  "countsNote": "SSB counts from 0800 to 0849 UTC, CW from 0900 to 0949, and both from 1000 to 1059",
+  "edi": true,
+  "dates": [
+    {
+      "month": 7,
+      "saturday": "1",
+      "start": "0800",
+      "hours": 3
+    }
+  ]
+}

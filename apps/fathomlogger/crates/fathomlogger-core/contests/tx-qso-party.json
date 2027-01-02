@@ -1,0 +1,128 @@
+{
+  "id": "TX-QSO-PARTY",
+  "name": "Texas QSO Party",
+  "rules": "Texas QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Texas",
+  "lists": {
+    "counties": [
+      "ANDE", "ANDR", "ANGE", "ARAN", "ARCH", "ARMS", "ATAS", "AUST", "BAIL", "BAND",
+      "BAST", "BAYL", "BEE", "BELL", "BEXA", "BLAN", "BORD", "BOSQ", "BOWI", "BREW", "BRIS",
+      "BROO", "BROW", "BURL", "BURN", "BZIA", "BZOS", "CALD", "CALH", "CALL", "CAMP",
+      "CARS", "CASS", "CAST", "CHAM", "CHER", "CHIL", "CLAY", "CMRN", "COCH", "COKE",
+      "COLE", "COLN", "COLO", "COLW", "COMA", "COML", "CONC", "COOK", "CORY", "COTT",
+      "CRAN", "CROC", "CROS", "CULB", "DALM", "DALS", "DAWS", "DELT", "DENT", "DEWI",
+      "DICK", "DIMM", "DONL", "DSMI", "DUVA", "EAST", "ECTO", "EDWA", "ELLI", "EPAS",
+      "ERAT", "FALL", "FANN", "FAYE", "FBEN", "FISH", "FLOY", "FOAR", "FRAN", "FREE",
+      "FRIO", "GAIN", "GALV", "GARZ", "GILL", "GLAS", "GOLI", "GONZ", "GRAY", "GREG",
+      "GRIM", "GRSN", "GUAD", "HALE", "HALL", "HAMI", "HANS", "HARR", "HART", "HASK",
+      "HAYS", "HDMN", "HEMP", "HEND", "HIDA", "HILL", "HOCK", "HOOD", "HOPK", "HOUS",
+      "HOWA", "HRDN", "HRSN", "HUDS", "HUNT", "HUTC", "IRIO", "JACK", "JASP", "JDAV",
+      "JEFF", "JHOG", "JKSN", "JOHN", "JONE", "JWEL", "KARN", "KAUF", "KEND", "KENT",
+      "KENY", "KERR", "KIMB", "KING", "KINN", "KLEB", "KNOX", "LAMA", "LAMB", "LAMP",
+      "LAVA", "LEE", "LEON", "LIBE", "LIME", "LIPS", "LIVO", "LLAN", "LOVI", "LSAL", "LUBB",
+      "LYNN", "MADI", "MARI", "MART", "MASO", "MATA", "MAVE", "MCUL", "MEDI", "MENA",
+      "MGMY", "MIDL", "MILA", "MILL", "MITC", "MLEN", "MMUL", "MONT", "MOOR", "MORR",
+      "MOTL", "NACO", "NAVA", "NEWT", "NOLA", "NUEC", "OCHI", "OLDH", "ORAN", "PANO",
+      "PARK", "PARM", "PECO", "POLK", "POTT", "PPIN", "PRES", "RAIN", "RAND", "RBSN",
+      "REAG", "REAL", "REEV", "REFU", "ROBE", "ROCK", "RRIV", "RUNN", "RUSK", "SABI",
+      "SAUG", "SCHL", "SCUR", "SHAC", "SHEL", "SHMN", "SJAC", "SMIT", "SOME", "SPAT",
+      "SSAB", "STAR", "STEP", "STER", "STON", "SUTT", "SWIS", "TARR", "TAYL", "TERL",
+      "TERY", "TGRE", "THRO", "TITU", "TRAV", "TRIN", "TYLE", "UPSH", "UPTO", "UVAL",
+      "VICT", "VVER", "VZAN", "WALK", "WALL", "WARD", "WASH", "WEBB", "WHAR", "WHEE",
+      "WICH", "WILB", "WILY", "WINK", "WISE", "WLSN", "WMSN", "WOOD", "YOAK", "YOUN",
+      "ZAPA", "ZAVA"
+    ],
+    "district": ["DC=MD"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "district"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 3,
+    "DG": 3,
+    "PH": 2
+  },
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM", "23CM",
+    "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "bonuses": [
+    {
+      "name": "Five counties of one Texas mobile worked",
+      "value": 500,
+      "most": 100
+    },
+    {
+      "name": "County a Texas mobile made 5 contacts from",
+      "value": 1000,
+      "most": 254
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0200",
+        "until": "1400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "3",
+      "start": "1400",
+      "hours": 30
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "BCC-MS",
+  "name": "Bavarian Contest Club Meteor Scatter Contest",
+  "rules": "BCC MS Contest rules for 2026",
+  "exchange": ["report", "local scoring note L for letter or BCC procedure"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["procedure"],
+      "name": "L for letter or BCC procedure",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "procedure": ["L"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "modes": ["CW"],
+        "received": ["procedure"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "received": ["procedure"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band-mode",
+  "rover": true,
+  "bands": ["2M"],
+  "modes": ["CW", "DG"],
+  "dates": [
+    {
+      "date": "2026-12-11",
+      "start": "2000",
+      "hours": 78
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "id": "URAL-CUP",
+  "name": "Ural Cup",
+  "rules": "SRR rules for 2026, date of 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["2M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 1,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 2,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 4,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["6CM", "3CM", "1.25CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 6,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "serialPerBand": ["ALL"],
+  "bands": ["2M", "70CM", "23CM", "6CM", "3CM", "1.25CM"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-08-07",
+      "start": "1400",
+      "hours": 22
+    }
+  ]
+}

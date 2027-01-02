@@ -1,0 +1,107 @@
+{
+  "id": "HI-QSO-PARTY",
+  "name": "Hawaii QSO Party",
+  "rules": "Hawaii QSO Party rules for 2026",
+  "exchange": ["RS or RST", "district, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "district, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        },
+        {
+          "kind": "grid"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    },
+    {
+      "modes": ["DG"],
+      "received": ["grid"],
+      "any": [
+        {
+          "mine": ["KH6"]
+        },
+        {
+          "theirs": ["KH6"]
+        }
+      ]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Hawaii",
+  "lists": {
+    "counties": [
+      "HIL", "HON", "KAL", "KAU", "KOH", "KON", "LHN", "LNI", "MAU", "MOL", "NII", "PRL",
+      "VOL", "WHN"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "district",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "district",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "dc"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 2,
+    "CW": 3,
+    "DG": 3
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-08-22",
+      "start": "1600",
+      "hours": 36
+    }
+  ]
+}

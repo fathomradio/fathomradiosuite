@@ -1,0 +1,185 @@
+{
+  "id": "ARRL-160",
+  "name": "ARRL 160-Meter Contest",
+  "rules": "ARRL rules, version 1.2b",
+  "exchange": [
+    "RST",
+    "section"
+  ],
+  "parts": [
+    {
+      "kind": "section",
+      "optional": true,
+      "also": [
+        "DX"
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "mine": [
+          "K",
+          "KL",
+          "KH0",
+          "KH1",
+          "KH2",
+          "KH3",
+          "KH4",
+          "KH5",
+          "KH6",
+          "KH7K",
+          "KH8",
+          "KH8/S",
+          "KH9",
+          "KP1",
+          "KP2",
+          "KP4",
+          "KP5",
+          "VE"
+        ],
+        "theirs": [
+          "K",
+          "KL",
+          "KH0",
+          "KH1",
+          "KH2",
+          "KH3",
+          "KH4",
+          "KH5",
+          "KH6",
+          "KH7K",
+          "KH8",
+          "KH8/S",
+          "KH9",
+          "KP1",
+          "KP2",
+          "KP4",
+          "KP5",
+          "VE"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "points": 5
+    }
+  ],
+  "counts": [
+    {
+      "mine": [
+        "K",
+        "KL",
+        "KH0",
+        "KH1",
+        "KH2",
+        "KH3",
+        "KH4",
+        "KH5",
+        "KH6",
+        "KH7K",
+        "KH8",
+        "KH8/S",
+        "KH9",
+        "KP1",
+        "KP2",
+        "KP4",
+        "KP5",
+        "VE"
+      ]
+    },
+    {
+      "theirs": [
+        "K",
+        "KL",
+        "KH0",
+        "KH1",
+        "KH2",
+        "KH3",
+        "KH4",
+        "KH5",
+        "KH6",
+        "KH7K",
+        "KH8",
+        "KH8/S",
+        "KH9",
+        "KP1",
+        "KP2",
+        "KP4",
+        "KP5",
+        "VE"
+      ]
+    }
+  ],
+  "countsNote": "DX stations work only stations in the ARRL and RAC sections",
+  "multipliers": [
+    {
+      "kind": "section",
+      "per": "contest"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "mine": [
+          "K",
+          "KL",
+          "KH0",
+          "KH1",
+          "KH2",
+          "KH3",
+          "KH4",
+          "KH5",
+          "KH6",
+          "KH7K",
+          "KH8",
+          "KH8/S",
+          "KH9",
+          "KP1",
+          "KP2",
+          "KP4",
+          "KP5",
+          "VE"
+        ],
+        "not": {
+          "theirs": [
+            "K",
+            "KL",
+            "KH0",
+            "KH1",
+            "KH2",
+            "KH3",
+            "KH4",
+            "KH5",
+            "KH6",
+            "KH7K",
+            "KH8",
+            "KH8/S",
+            "KH9",
+            "KP1",
+            "KP2",
+            "KP4",
+            "KP5",
+            "VE"
+          ]
+        }
+      }
+    }
+  ],
+  "dupe": "contest",
+  "bands": [
+    "160M"
+  ],
+  "modes": [
+    "CW"
+  ],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "1",
+      "start": "2200",
+      "hours": 42,
+      "days": -1
+    }
+  ]
+}

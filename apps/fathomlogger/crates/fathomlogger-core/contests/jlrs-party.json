@@ -1,0 +1,55 @@
+{
+  "id": "JLRS-PARTY",
+  "name": "JLRS Party Contest",
+  "rules": "Japan Ladies Radio Society rules for 2026",
+  "exchange": ["RS(T)", "M for a member, Y for other YL, blank for OM"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["yl"],
+      "optional": true,
+      "name": "M or Y"
+    }
+  ],
+  "lists": {
+    "yl": ["M", "Y"],
+    "member": ["M"]
+  },
+  "counts": [
+    {
+      "sent": ["yl"]
+    },
+    {
+      "received": ["yl"]
+    }
+  ],
+  "countsNote": "one of the two operators must be a YL",
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "sent": ["yl"],
+        "received": ["yl"]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "70CM", "23CM"],
+  "modes": ["PH", "FM", "CW"],
+  "dates": [
+    {
+      "date": "2026-10-04",
+      "start": "0300",
+      "hours": 9
+    }
+  ]
+}

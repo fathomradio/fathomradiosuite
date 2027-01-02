@@ -1,0 +1,61 @@
+{
+  "id": "YLAC-432",
+  "name": "Latvian VHF Activity Contest (YLAC), 432 MHz",
+  "rules": "LRAL rules in force from 2025",
+  "exchange": ["RS(T)", "grid square of four or six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "six": true
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500,
+      "name": "square"
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "bands": ["70CM"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 2,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1800",
+      "hours": 4
+    },
+    {
+      "weekday": "tuesday",
+      "week": 2,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

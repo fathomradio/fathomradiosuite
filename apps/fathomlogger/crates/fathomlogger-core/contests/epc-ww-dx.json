@@ -1,0 +1,128 @@
+{
+  "id": "EPC-WW-DX",
+  "name": "EPC WW DX Contest",
+  "rules": "European PSK Club rules for 2027",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["80M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["80M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["40M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["40M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["20M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["20M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["15M"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["15M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["10M"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["10M"]
+      },
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["DG"],
+  "onlyModes": ["PSK125", "BPSK125"],
+  "serialPerBand": ["UNLIMITED"],
+  "dates": [
+    {
+      "date": "2027-01-30",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2028-01-29",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2029-02-03",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2030-02-02",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2031-02-01",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

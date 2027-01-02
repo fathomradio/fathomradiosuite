@@ -1,0 +1,103 @@
+{
+  "id": "FELD-HELL",
+  "name": "Feld Hell Club Sprint",
+  "rules": "Feld Hell Club general sprint rules, read in December 2026",
+  "exchange": [
+    "RST", "FH number", "state, province or country", "grid square", "QRP when it is so"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["member", "none"],
+      "name": "FH number"
+    },
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "grid",
+      "optional": true
+    },
+    {
+      "kind": "list",
+      "list": ["qrp"],
+      "name": "QRP",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "member": ["FH#", "#"],
+    "none": ["NONUM"],
+    "qrp": ["QRP"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"],
+        "not": {
+          "not": {
+            "received": ["qrp"]
+          }
+        }
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "received": ["qrp"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Bonus points of this month's sprint",
+      "value": 1,
+      "most": 9999
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["DG"],
+  "onlyModes": ["HELL"],
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 3,
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

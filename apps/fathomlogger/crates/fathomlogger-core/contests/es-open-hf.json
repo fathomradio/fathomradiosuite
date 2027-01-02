@@ -1,0 +1,56 @@
+{
+  "id": "ES-OPEN-HF",
+  "name": "Estonian Open HF Championship",
+  "rules": "ERAU rules for 2026",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "multipliers": [
+    {
+      "kind": "area",
+      "per": "band-mode",
+      "name": "Estonian call area",
+      "when": {
+        "theirs": ["ES"],
+        "not": {
+          "area": "same"
+        }
+      }
+    }
+  ],
+  "slotMinutes": 60,
+  "dupe": "band-mode",
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "theirs": ["ES"]
+    },
+    {
+      "mine": ["ES"],
+      "not": {
+        "theirs": ["UA", "UA2", "UA9", "EU"]
+      }
+    }
+  ],
+  "countsNote": "only contacts with Estonia count from abroad, and none with Russia or Belarus",
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 3,
+      "months": [
+        4
+      ],
+      "start": "0500",
+      "hours": 4
+    }
+  ]
+}

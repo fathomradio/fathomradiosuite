@@ -1,0 +1,46 @@
+{
+  "id": "RSGB-TROPHY-50",
+  "name": "RSGB 50 MHz Trophy",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["6M"],
+  "dates": [
+    {
+      "date": "2027-06-19",
+      "start": "1400",
+      "hours": 24
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    },
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"]
+}

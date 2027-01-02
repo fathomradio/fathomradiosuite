@@ -1,0 +1,212 @@
+{
+  "id": "UKEI-DX-SSB",
+  "name": "UK/EI DX Contest, SSB",
+  "rules": "UKEICC rules for 2026",
+  "exchange": ["RS or RST", "serial number, 0 if none", "district code from the UK and Ireland"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["districts"],
+      "name": "UK or Irish district code",
+      "optional": true,
+      "blank": "--"
+    }
+  ],
+  "lists": {
+    "districts": [
+      "AB", "AL", "AN", "AR", "BA", "BB", "BD", "BH", "BL", "BM", "BN", "BR", "BS", "CA",
+      "CB", "CE", "CF", "CH", "CK", "CL", "CM", "CN", "CO", "CR", "CT", "CV", "CW", "DA",
+      "DD", "DE", "DG", "DH", "DL", "DN", "DO", "DR", "DT", "DU", "DW", "DY", "EC", "EH",
+      "EL", "EN", "EX", "FE", "FK", "FY", "GA", "GL", "GS", "GU", "GY", "HA", "HD", "HG",
+      "HP", "HR", "HS", "HU", "HX", "IG", "IM", "IP", "IV", "JE", "KA", "KD", "KE", "KI",
+      "KT", "KW", "KY", "LA", "LD", "LE", "LF", "LH", "LI", "LL", "LN", "LO", "LP", "LS",
+      "LT", "LU", "MA", "ME", "MK", "ML", "MO", "MR", "MT", "NE", "NG", "NL", "NN", "NP",
+      "NK", "NW", "OF", "OL", "OX", "PA", "PE", "PH", "PL", "PO", "PR", "RG", "RH", "RM",
+      "RO", "SA", "SD", "SE", "SG", "SI", "SK", "SL", "SM", "SN", "SO", "SP", "SR", "SS",
+      "ST", "SW", "SY", "TA", "TD", "TF", "TI", "TN", "TQ", "TR", "TS", "TW", "TY", "UB",
+      "WA", "WC", "WD", "WF", "WI", "WL", "WM", "WN", "WR", "WS", "WT", "WV", "WX", "YO",
+      "ZE"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "theirContinents": ["EU"],
+        "bands": ["80M", "40M"],
+        "hours": [
+          {
+            "from": "0100",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "theirContinents": ["EU"],
+        "hours": [
+          {
+            "from": "0100",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "bands": ["80M", "40M"],
+        "hours": [
+          {
+            "from": "0100",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 16
+    },
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "hours": [
+          {
+            "from": "0100",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "theirContinents": ["EU"],
+        "bands": ["80M", "40M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "theirContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "bands": ["80M", "40M"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "myContinents": ["EU"],
+        "bands": ["80M", "40M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "myContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "bands": ["80M", "40M"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["80M", "40M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["80M", "40M"]
+      },
+      "points": 4
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["districts"],
+      "name": "UK or Irish district",
+      "when": {
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-10-23",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2028-09-30",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2029-09-22",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2030-08-31",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

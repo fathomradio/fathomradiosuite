@@ -1,0 +1,90 @@
+{
+  "id": "LZ-DX",
+  "name": "LZ DX Contest",
+  "rules": "LZ DX rules for 2026",
+  "exchange": ["RS or RST", "district from Bulgaria, ITU zone from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["oblasti"],
+      "name": "district or ITU zone",
+      "or": [
+        {
+          "kind": "itu"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "oblasti": [
+      "BU", "BL", "VN", "VT", "VD", "VR", "GA", "DO", "KA", "KD", "LV", "MN", "PA", "PK",
+      "PL", "PD", "RZ", "RS", "SS", "SL", "SM", "SF", "SO", "SZ", "TA", "HA", "SN", "YA"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["LZ"],
+        "theirs": ["LZ"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "theirs": ["LZ"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "other"
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "itu",
+      "per": "band"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["oblasti"],
+      "name": "Bulgarian district",
+      "when": {
+        "theirs": ["LZ"],
+        "not": {
+          "mine": ["LZ"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "mine": ["LZ"]
+      }
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-11-21",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "id": "MINITEST-CW",
+  "name": "Mini-Test CW (Wednesdays)",
+  "rules": "Mini-Test rules, read in December 2026",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "station"
+    }
+  ],
+  "bandSums": true,
+  "serialPerBand": ["ALL"],
+  "dupe": "band",
+  "slotMinutes": 10,
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "counts": [
+    {
+      "bands": ["40M"],
+      "hours": [
+        {
+          "from": "1700",
+          "until": "1800"
+        }
+      ]
+    },
+    {
+      "bands": ["80M"],
+      "hours": [
+        {
+          "from": "1800",
+          "until": "1900"
+        }
+      ]
+    }
+  ],
+  "countsNote": "40 m counts from 1700 to 1759 UTC and 80 m from 1800 to 1859",
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "start": "1700",
+      "hours": 2
+    }
+  ]
+}

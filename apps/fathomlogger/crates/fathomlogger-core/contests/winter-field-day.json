@@ -1,0 +1,119 @@
+{
+  "id": "WFD",
+  "name": "Winter Field Day",
+  "rules": "Winter Field Day 2027 rules, version 3, 4 October 2026",
+  "exchange": [
+    "class",
+    "section"
+  ],
+  "parts": [
+    {
+      "kind": "class",
+      "letters": "HIOM"
+    },
+    {
+      "kind": "section",
+      "also": [
+        "MX",
+        "DX"
+      ]
+    }
+  ],
+  "report": false,
+  "points": {
+    "CW": 2,
+    "PH": 1,
+    "DG": 2
+  },
+  "dupe": "band-mode",
+  "threeModes": true,
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M",
+    "6M",
+    "2M",
+    "1.25M",
+    "70CM",
+    "33CM",
+    "23CM"
+  ],
+  "notModes": [
+    "FT2",
+    "FST4",
+    "FT4",
+    "FT8",
+    "JT4",
+    "JT9",
+    "JT65",
+    "Q65",
+    "MSK144",
+    "WSPR",
+    "FST4W"
+  ],
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "4",
+      "start": "1600",
+      "hours": 30
+    }
+  ],
+  "objectives": [
+    {
+      "name": "Station equipment on alternative power",
+      "value": 1
+    },
+    {
+      "name": "100% on alternative power",
+      "value": 2
+    },
+    {
+      "name": "Away from home",
+      "value": 3
+    },
+    {
+      "name": "Multiple antennas",
+      "value": 1
+    },
+    {
+      "name": "WFD SSTV image sent and received",
+      "value": 2
+    },
+    {
+      "name": "Three contacts on a cross-band repeater",
+      "value": 3
+    },
+    {
+      "name": "Winlink email sent and received",
+      "value": 1
+    },
+    {
+      "name": "WFD bulletin copied",
+      "value": 1
+    },
+    {
+      "name": "Three contacts on each of 6 bands",
+      "value": 6
+    },
+    {
+      "name": "Three contacts on each of 12 bands",
+      "value": 6
+    },
+    {
+      "name": "Multiple modes",
+      "value": 2
+    },
+    {
+      "name": "QRP for the whole event",
+      "value": 4
+    },
+    {
+      "name": "Six continuous hours",
+      "value": 2
+    }
+  ]
+}

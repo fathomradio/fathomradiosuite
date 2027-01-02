@@ -1,0 +1,37 @@
+{
+  "id": "OLD-NEW-YEAR",
+  "name": "Old New Year Contest",
+  "rules": "Old New Year rules for 2027",
+  "exchange": ["RS or RST", "your age plus your years on the air"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "age plus years on the air"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "OL8R", "RG9A", "RA3AN", "RZ3B", "RA3DAD", "R6BH", "R2AA", "UA6CC", "RL4A",
+          "UA4M", "RZ9L", "RZ4W", "RK4W"
+        ]
+      },
+      "perNumber": 2
+    },
+    {
+      "perNumber": 1
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-01-09",
+      "start": "0500",
+      "hours": 4
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "VIDOVDAN",
+  "name": "Vidovdan Contest",
+  "rules": "rules and date for 2024, the latest shown",
+  "exchange": ["RS(T)", "serial number", "Serbian car registration mark, or NY"],
+  "parts": [
+    {
+      "kind": "serial",
+      "optional": true
+    },
+    {
+      "kind": "list",
+      "list": ["marks", "organizer"],
+      "name": "mark"
+    }
+  ],
+  "lists": {
+    "marks": [
+      "AC", "AL", "AR", "BB", "BC", "BE", "BG", "BO", "BP", "BT", "BU", "CA", "CU", "DE",
+      "DJ", "GL", "GM", "IC", "IN", "JA", "KA", "KC", "KG", "KI", "KL", "KM", "KO", "KS",
+      "KV", "KZ", "LB", "LE", "LO", "LU", "NG", "NI", "NP", "NS", "NV", "PA", "PB", "PE",
+      "PG", "PI", "PK", "PN", "PO", "PP", "PR", "PT", "PZ", "RA", "RU", "SA", "SC", "SD",
+      "SE", "SI", "SJ", "SM", "SO", "SP", "ST", "SU", "SV", "TO", "TS", "TT", "UB", "UE",
+      "UR", "VA", "VB", "VC", "VL", "VP", "VR", "VS", "ZA", "ZR", "NY"
+    ],
+    "organizer": ["VD", "VIDOVDAN=VD"]
+  },
+  "points": {
+    "CW": 3,
+    "PH": 2
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["marks"],
+      "name": "mark",
+      "when": {
+        "not": {
+          "sameWord": ["marks"]
+        }
+      }
+    },
+    {
+      "kind": "call",
+      "per": "mode",
+      "name": "organizer",
+      "worth": 3,
+      "when": {
+        "calls": ["YU1ADO"]
+      }
+    }
+  ],
+  "sums": [
+    {
+      "modes": ["CW"]
+    },
+    {
+      "modes": ["PH"]
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2024-06-21",
+      "start": "1730",
+      "hours": 1,
+      "minutes": 30
+    }
+  ]
+}

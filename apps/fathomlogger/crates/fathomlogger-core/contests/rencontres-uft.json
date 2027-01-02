@@ -1,0 +1,99 @@
+{
+  "id": "RENCONTRES-UFT",
+  "name": "UFT Meet (Rencontres UFT)",
+  "rules": "UFT rules for 2026",
+  "exchange": ["RST", "UFT member number or NM"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number", "nm"],
+      "name": "member number or NM"
+    }
+  ],
+  "lists": {
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["F8UFT"]
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "continent": "same",
+        "received": ["nm"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "received": ["nm"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 5
+    },
+    {
+      "points": 10
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "UFT member",
+      "when": {
+        "any": [
+          {
+            "not": {
+              "received": ["nm"]
+            }
+          },
+          {
+            "calls": ["F8UFT"]
+          }
+        ]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "0800",
+        "until": "1500"
+      }
+    },
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1800",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0700"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "1",
+      "start": "0500",
+      "hours": 29
+    }
+  ]
+}

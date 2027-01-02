@@ -1,0 +1,51 @@
+{
+  "id": "DARC-10",
+  "name": "DARC 10-Meter Contest",
+  "rules": "DARC rules for the contest of January 2027",
+  "exchange": ["RS or RST", "serial number", "DOK or NM from Germany"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "word",
+      "name": "DOK or NM",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "nm": ["NM"]
+  },
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "mode"
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["letters"],
+      "name": "DOK",
+      "when": {
+        "theirs": ["DL"],
+        "not": {
+          "received": ["nm"]
+        }
+      }
+    }
+  ],
+  "bands": ["10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 2,
+      "months": [
+        1
+      ],
+      "start": "0900",
+      "hours": 2
+    }
+  ]
+}

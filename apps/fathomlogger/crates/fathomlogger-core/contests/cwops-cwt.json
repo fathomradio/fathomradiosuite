@@ -1,0 +1,48 @@
+{
+  "id": "CWOPS-CWT",
+  "name": "CWops Test (CWT)",
+  "rules": "CWops rules, read in December 2026",
+  "exchange": ["name", "member number, or state, province or country"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "word",
+      "name": "member number, state, province or country"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "station"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "start": "1300",
+      "hours": 1
+    },
+    {
+      "weekday": "wednesday",
+      "start": "1900",
+      "hours": 1
+    },
+    {
+      "weekday": "thursday",
+      "start": "0300",
+      "hours": 1
+    },
+    {
+      "weekday": "thursday",
+      "start": "0700",
+      "hours": 1
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "id": "TRC-DIGI",
+  "name": "TRC Digi Contest",
+  "rules": "TRC rules for 2026",
+  "exchange": ["RS or RST", "serial number, with TRC from members"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "name": "serial number, such as 001 or 001TRC",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "members": ["#TRC"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "sent": ["members"],
+        "received": ["members"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "other"
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "country of a TRC member",
+      "when": {
+        "received": ["members"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "offMinutes": 60,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "2",
+      "start": "0600",
+      "hours": 36
+    }
+  ],
+  "dupe": "band"
+}

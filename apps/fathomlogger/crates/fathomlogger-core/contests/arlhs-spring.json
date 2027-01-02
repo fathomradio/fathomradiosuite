@@ -1,0 +1,31 @@
+{
+  "id": "ARLHS-SPRING-LIGHTS",
+  "name": "Lighthouse Spring Lights QSO Party",
+  "rules": "ARLHS page for 2026",
+  "exchange": ["serial number, if you like", "lighthouse number, state, province or DX"],
+  "parts": [
+    {
+      "kind": "serial",
+      "optional": true
+    },
+    {
+      "kind": "list",
+      "list": ["letters"],
+      "name": "lighthouse number, state, province or DX"
+    }
+  ],
+  "report": false,
+  "pointsPerQso": 0,
+  "bands": [
+    "160M", "80M", "60M", "40M", "20M", "15M", "10M", "6M", "4M", "2M", "1.25M", "70CM",
+    "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM",
+    "1MM"
+  ],
+  "dates": [
+    {
+      "date": "2026-04-02",
+      "start": "0000",
+      "hours": 192
+    }
+  ]
+}

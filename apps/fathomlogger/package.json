@@ -1,0 +1,39 @@
+{
+  "name": "fathomlogger-web",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "workspaces": [
+    ".foundation/packages/theme",
+    ".foundation/packages/ui",
+    ".foundation/packages/map"
+  ],
+  "scripts": {
+    "foundation": "node web/foundation.mjs",
+    "dev": "vite --config web/vite.config.ts",
+    "typecheck": "tsc --noEmit -p web",
+    "lint": "oxlint web",
+    "test": "node --experimental-strip-types --test web/*.test.ts",
+    "build": "vite build --config web/vite.config.ts"
+  },
+  "dependencies": {
+    "@fathom/map": "*",
+    "@fathom/theme": "*",
+    "@fathom/ui": "*",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.4"
+  }
+}

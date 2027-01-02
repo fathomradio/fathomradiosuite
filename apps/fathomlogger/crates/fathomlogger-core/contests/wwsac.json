@@ -1,0 +1,59 @@
+{
+  "id": "WWSAC",
+  "name": "Worldwide Sideband Activity Contest",
+  "rules": "WWSAC rules of 2020, read in December 2026",
+  "exchange": ["RS", "OM, YL, Y (youth) or YYL (youth YL)"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["ages"],
+      "name": "OM, YL, Y or YYL"
+    }
+  ],
+  "lists": {
+    "ages": ["OM", "YL", "Y", "YYL", "YOUTH=Y"],
+    "yl": ["YL"],
+    "youth": ["Y", "YOUTH"],
+    "yyl": ["YYL"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["yyl"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "received": ["youth"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "received": ["yl"]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["PH"],
+  "onlyModes": ["SSB", "USB", "LSB"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "start": "0100",
+      "hours": 1
+    }
+  ]
+}

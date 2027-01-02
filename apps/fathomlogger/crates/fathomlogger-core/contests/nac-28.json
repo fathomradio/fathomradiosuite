@@ -1,0 +1,203 @@
+{
+  "id": "NAC-28",
+  "name": "Nordic Activity Contest, 28 MHz",
+  "rules": "SSA rules for the Nordic Activity Contest, read in December 2026",
+  "exchange": ["RS(T)", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "slot",
+      "bonus": 500,
+      "name": "square"
+    }
+  ],
+  "slotMinutes": 60,
+  "bands": ["10M"],
+  "counts": [
+    {
+      "modes": ["CW"],
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "hours": [
+        {
+          "from": "1800",
+          "until": "1900"
+        }
+      ]
+    },
+    {
+      "modes": ["CW"],
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "hours": [
+        {
+          "from": "1700",
+          "until": "1800"
+        }
+      ]
+    },
+    {
+      "modes": ["PH"],
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "hours": [
+        {
+          "from": "1900",
+          "until": "2000"
+        }
+      ]
+    },
+    {
+      "modes": ["PH"],
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "hours": [
+        {
+          "from": "1800",
+          "until": "1900"
+        }
+      ]
+    },
+    {
+      "modes": ["FM"],
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "hours": [
+        {
+          "from": "2000",
+          "until": "2100"
+        }
+      ]
+    },
+    {
+      "modes": ["FM"],
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "hours": [
+        {
+          "from": "1900",
+          "until": "2000"
+        }
+      ]
+    },
+    {
+      "modes": ["DG", "RY"],
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "hours": [
+        {
+          "from": "2100",
+          "until": "2200"
+        }
+      ]
+    },
+    {
+      "modes": ["DG", "RY"],
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "hours": [
+        {
+          "from": "2000",
+          "until": "2100"
+        }
+      ]
+    }
+  ],
+  "countsNote": "each hour has its own mode: CW, SSB, FM and then digital",
+  "dates": [
+    {
+      "weekday": "thursday",
+      "week": 1,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1800",
+      "hours": 4
+    },
+    {
+      "weekday": "thursday",
+      "week": 1,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

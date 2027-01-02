@@ -1,0 +1,80 @@
+{
+  "id": "REP-PORTUGAL-DAY-HF",
+  "name": "Portugal Day Contest",
+  "rules": "REP rules for 2025 to 2030",
+  "exchange": ["RS or RST", "district or municipality from Portugal, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["distritos"],
+      "name": "district or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "distritos": [
+      "AV", "BJ", "BR", "BG", "CB", "CO", "EV", "FR", "GD", "LR", "LX", "PG", "PT", "SR",
+      "ST", "VC", "VR", "VS", "CAL", "CMB", "FU", "MC", "PS", "PM", "PTS", "RB", "SCM",
+      "STM", "SV", "AH", "CA", "SCG", "VL", "PV", "CV", "HT", "LJF", "LJP", "MD", "SCF",
+      "SRP", "LG", "ND", "PD", "PO", "RG", "FC", "VP"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["CT", "CT3", "CU"],
+        "theirs": ["CT", "CT3", "CU"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "mine": ["CT", "CT3", "CU"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "theirs": ["CT", "CT3", "CU"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "other"
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["distritos"],
+      "name": "Portuguese district",
+      "worth": 5
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

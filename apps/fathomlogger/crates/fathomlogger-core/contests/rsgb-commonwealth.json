@@ -1,0 +1,159 @@
+{
+  "id": "RSGB-COMMONWEALTH",
+  "name": "RSGB Commonwealth Contest",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RST", "serial number", "HQ from headquarters stations"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["hq"],
+      "name": "HQ",
+      "optional": true,
+      "blank": "--"
+    }
+  ],
+  "lists": {
+    "hq": ["HQ"]
+  },
+  "counts": [
+    {
+      "received": ["hq"]
+    },
+    {
+      "theirs": [
+        "3B6", "3B8", "3B9", "3D2", "3D2/r", "3D2/c", "3DA", "4S", "5B", "5H", "5N", "5V",
+        "5W", "5X", "5Z", "6Y", "7P", "7Q", "8P", "8Q", "8R", "9G", "9H", "9J", "9L",
+        "1S", "9M2", "9M6", "9V", "9X", "9Y", "A2", "A3", "AP", "C2", "C5", "C6", "C9",
+        "CY0", "CY9", "E5/n", "E5/s", "E6", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU",
+        "GW", "H40", "H4", "J3", "J6", "J7", "J8", "P2", "S2", "S7", "T2", "T30", "T31",
+        "T32", "T33", "TJ", "TR", "V2", "V3", "V4", "V5", "V8", "VK0H", "VK0M", "VK9C",
+        "VK9L", "VK9M", "VK9N", "VK9W", "VK9X", "VP2E", "VP2M", "VP2V", "VP5", "VP6",
+        "VP6/d", "VP8", "VP8/g", "VP8/s", "VP8/h", "VP8/o", "VP9", "VQ9", "VU", "VU4",
+        "VU7", "YJ", "ZB", "ZC4", "ZD7", "ZD8", "ZD9", "ZF", "ZK3", "ZL7", "ZL8", "ZL9",
+        "ZS8"
+      ],
+      "country": "other",
+      "not": {
+        "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+      }
+    },
+    {
+      "theirs": ["VE", "VK", "ZL", "ZS"],
+      "area": "other"
+    },
+    {
+      "theirs": ["CE9"],
+      "prefixes": ["VP8"]
+    }
+  ],
+  "countsNote": "only Commonwealth call areas other than your own count",
+  "scoring": [
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 5
+    },
+    {
+      "points": 10
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "headquarters station",
+      "when": {
+        "received": ["hq"]
+      },
+      "bonus": 20,
+      "times": 3
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "call area",
+      "when": {
+        "theirs": [
+          "3B6", "3B8", "3B9", "3D2", "3D2/r", "3D2/c", "3DA", "4S", "5B", "5H", "5N",
+          "5V", "5W", "5X", "5Z", "6Y", "7P", "7Q", "8P", "8Q", "8R", "9G", "9H", "9J",
+          "9L", "1S", "9M2", "9M6", "9V", "9X", "9Y", "A2", "A3", "AP", "C2", "C5",
+          "C6", "C9", "CY0", "CY9", "E5/n", "E5/s", "E6", "G", "GD", "GI", "GJ", "GM",
+          "GM/s", "GU", "GW", "H40", "H4", "J3", "J6", "J7", "J8", "P2", "S2", "S7",
+          "T2", "T30", "T31", "T32", "T33", "TJ", "TR", "V2", "V3", "V4", "V5", "V8",
+          "VK0H", "VK0M", "VK9C", "VK9L", "VK9M", "VK9N", "VK9W", "VK9X", "VP2E",
+          "VP2M", "VP2V", "VP5", "VP6", "VP6/d", "VP8", "VP8/g", "VP8/s", "VP8/h",
+          "VP8/o", "VP9", "VQ9", "VU", "VU4", "VU7", "YJ", "ZB", "ZC4", "ZD7", "ZD8",
+          "ZD9", "ZF", "ZK3", "ZL7", "ZL8", "ZL9", "ZS8", "CE9"
+        ],
+        "not": {
+          "received": ["hq"]
+        }
+      },
+      "bonus": 20,
+      "times": 3
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "call area",
+      "when": {
+        "theirs": ["VE"],
+        "prefixes": ["VO"],
+        "not": {
+          "received": ["hq"]
+        }
+      },
+      "bonus": 20,
+      "times": 3
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "call area",
+      "when": {
+        "theirs": ["VE"],
+        "prefixes": ["VY"],
+        "not": {
+          "received": ["hq"]
+        }
+      },
+      "bonus": 20,
+      "times": 3
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "call area",
+      "when": {
+        "theirs": ["VE", "VK", "ZL", "ZS"],
+        "not": {
+          "any": [
+            {
+              "received": ["hq"]
+            },
+            {
+              "prefixes": ["VO", "VY"]
+            }
+          ]
+        }
+      },
+      "bonus": 20,
+      "times": 3
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "offMinutes": 60,
+  "dates": [
+    {
+      "date": "2027-03-13",
+      "start": "1000",
+      "hours": 24
+    }
+  ]
+}

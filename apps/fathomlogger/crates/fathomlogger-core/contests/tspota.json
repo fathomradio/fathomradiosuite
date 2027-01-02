@@ -1,0 +1,136 @@
+{
+  "id": "TSPOTA",
+  "name": "Texas State Parks on the Air",
+  "rules": "TSPOTA rules for 2026, with the dates of 2027",
+  "exchange": ["RS(T)", "park number, state or DX"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "park number, state or DX",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "parks": [
+      "US-13588", "US13588=US-13588", "US-2983", "US2983=US-2983", "US-2984",
+      "US2984=US-2984", "US-2985", "US2985=US-2985", "US-2986", "US2986=US-2986", "US-2987",
+      "US2987=US-2987", "US-2988", "US2988=US-2988", "US-2989", "US2989=US-2989", "US-2990",
+      "US2990=US-2990", "US-2991", "US2991=US-2991", "US-2992", "US2992=US-2992", "US-2993",
+      "US2993=US-2993", "US-2994", "US2994=US-2994", "US-2995", "US2995=US-2995", "US-2996",
+      "US2996=US-2996", "US-2997", "US2997=US-2997", "US-2998", "US2998=US-2998", "US-2999",
+      "US2999=US-2999", "US-3000", "US3000=US-3000", "US-3001", "US3001=US-3001", "US-3002",
+      "US3002=US-3002", "US-3003", "US3003=US-3003", "US-3004", "US3004=US-3004", "US-3005",
+      "US3005=US-3005", "US-3006", "US3006=US-3006", "US-3008", "US3008=US-3008", "US-3009",
+      "US3009=US-3009", "US-3010", "US3010=US-3010", "US-3011", "US3011=US-3011", "US-3012",
+      "US3012=US-3012", "US-3013", "US3013=US-3013", "US-3014", "US3014=US-3014", "US-3015",
+      "US3015=US-3015", "US-3016", "US3016=US-3016", "US-3017", "US3017=US-3017", "US-3018",
+      "US3018=US-3018", "US-3019", "US3019=US-3019", "US-3020", "US3020=US-3020", "US-3021",
+      "US3021=US-3021", "US-3022", "US3022=US-3022", "US-3023", "US3023=US-3023", "US-3024",
+      "US3024=US-3024", "US-3025", "US3025=US-3025", "US-3026", "US3026=US-3026", "US-3027",
+      "US3027=US-3027", "US-3028", "US3028=US-3028", "US-3029", "US3029=US-3029", "US-3030",
+      "US3030=US-3030", "US-3031", "US3031=US-3031", "US-3032", "US3032=US-3032", "US-3033",
+      "US3033=US-3033", "US-3034", "US3034=US-3034", "US-3035", "US3035=US-3035", "US-3036",
+      "US3036=US-3036", "US-3037", "US3037=US-3037", "US-3038", "US3038=US-3038", "US-3039",
+      "US3039=US-3039", "US-3040", "US3040=US-3040", "US-3041", "US3041=US-3041", "US-3042",
+      "US3042=US-3042", "US-3043", "US3043=US-3043", "US-3044", "US3044=US-3044", "US-3045",
+      "US3045=US-3045", "US-3046", "US3046=US-3046", "US-3047", "US3047=US-3047", "US-3048",
+      "US3048=US-3048", "US-3049", "US3049=US-3049", "US-3050", "US3050=US-3050", "US-3051",
+      "US3051=US-3051", "US-3052", "US3052=US-3052", "US-3053", "US3053=US-3053", "US-3054",
+      "US3054=US-3054", "US-3055", "US3055=US-3055", "US-3056", "US3056=US-3056", "US-3057",
+      "US3057=US-3057", "US-3058", "US3058=US-3058", "US-3059", "US3059=US-3059", "US-3060",
+      "US3060=US-3060", "US-3061", "US3061=US-3061", "US-3496", "US3496=US-3496"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["parks"],
+      "name": "park"
+    }
+  ],
+  "dupe": "band-mode",
+  "everyPlace": true,
+  "theirPlace": ["parks"],
+  "cabrilloModes": {
+    "FT8": "F8",
+    "FT4": "F4",
+    "RTTY": "RY",
+    "AM": "AM"
+  },
+  "counts": [
+    {
+      "sent": ["parks"]
+    },
+    {
+      "received": ["parks"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in a Texas state park",
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM", "23CM",
+    "13CM"
+  ],
+  "dates": [
+    {
+      "date": "2027-04-17",
+      "start": "0000",
+      "hours": 48
+    }
+  ],
+  "bonusStations": [
+    {
+      "calls": ["K5LRK"],
+      "points": 5,
+      "per": "contest"
+    }
+  ],
+  "power": [
+    {
+      "name": "QRP, 5 watts, or 10 in SSB",
+      "value": 3,
+      "multiplier": true
+    },
+    {
+      "name": "Low, 150 watts",
+      "value": 2,
+      "multiplier": true
+    },
+    {
+      "name": "High",
+      "value": 1,
+      "multiplier": true
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Texas state park you activated",
+      "value": 1,
+      "most": 80,
+      "multiplier": true
+    },
+    {
+      "name": "More than three parks activated",
+      "value": 50
+    },
+    {
+      "name": "The same activator worked in three parks",
+      "value": 50
+    },
+    {
+      "name": "Photo of the entrance sign with a note",
+      "value": 50
+    }
+  ]
+}

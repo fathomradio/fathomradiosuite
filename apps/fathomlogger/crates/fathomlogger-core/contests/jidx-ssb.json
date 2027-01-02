@@ -1,0 +1,109 @@
+{
+  "id": "JIDX-SSB",
+  "name": "Japan International DX Contest, Phone",
+  "rules": "JIDX rules of October 2026",
+  "exchange": ["RS or RST", "prefecture number from Japan, CQ zone from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["prefectures"],
+      "name": "prefecture or CQ zone",
+      "or": [
+        {
+          "kind": "zone"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "prefectures": [
+      "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14",
+      "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28",
+      "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42",
+      "43", "44", "45", "46", "47", "48", "49", "50", "1=01", "2=02", "3=03", "4=04",
+      "5=05", "6=06", "7=07", "8=08", "9=09"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "bands": ["160M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["80M", "10M"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["JA", "JD/o", "JD/m"],
+      "not": {
+        "theirs": ["JA", "JD/o", "JD/m"]
+      }
+    },
+    {
+      "theirs": ["JA", "JD/o", "JD/m"],
+      "not": {
+        "mine": ["JA", "JD/o", "JD/m"]
+      }
+    }
+  ],
+  "countsNote": "one of the two stations must be in Japan",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["prefectures"],
+      "name": "prefecture",
+      "when": {
+        "theirs": ["JA", "JD/o", "JD/m"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "mine": ["JA", "JD/o", "JD/m"],
+        "atSea": false
+      }
+    },
+    {
+      "kind": "zone",
+      "per": "band",
+      "when": {
+        "mine": ["JA", "JD/o", "JD/m"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    },
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["TWO"],
+      "perHour": 8
+    }
+  ],
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "2",
+      "start": "0700",
+      "hours": 30
+    }
+  ]
+}

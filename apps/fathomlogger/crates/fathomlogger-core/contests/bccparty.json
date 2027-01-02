@@ -1,0 +1,66 @@
+{
+  "id": "BCCPARTY",
+  "name": "Bavarian Contest Club QSO Party",
+  "rules": "Bavarian Contest Club spring and autumn rules for 2026",
+  "exchange": ["RS(T)", "T-shirt size or 000 if missing", "append MEM locally for a BCC member"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["sizes", "missing"],
+      "name": "T-shirt size or 000"
+    },
+    {
+      "kind": "list",
+      "list": ["member"],
+      "name": "MEM for a BCC member",
+      "optional": true,
+      "local": true
+    }
+  ],
+  "lists": {
+    "sizes": ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL"],
+    "missing": ["000"],
+    "member": ["MEM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["DA0BCC"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["sizes"],
+      "name": "T-shirt size"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M"],
+  "modes": ["CW", "PH", "RY"],
+  "onlyModes": ["CW", "SSB", "LSB", "USB", "RTTY"],
+  "dates": [
+    {
+      "date": "2026-03-19",
+      "start": "1900",
+      "hours": 2
+    },
+    {
+      "date": "2026-09-17",
+      "start": "1800",
+      "hours": 2
+    }
+  ]
+}

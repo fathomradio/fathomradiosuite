@@ -1,0 +1,48 @@
+{
+  "id": "HA3NS-SPRINT",
+  "name": "HA3NS Sprint Memorial Contest",
+  "rules": "HA3NS rules for 2026",
+  "exchange": ["RST", "HACWG member number, or NM"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members", "nm"],
+      "name": "member number or NM"
+    }
+  ],
+  "lists": {
+    "members": ["#"],
+    "nm": ["NM"]
+  },
+  "dupe": "band",
+  "counts": [
+    {
+      "bands": ["40M"],
+      "hours": [
+        {
+          "from": "1900",
+          "until": "1930"
+        }
+      ]
+    },
+    {
+      "bands": ["80M"],
+      "hours": [
+        {
+          "from": "1930",
+          "until": "2000"
+        }
+      ]
+    }
+  ],
+  "countsNote": "40 m counts from 1900 to 1929 UTC and 80 m from 1930 to 1959",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2026-06-05",
+      "start": "1900",
+      "hours": 1
+    }
+  ]
+}

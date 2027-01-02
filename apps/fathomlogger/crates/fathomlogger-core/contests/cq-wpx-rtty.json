@@ -1,0 +1,96 @@
+{
+  "id": "CQ-WPX-RTTY",
+  "name": "CQ WPX RTTY Contest",
+  "rules": "CQ WPX RTTY rules for 2026",
+  "exchange": [
+    "RST",
+    "serial number"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "placePoints": {
+    "sameCountry": 1,
+    "sameContinent": 2,
+    "otherContinent": 3
+  },
+  "bandPoints": [
+    {
+      "bands": [
+        "40M",
+        "80M"
+      ],
+      "points": {
+        "sameCountry": 2,
+        "sameContinent": 4,
+        "otherContinent": 6
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "modes": [
+    "RY"
+  ],
+  "offMinutes": 61,
+  "serialPerBand": [
+    "TWO",
+    "UNLIMITED"
+  ],
+  "bandChanges": [
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "ONE"
+      ],
+      "perHour": 10
+    },
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "TWO"
+      ],
+      "perHour": 8
+    }
+  ],
+  "onTime": [
+    {
+      "categories": [
+        "SINGLE-OP"
+      ],
+      "hours": 30
+    },
+    {
+      "categories": [],
+      "overlays": [
+        "CLASSIC"
+      ],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-02-14",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

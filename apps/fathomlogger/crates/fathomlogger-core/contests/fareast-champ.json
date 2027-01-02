@@ -1,0 +1,50 @@
+{
+  "id": "FAREAST-CHAMP",
+  "name": "Eastern Siberia and Far East HF Contest",
+  "rules": "SRR rules for 2026",
+  "exchange": ["RDA district", "serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["rda"],
+      "name": "RDA district"
+    },
+    {
+      "kind": "serial"
+    }
+  ],
+  "lists": {
+    "rda": [
+      "AB#", "AD#", "AL#", "AM#", "AO#", "AR#", "BA#", "BO#", "BR#", "BU#", "CB#", "CK#",
+      "CN#", "CU#", "DA#", "DO#", "EA#", "EV#", "GA#", "HA#", "HE#", "HK#", "HM#", "IN#",
+      "IR#", "IV#", "KA#", "KB#", "KC#", "KE#", "KG#", "KI#", "KK#", "KL#", "KM#", "KN#",
+      "KO#", "KP#", "KR#", "KS#", "KT#", "KU#", "KY#", "LO#", "LP#", "LU#", "MA#", "MD#",
+      "MG#", "MO#", "MR#", "MU#", "NN#", "NO#", "NS#", "NV#", "OB#", "OM#", "OR#", "PE#",
+      "PK#", "PM#", "PS#", "RA#", "RK#", "RO#", "SA#", "SE#", "SL#", "SM#", "SO#", "SP#",
+      "SR#", "ST#", "SV#", "TA#", "TB#", "TL#", "TM#", "TN#", "TO#", "TU#", "TV#", "UD#",
+      "UL#", "UO#", "VG#", "VL#", "VO#", "VR#", "YA#", "YN#", "YR#", "ZK#", "ZP#"
+    ]
+  },
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["rda"],
+      "bonus": 4,
+      "name": "RDA district"
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 30,
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-10-30",
+      "start": "1300",
+      "hours": 2
+    }
+  ]
+}

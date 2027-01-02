@@ -1,0 +1,68 @@
+{
+  "id": "AGB-NEMIGA",
+  "name": "AGB Nemiga Contest",
+  "rules": "Activity Group of Belarus rules, read in 2026",
+  "exchange": ["RS(T)", "serial number, followed by / and membership number for members"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "name": "serial/member or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ],
+      "optional": false
+    }
+  ],
+  "lists": {
+    "members": ["#/#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "AGB member",
+      "when": {
+        "received": ["members"]
+      }
+    }
+  ],
+  "bands": ["80M"],
+  "dupe": "band-mode",
+  "slotMinutes": 15,
+  "onlyModes": ["CW", "SSB", "USB", "LSB"],
+  "dates": [
+    {
+      "weekday": "friday",
+      "week": 3,
+      "months": [
+        9
+      ],
+      "start": "1600",
+      "hours": 1
+    }
+  ]
+}

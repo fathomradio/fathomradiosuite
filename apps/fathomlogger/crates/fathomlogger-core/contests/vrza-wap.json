@@ -1,0 +1,151 @@
+{
+  "id": "VRZA-WAP",
+  "name": "Worked All Provinces of the Netherlands (VRZA WAP)",
+  "rules": "VRZA rules for 2026",
+  "exchange": [
+    "RS(T)",
+    "serial number",
+    "province, or the locator outside the Netherlands"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": [
+        "provinces-nl"
+      ],
+      "name": "province or locator",
+      "or": [
+        {
+          "kind": "grid"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "provinces-nl": [
+      "GR",
+      "FR",
+      "DR",
+      "OV",
+      "GD",
+      "FL",
+      "UT",
+      "NH",
+      "ZH",
+      "ZL",
+      "NB",
+      "LB"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "any": [
+          {
+            "theirs": [
+              "PA"
+            ]
+          },
+          {
+            "prefixes": [
+              "PJ4",
+              "PJ5",
+              "PJ6"
+            ]
+          }
+        ]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": [
+        "provinces-nl"
+      ],
+      "name": "province"
+    },
+    {
+      "kind": "prefix",
+      "per": "band",
+      "name": "PJ4, PJ5 or PJ6",
+      "when": {
+        "prefixes": [
+          "PJ4",
+          "PJ5",
+          "PJ6"
+        ]
+      }
+    },
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "VRZA club station",
+      "when": {
+        "calls": [
+          "PI4VRZ",
+          "PI4CQPA",
+          "PI4ADH",
+          "PI4DHG",
+          "PI4EHV",
+          "PI4HM",
+          "PI4VGZ",
+          "PI4VNL",
+          "PI4AVG",
+          "PI4ZLB",
+          "PI4FLD",
+          "PI4TWN",
+          "PI4GN",
+          "PI4EMN",
+          "PI4VDR",
+          "PI4YSM",
+          "PI4RCB",
+          "PI4EDE",
+          "PI4ZWN"
+        ]
+      }
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 180,
+  "slotStart": "1400",
+  "bands": [
+    "6M",
+    "4M",
+    "2M",
+    "70CM",
+    "33CM",
+    "23CM",
+    "13CM",
+    "9CM",
+    "6CM",
+    "3CM",
+    "1.25CM",
+    "6MM",
+    "4MM",
+    "2.5MM",
+    "2MM",
+    "1MM"
+  ],
+  "modes": [
+    "CW",
+    "PH",
+    "FM"
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "2",
+      "start": "1400",
+      "hours": 6
+    }
+  ]
+}

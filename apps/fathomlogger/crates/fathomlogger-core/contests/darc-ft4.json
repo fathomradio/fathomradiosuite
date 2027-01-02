@@ -1,0 +1,36 @@
+{
+  "id": "DARC-FT4",
+  "name": "DARC FT4 Contest",
+  "rules": "DARC rules for 2026",
+  "exchange": ["report", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["DG"],
+  "onlyModes": ["FT4"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 2,
+      "months": [
+        2,
+        5,
+        8,
+        11
+      ],
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    }
+  ]
+}

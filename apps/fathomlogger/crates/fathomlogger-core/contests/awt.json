@@ -1,0 +1,29 @@
+{
+  "id": "AWT",
+  "name": "A1 Club Weekly Contest (AWT)",
+  "rules": "A1 Club rules of March 2026",
+  "exchange": ["RST", "name"],
+  "parts": [
+    {
+      "kind": "name"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "station"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "start": "1145",
+      "hours": 1,
+      "minutes": 15
+    }
+  ]
+}

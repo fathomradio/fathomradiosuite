@@ -1,0 +1,50 @@
+{
+  "id": "RTTYOPS-WEEKEND",
+  "name": "RTTYops Weekend Sprint",
+  "rules": "RTTYops Weekend Sprint rules published in 2021, read in 2026",
+  "exchange": ["serial number", "name", "locator"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "bonus": 500
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "dupe": "band",
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "weekday": "saturday",
+      "start": "0600",
+      "hours": 6
+    },
+    {
+      "weekday": "sunday",
+      "start": "1200",
+      "hours": 6
+    }
+  ]
+}

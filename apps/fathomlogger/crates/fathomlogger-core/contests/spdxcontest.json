@@ -1,0 +1,79 @@
+{
+  "id": "SPDXContest",
+  "name": "SP DX Contest",
+  "rules": "SP DX rules for 2026",
+  "exchange": ["RS or RST", "province letter from Poland, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["voivodeships"],
+      "name": "province or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "voivodeships": [
+      "B", "C", "D", "F", "G", "J", "K", "L", "M", "O", "P", "R", "S", "U", "W", "Z"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["SP"],
+        "theirContinents": ["EU"]
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["SP"],
+      "not": {
+        "theirs": ["SP"]
+      }
+    },
+    {
+      "theirs": ["SP"],
+      "not": {
+        "mine": ["SP"]
+      }
+    }
+  ],
+  "countsNote": "one of the two stations must be in Poland, and the other outside",
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "mine": ["SP"]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["voivodeships"],
+      "name": "Polish province",
+      "when": {
+        "theirs": ["SP"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "1",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

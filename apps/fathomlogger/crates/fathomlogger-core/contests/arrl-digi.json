@@ -1,0 +1,54 @@
+{
+  "id": "ARRL-DIGI",
+  "name": "ARRL International Digital Contest",
+  "rules": "ARRL rules, version 1.1",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 500,
+        "base": 1,
+        "least": 1,
+        "round": "up"
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M",
+    "6M"
+  ],
+  "modes": [
+    "DG"
+  ],
+  "offMinutes": 61,
+  "onTime": [
+    {
+      "categories": [
+        "SINGLE-OP"
+      ],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "1",
+      "start": "1800",
+      "hours": 30
+    }
+  ]
+}

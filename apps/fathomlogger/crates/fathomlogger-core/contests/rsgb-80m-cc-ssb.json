@@ -1,0 +1,75 @@
+{
+  "id": "RSGB-80M-CC",
+  "name": "RSGB 80 Meter Club Championship, SSB",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RS", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "G6XX", "GC6XX", "GD6XX", "GH6XX", "GI6XX", "GJ6XX", "GM6XX", "GN6XX",
+          "GP6XX", "GS6XX", "GT6XX", "GU6XX", "GW6XX", "GX6XX"
+        ]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+    },
+    {
+      "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in the UK or the Crown Dependencies",
+  "bands": ["80M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-02-01",
+      "start": "2000",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-03-25",
+      "start": "2000",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-04-14",
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-05-10",
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-06-24",
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-07-14",
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    }
+  ]
+}

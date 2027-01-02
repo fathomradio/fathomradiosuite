@@ -1,0 +1,111 @@
+{
+  "id": "PA-QSO-PARTY",
+  "name": "Pennsylvania QSO Party",
+  "rules": "Pennsylvania QSO Party rules for 2026, 20 September",
+  "exchange": ["serial number", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "section",
+          "also": ["DX"]
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Pennsylvania",
+  "lists": {
+    "counties": [
+      "ADA", "ALL", "ARM", "BEA", "BED", "BER", "BLA", "BRA", "BUT", "BUX", "CAR", "CEN",
+      "CHE", "CLA", "CLE", "CLI", "CMB", "COL", "CRA", "CRN", "CUM", "DAU", "DCO", "ELK",
+      "ERI", "FAY", "FOR", "FRA", "FUL", "GRE", "HUN", "INN", "JEF", "JUN", "LAC", "LAN",
+      "LAW", "LEB", "LEH", "LUZ", "LYC", "MCK", "MER", "MGY", "MIF", "MOE", "MTR", "NHA",
+      "NUM", "PER", "PHI", "PIK", "POT", "SCH", "SNY", "SOM", "SUL", "SUS", "TIO", "UNI",
+      "VEN", "WAR", "WAS", "WAY", "WES", "WYO", "YOR"
+    ],
+    "dx": ["DX"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["sections", "dx"],
+      "name": "section",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "report": false,
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "More than 5 watts",
+      "value": 1
+    },
+    {
+      "name": "5 watts or less in a QRP or open category",
+      "value": 2
+    }
+  ],
+  "bonusStations": [
+    {
+      "calls": ["K3ZMC"],
+      "points": 200,
+      "per": "band-mode"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "County a mobile or rover made 10 contacts from",
+      "value": 500,
+      "most": 67
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0400",
+        "until": "1300"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "2",
+      "start": "1600",
+      "hours": 30
+    }
+  ]
+}

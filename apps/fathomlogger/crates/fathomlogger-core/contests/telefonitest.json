@@ -1,0 +1,82 @@
+{
+  "id": "TELEFONITEST",
+  "name": "NRRL Telefonitest",
+  "rules": "NRRL rules, read in December 2026",
+  "exchange": ["RS", "serial number", "car registration district"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["districts"],
+      "name": "car registration district"
+    }
+  ],
+  "lists": {
+    "districts": [
+      "AA", "AE", "AS", "AJ", "AY", "BU", "BE", "CH", "CX", "KJ", "KU", "JV", "KB", "DS",
+      "FT", "HB", "HF", "HK", "HT", "HZ", "JD", "JR", "KZ", "LJ", "LS", "LY", "NH", "NV",
+      "PA", "PD", "PL", "PR", "PX", "RA", "RL", "RZ", "SE", "TF", "TL", "TS", "TV", "UA",
+      "UC", "UF", "UN", "US", "UX", "VB", "VJ", "VT", "VX", "XA", "XD", "XK", "XN", "XR",
+      "XV", "YA", "YF", "YK", "YN", "YT", "YU", "FK", "ZA", "ZH", "ZF", "ZP", "ZS", "ZT",
+      "ZX", "ZZ", "JW", "JX"
+    ]
+  },
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-slot",
+      "list": ["districts"],
+      "name": "district",
+      "when": {
+        "not": {
+          "sameWord": ["districts"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 360,
+  "bands": ["80M", "40M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "theirs": ["LA", "JW", "JX"]
+    }
+  ],
+  "countsNote": "only Norwegian stations count",
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1500",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0700"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0900",
+        "until": "1300"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "3",
+      "start": "1300",
+      "hours": 26
+    }
+  ]
+}

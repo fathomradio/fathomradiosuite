@@ -1,0 +1,137 @@
+{
+  "id": "FL-QSO-PARTY",
+  "name": "Florida QSO Party",
+  "rules": "Florida QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        },
+        {
+          "kind": "list",
+          "list": ["region"],
+          "name": "ITU region"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Florida",
+  "lists": {
+    "counties": [
+      "ALC", "BAK", "BAY", "BRA", "BRE", "BRO", "CAH", "CHA", "CIT", "CLA", "CLM", "CLR",
+      "DAD", "DES", "DIX", "DUV", "ESC", "FLG", "FRA", "GAD", "GIL", "GLA", "GUL", "HAM",
+      "HAR", "HEN", "HER", "HIG", "HIL", "HOL", "IDR", "JAC", "JEF", "LAF", "LAK", "LEE",
+      "LEO", "LEV", "LIB", "MAD", "MAO", "MON", "MRT", "MTE", "NAS", "OKA", "OKE", "ORA",
+      "OSC", "PAL", "PAS", "PIN", "POL", "PUT", "SAN", "SAR", "SEM", "STJ", "STL", "SUM",
+      "SUW", "TAY", "UNI", "VOL", "WAG", "WAK", "WAL"
+    ],
+    "home": [
+      "ALC=FL", "BAK=FL", "BAY=FL", "BRA=FL", "BRE=FL", "BRO=FL", "CAH=FL", "CHA=FL",
+      "CIT=FL", "CLA=FL", "CLM=FL", "CLR=FL", "DAD=FL", "DES=FL", "DIX=FL", "DUV=FL",
+      "ESC=FL", "FLG=FL", "FRA=FL", "GAD=FL", "GIL=FL", "GLA=FL", "GUL=FL", "HAM=FL",
+      "HAR=FL", "HEN=FL", "HER=FL", "HIG=FL", "HIL=FL", "HOL=FL", "IDR=FL", "JAC=FL",
+      "JEF=FL", "LAF=FL", "LAK=FL", "LEE=FL", "LEO=FL", "LEV=FL", "LIB=FL", "MAD=FL",
+      "MAO=FL", "MON=FL", "MRT=FL", "MTE=FL", "NAS=FL", "OKA=FL", "OKE=FL", "ORA=FL",
+      "OSC=FL", "PAL=FL", "PAS=FL", "PIN=FL", "POL=FL", "PUT=FL", "SAN=FL", "SAR=FL",
+      "SEM=FL", "STJ=FL", "STL=FL", "SUM=FL", "SUW=FL", "TAY=FL", "UNI=FL", "VOL=FL",
+      "WAG=FL", "WAK=FL", "WAL=FL"
+    ],
+    "region": ["R1", "R2", "R3"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "provinces", "dc", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "mode",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["region"],
+      "name": "ITU region",
+      "when": {
+        "sent": ["counties"],
+        "atSea": true
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "bands": ["40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "100 watts or more",
+      "value": 1
+    },
+    {
+      "name": "More than 5 and less than 100 watts",
+      "value": 2
+    },
+    {
+      "name": "5 watts or less",
+      "value": 3
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0200",
+        "until": "1200"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "last",
+      "start": "1600",
+      "hours": 30
+    }
+  ]
+}

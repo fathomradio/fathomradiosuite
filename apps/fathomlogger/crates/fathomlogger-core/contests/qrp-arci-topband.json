@@ -1,0 +1,96 @@
+{
+  "id": "QRP-ARCI-TOPBAND",
+  "name": "QRP ARCI Top Band Sprint",
+  "rules": "QRP ARCI rules for 2025",
+  "exchange": ["RS(T)", "state, province or country", "member number, or power with a W"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "member number, or power such as 5W"
+    }
+  ],
+  "lists": {
+    "power": ["#W", "#MW", "#.#W", "#.#MW"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["power"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["power"]
+      },
+      "points": 4
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "mode",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["160M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "CW: more than 5 watts. SSB: more than 10 watts",
+      "value": 1
+    },
+    {
+      "name": "CW: more than 1 watt, up to 5 watts. SSB: more than 2 watts, up to 10 watts",
+      "value": 7
+    },
+    {
+      "name": "CW: more than 250 milliwatts, up to 1 watt. SSB: more than 500 milliwatts, up to 2 watts",
+      "value": 10
+    },
+    {
+      "name": "CW: more than 55 milliwatts, up to 250 milliwatts. SSB: more than 100 milliwatts, up to 500 milliwatts",
+      "value": 15
+    },
+    {
+      "name": "CW: 55 milliwatts or less. SSB: 100 milliwatts or less",
+      "value": 20
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "thursday",
+      "week": 1,
+      "months": [
+        12
+      ],
+      "start": "0000",
+      "hours": 3
+    }
+  ]
+}

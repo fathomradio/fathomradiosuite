@@ -1,0 +1,40 @@
+{
+  "id": "SKCC-K3Y",
+  "name": "SKCC K3Y Anniversary Event",
+  "rules": "SKCC Straight Key Month 2027 user guide",
+  "exchange": ["RST", "QTH", "name", "operator callsign", "SKCC number"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "QTH"
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["callsign"],
+      "name": "operator callsign",
+      "optional": true
+    },
+    {
+      "kind": "word",
+      "name": "SKCC number",
+      "optional": true
+    }
+  ],
+  "pointsPerQso": 0,
+  "dupe": "band",
+  "theirPlace": ["callsign"],
+  "everyPlace": true,
+  "bands": ["160M", "80M", "60M", "40M", "30M", "20M", "17M", "15M", "12M", "10M", "6M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 1,
+      "day": 2,
+      "start": "0000",
+      "hours": 720
+    }
+  ]
+}

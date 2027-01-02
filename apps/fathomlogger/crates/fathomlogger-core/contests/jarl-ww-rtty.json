@@ -1,0 +1,62 @@
+{
+  "id": "JARL-WW-RTTY",
+  "name": "JARL World Wide RTTY Contest",
+  "rules": "JARL rules, read in December 2026",
+  "exchange": ["RST", "age in two figures, or 01"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "age, or 01"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "atSea": false,
+        "not": {
+          "theirs": ["JA", "K", "VE", "VK"]
+        }
+      }
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "call area of JA, W, VE or VK",
+      "when": {
+        "theirs": ["JA", "K", "VE", "VK"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "3",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

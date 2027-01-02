@@ -1,0 +1,32 @@
+{
+  "id": "SKMC",
+  "name": "Silent Key Memorial Contest",
+  "rules": "SKMC rules, read in December 2026",
+  "exchange": ["RST", "call of a silent key"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["letters"],
+      "name": "call of a silent key"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "silent key"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 11,
+      "day": 1,
+      "start": "0600",
+      "hours": 3
+    }
+  ]
+}

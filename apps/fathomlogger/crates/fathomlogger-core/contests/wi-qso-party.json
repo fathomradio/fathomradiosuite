@@ -1,0 +1,114 @@
+{
+  "id": "WI-QSO-PARTY",
+  "name": "Wisconsin QSO Party",
+  "rules": "Wisconsin QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Wisconsin",
+  "lists": {
+    "counties": [
+      "ADA", "ASH", "BAR", "BAY", "BRO", "BUF", "BUR", "CAL", "CHI", "CLA", "COL", "CRA",
+      "DAN", "DOD", "DOO", "DOU", "DUN", "EAU", "FLO", "FON", "FOR", "GRA", "GRE", "GRL",
+      "IOW", "IRO", "JAC", "JEF", "JUN", "KEN", "KEW", "LAC", "LAF", "LAN", "LIN", "MAN",
+      "MAR", "MEN", "MIL", "MON", "MRN", "MRQ", "OCO", "ONE", "OUT", "OZA", "PEP", "PIE",
+      "POL", "POR", "PRI", "RAC", "RIC", "ROC", "RUS", "SAU", "SAW", "SHA", "SHE", "STC",
+      "TAY", "TRE", "VER", "VIL", "WAL", "WAP", "WAS", "WAU", "WIN", "WOO", "WSB", "WSR"
+    ],
+    "home": [
+      "ADA=WI", "ASH=WI", "BAR=WI", "BAY=WI", "BRO=WI", "BUF=WI", "BUR=WI", "CAL=WI",
+      "CHI=WI", "CLA=WI", "COL=WI", "CRA=WI", "DAN=WI", "DOD=WI", "DOO=WI", "DOU=WI",
+      "DUN=WI", "EAU=WI", "FLO=WI", "FON=WI", "FOR=WI", "GRA=WI", "GRE=WI", "GRL=WI",
+      "IOW=WI", "IRO=WI", "JAC=WI", "JEF=WI", "JUN=WI", "KEN=WI", "KEW=WI", "LAC=WI",
+      "LAF=WI", "LAN=WI", "LIN=WI", "MAN=WI", "MAR=WI", "MEN=WI", "MIL=WI", "MON=WI",
+      "MRN=WI", "MRQ=WI", "OCO=WI", "ONE=WI", "OUT=WI", "OZA=WI", "PEP=WI", "PIE=WI",
+      "POL=WI", "POR=WI", "PRI=WI", "RAC=WI", "RIC=WI", "ROC=WI", "RUS=WI", "SAU=WI",
+      "SAW=WI", "SHA=WI", "SHE=WI", "STC=WI", "TAY=WI", "TRE=WI", "VER=WI", "VIL=WI",
+      "WAL=WI", "WAP=WI", "WAS=WI", "WAU=WI", "WIN=WI", "WOO=WI", "WSB=WI", "WSR=WI"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 2
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "notModes": ["FT8", "FT4"],
+  "power": [
+    {
+      "name": "More than 100 watts",
+      "value": 1
+    },
+    {
+      "name": "5 to 100 watts",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "Less than 5 watts",
+      "value": 2
+    }
+  ],
+  "bonusStations": [
+    {
+      "calls": ["W9FK"],
+      "points": 100,
+      "per": "band-mode",
+      "bands": ["160M", "80M", "40M", "20M", "15M", "10M"]
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "County away from home a mobile or portable made 12 contacts from",
+      "value": 500,
+      "most": 72
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-03-14",
+      "start": "1800",
+      "hours": 7
+    }
+  ]
+}

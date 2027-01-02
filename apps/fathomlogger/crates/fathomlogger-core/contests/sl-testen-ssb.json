@@ -1,0 +1,48 @@
+{
+  "id": "SL-TESTEN-SSB",
+  "name": "SL-Testen, SSB",
+  "rules": "FRO rules for 2026",
+  "exchange": ["RS(T)", "serial number", "grid square"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "prefixes": ["SL"]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["PH"],
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "2",
+      "start": "1315",
+      "hours": 1
+    },
+    {
+      "month": 11,
+      "saturday": "2",
+      "start": "1315",
+      "hours": 1
+    }
+  ]
+}

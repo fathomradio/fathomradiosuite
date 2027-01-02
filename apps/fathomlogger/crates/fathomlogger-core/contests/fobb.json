@@ -1,0 +1,52 @@
+{
+  "id": "FOBB",
+  "name": "Flight of the Bumblebees",
+  "rules": "Adventure Radio Society rules, September 2026",
+  "exchange": ["RST", "state, province or country", "Bumblebee number or power"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "Bumblebee number or power"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "when": {
+        "signs": ["BB"]
+      },
+      "worth": 3,
+      "name": "Bumblebee"
+    }
+  ],
+  "leastMultipliers": 3,
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-07-25",
+      "start": "1700",
+      "hours": 4
+    },
+    {
+      "weekday": "sunday",
+      "week": 3,
+      "months": [
+        9
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

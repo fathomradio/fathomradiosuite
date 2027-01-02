@@ -1,0 +1,136 @@
+{
+  "id": "TA-VHF-UHF",
+  "name": "TA VHF/UHF Contest",
+  "rules": "TRAC rules for 2026, date of 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["6M"],
+        "modes": ["CW"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 3,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["6M"],
+        "modes": ["PH"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 2,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["6M"],
+        "modes": ["FM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 1,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["2M"],
+        "modes": ["CW"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 6,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["2M"],
+        "modes": ["PH"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 4,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["2M"],
+        "modes": ["FM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 2,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"],
+        "modes": ["CW"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 9,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"],
+        "modes": ["PH"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 6,
+        "six": true,
+        "round": "nearest"
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"],
+        "modes": ["FM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "times": 3,
+        "six": true,
+        "round": "nearest"
+      }
+    }
+  ],
+  "dupe": "band",
+  "serialPerBand": ["ALL"],
+  "edi": true,
+  "bands": ["6M", "2M", "70CM"],
+  "modes": ["CW", "PH", "FM"],
+  "dates": [
+    {
+      "date": "2027-07-03",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

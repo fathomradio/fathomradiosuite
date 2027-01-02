@@ -1,0 +1,66 @@
+{
+  "id": "RCC-CUP",
+  "name": "RCC Cup",
+  "rules": "RCC Cup rules for 2026",
+  "exchange": ["RS or RST", "RCC and member number, such as RCC23, ITU zone from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "name": "RCC number or ITU zone",
+      "or": [
+        {
+          "kind": "itu"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "members": ["RCC#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["members"],
+      "name": "RCC member"
+    },
+    {
+      "kind": "itu",
+      "per": "band",
+      "when": {
+        "not": {
+          "received": ["members"]
+        }
+      }
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "1",
+      "start": "0300",
+      "hours": 6
+    }
+  ]
+}

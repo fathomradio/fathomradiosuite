@@ -1,0 +1,60 @@
+{
+  "id": "POPOV-CUP-VHF",
+  "name": "Popov Cup, VHF",
+  "rules": "SRR Perm rules for 2026",
+  "exchange": [
+    "RS(T)",
+    "serial number",
+    "locator of six characters"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "least": 4,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 720,
+  "edi": true,
+  "bands": [
+    "2M"
+  ],
+  "modes": [
+    "CW",
+    "PH",
+    "FM"
+  ],
+  "counts": [
+    {
+      "hours": [
+        {
+          "from": "1500",
+          "until": "1800"
+        },
+        {
+          "from": "0200",
+          "until": "0500"
+        }
+      ]
+    }
+  ],
+  "countsNote": "contacts count from 1500 to 1800 UTC on Saturday and from 0200 to 0500 on Sunday",
+  "dates": [
+    {
+      "date": "2026-03-21",
+      "start": "1500",
+      "hours": 14
+    }
+  ]
+}

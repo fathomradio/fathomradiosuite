@@ -1,0 +1,75 @@
+{
+  "id": "WRTC",
+  "name": "World Radiosport Team Championship",
+  "rules": "WRTC UK competition rules v1.12 for 2026",
+  "exchange": ["RS(T)", "ITU zone, society or official"],
+  "parts": [
+    {
+      "kind": "itu",
+      "name": "ITU zone or society",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["letters"]
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "signs": ["MM", "AM"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "any": [
+            {
+              "signs": ["MM", "AM"]
+            },
+            {
+              "received": ["letters"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "HQ or official",
+      "when": {
+        "not": {
+          "signs": ["MM", "AM"]
+        }
+      }
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "onlyModes": ["CW", "SSB", "USB", "LSB"],
+  "dupe": "band-mode",
+  "dates": [
+    {
+      "date": "2026-07-11",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

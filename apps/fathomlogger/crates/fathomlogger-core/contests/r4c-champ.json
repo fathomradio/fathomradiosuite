@@ -1,0 +1,44 @@
+{
+  "id": "R4C-CHAMP",
+  "name": "Saratov Oblast Championship (R4C)",
+  "rules": "SRR Saratov rules for 2026",
+  "exchange": ["RS(T)", "serial number", "RDA district from Saratov Oblast, such as SA06"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["rda"],
+      "name": "RDA district, such as SA06",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "rda": ["SA#"]
+  },
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "station"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["rda"],
+      "name": "RDA district"
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 60,
+  "bands": ["160M", "80M", "40M"],
+  "modes": ["CW", "PH"],
+  "dates": [
+    {
+      "date": "2026-11-20",
+      "start": "1400",
+      "hours": 4
+    }
+  ]
+}

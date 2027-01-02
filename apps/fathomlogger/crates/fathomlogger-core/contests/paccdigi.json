@@ -1,0 +1,72 @@
+{
+  "id": "PACCDIGI",
+  "name": "PACCdigi Contest",
+  "rules": "PACCdigi rules for 2026",
+  "exchange": ["report", "province from the Netherlands, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["provincies"],
+      "name": "province or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "provincies": ["DR", "FL", "FR", "GD", "GR", "LB", "NB", "NH", "OV", "UT", "ZH", "ZL"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "theirs": ["PA"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["provincies"],
+      "name": "Dutch province",
+      "when": {
+        "theirs": ["PA"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY", "DG"],
+  "onlyModes": ["RTTY", "FT8", "FT4"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "offMinutes": 60,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 18
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-04-18",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2027-04-17",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "WRT",
+  "name": "Weekly RTTY Test (WRT)",
+  "rules": "WRT rules of January 2024, read in December 2026",
+  "exchange": ["name", "state, province or country prefix"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "station"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "weekday": "friday",
+      "start": "0145",
+      "minutes": 30
+    }
+  ]
+}

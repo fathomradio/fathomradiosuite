@@ -1,0 +1,85 @@
+{
+  "id": "RSGB-NFD",
+  "name": "RSGB National Field Day, CW",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "portable": true,
+        "theirContinents": ["EU"],
+        "bands": ["160M"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "portable": true,
+        "bands": ["160M"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "myPortable": false
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "theirContinents": ["EU"],
+        "bands": ["160M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["160M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "portable": true,
+        "theirContinents": ["EU"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "portable": true
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "theirContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-06-05",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

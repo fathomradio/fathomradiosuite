@@ -1,0 +1,91 @@
+{
+  "id": "IARU-HF",
+  "name": "IARU HF World Championship",
+  "rules": "ARRL rules, version 1.21",
+  "exchange": [
+    "RS or RST",
+    "ITU zone or society"
+  ],
+  "parts": [
+    {
+      "kind": "itu",
+      "name": "ITU zone or society",
+      "or": [
+        {
+          "kind": "list",
+          "list": [
+            "letters"
+          ]
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "received": [
+          "letters"
+        ]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "exchange": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "itu",
+      "per": "band"
+    },
+    {
+      "kind": "exchange",
+      "per": "band",
+      "name": "society"
+    }
+  ],
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "modes": [
+    "CW",
+    "PH"
+  ],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "ONE"
+      ],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 7,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

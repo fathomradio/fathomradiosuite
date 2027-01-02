@@ -1,0 +1,52 @@
+{
+  "id": "AM-RALLY",
+  "name": "AM Rally",
+  "rules": "AM Rally operating event rules for 2026",
+  "exchange": ["name", "town", "state, Canadian province or country code"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "word"
+    },
+    {
+      "kind": "word"
+    }
+  ],
+  "report": false,
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "dc"],
+      "name": "state or province",
+      "bonus": 1,
+      "when": {
+        "theirs": ["K", "KL", "KH6", "VE"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "bonus": 1,
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "onlyModes": ["AM"],
+  "dates": [
+    {
+      "month": 2,
+      "saturday": "1",
+      "start": "0000",
+      "hours": 55
+    }
+  ]
+}
