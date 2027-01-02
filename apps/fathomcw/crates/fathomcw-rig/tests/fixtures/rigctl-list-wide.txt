@@ -1,0 +1,8 @@
+initrigs4_dummy: _init called
+yaesu: initrigs4_yaesu called
+ Rig #  Mfg                    Model                   Version         Status      Macro
+     1  Hamlib                 Dummy                   20221128.0      Stable      RIG_MODEL_DUMMY
+  9999  Long Maker Name        A Model Name That Runs Past Its Column 20250101.0 Beta RIG_MODEL_LONG
+ 10001  Maker                  Model With  Two Gaps    1.0             New         RIG_MODEL_GAP
+
+Some trailing text that is not a row

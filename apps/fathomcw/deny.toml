@@ -1,0 +1,63 @@
+# License policy for Fathom.
+#
+# The project is GPL-2.0-or-later. A third-party dependency is accepted only
+# when its SPDX expression can be satisfied entirely from the allow list below.
+# Every license there fits a build under version 3 of the GPL. A crate under
+# version 3 alone, or 3 or later, fails the check and needs the maintainer's
+# decision, because it ends the choice of version 2.
+# Dual-licensed crates pass when at least one allowed license applies.
+#
+# Hamlib is LGPL-2.1-or-later and is not a Rust crate. It is loaded at runtime
+# or runs as a separate rigctld. cargo-deny does not see it.
+
+# The optional SoapySDR input is checked too.
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "warn"
+ignore = []
+
+[licenses]
+version = 2
+# An allow-list entry may be unused. That does not fail the check.
+unused-allowed-license = "allow"
+confidence-threshold = 0.8
+exceptions = [
+    { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "target-lexicon" },
+]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    # Unicode data license used by crates such as unicode-ident.
+    "Unicode-3.0",
+    # SPDX renamed the Unicode data license. Accept the current identifier as well
+    # so a permitted Unicode crate is not flagged under its newer name.
+    "Unicode-DFS-2016",
+    # Fit the GPL, version 2 or later.
+    "BSL-1.0",
+    "MPL-2.0",
+    "LGPL-2.1-or-later",
+    "GPL-2.0-or-later",
+]
+
+[licenses.private]
+# The Fathom crates are GPL-2.0-or-later and are not published. Only they skip
+# the list above. Crates from a registry are always checked against it.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/fathomradio/fathom"]

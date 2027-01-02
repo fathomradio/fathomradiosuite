@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FathomCW",
+  "version": "0.1.0",
+  "identifier": "radio.fathom.app",
+  "build": {
+    "frontendDist": "../web/dist",
+    "devUrl": "http://127.0.0.1:43117",
+    "beforeDevCommand": {
+      "script": "npm run dev",
+      "cwd": "../web",
+      "wait": false
+    },
+    "beforeBuildCommand": {
+      "script": "npm run build",
+      "cwd": "../web"
+    }
+  },
+  "app": {
+    "windows": [
+      {
+        "create": false,
+        "title": "FathomCW",
+        "width": 1280,
+        "height": 820,
+        "center": true,
+        "preventOverflow": true,
+        "resizable": true
+      }
+    ],
+    "withGlobalTauri": true,
+    "security": {
+      "csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost blob:",
+      "devCsp": "default-src 'self' ipc: http://ipc.localhost https://ipc.localhost ws://127.0.0.1:43117 blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "app", "dmg", "nsis", "msi"],
+    "category": "Utility",
+    "license": "GPL-3.0-or-later",
+    "resources": { "../LICENSE": "licenses/GPL-2.0.txt", "../NOTICE.md": "licenses/NOTICE.md", "../licenses/GPL-3.0.txt": "licenses/GPL-3.0.txt", "../brand/OFL.txt": "licenses/OFL.txt", "../web/dist/third-party-licenses.txt": "licenses/third-party-licenses.txt" },
+    "shortDescription": "Multi-channel CW (Morse) decoder and skimmer",
+    "icon": [
+      "icons/32x32.png",
+      "icons/64x64.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/Square30x30Logo.png",
+      "icons/Square44x44Logo.png",
+      "icons/Square71x71Logo.png",
+      "icons/Square89x89Logo.png",
+      "icons/Square107x107Logo.png",
+      "icons/Square142x142Logo.png",
+      "icons/Square150x150Logo.png",
+      "icons/Square284x284Logo.png",
+      "icons/Square310x310Logo.png",
+      "icons/StoreLogo.png"
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libhamlib4t64 | libhamlib4",
+          "libasound2t64 | libasound2",
+          "libssl3t64 | libssl3",
+          "libpipewire-0.3-0t64 | libpipewire-0.3-0"
+        ],
+        "recommends": ["libhamlib-utils"],
+        "desktopTemplate": "linux/fathom.desktop"
+      },
+      "rpm": {
+        "depends": ["libhamlib.so.4()(64bit)", "libasound.so.2()(64bit)", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)", "libpipewire-0.3.so.0()(64bit)"],
+        "desktopTemplate": "linux/fathom.desktop"
+      }
+    },
+    "macOS": {
+      "hardenedRuntime": true,
+      "entitlements": "Entitlements.plist",
+      "infoPlist": "Info.plist"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "requireSignedVersion": true
+    }
+  }
+}

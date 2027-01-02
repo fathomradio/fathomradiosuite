@@ -1,0 +1,56 @@
+[package]
+name = "fathom-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Fathom listener: web UI, telnet spots, sound card, and CAT"
+publish = false
+
+[[bin]]
+name = "fathom"
+path = "src/main.rs"
+
+[features]
+# Receivers through SoapySDR. Building with it needs the SoapySDR library.
+soapy = ["fathom-receivers/soapy"]
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+clap = { version = "=4.6.10", features = ["derive", "wrap_help"] }
+fathom-audio = { workspace = true }
+fathom-core = { path = "../fathom-core", features = ["serde", "codecs"] }
+fathomcw-rig = { path = "../fathomcw-rig", features = ["serde"] }
+fathom-telnet = { path = "../fathom-telnet" }
+fathomcw-pskreporter = { path = "../fathomcw-pskreporter" }
+fathomcw-station = { path = "../fathomcw-station" }
+fathomcw-keyer = { path = "../fathomcw-keyer" }
+fathom-pairing = { workspace = true }
+fathom-receivers = { workspace = true, features = ["kiwi"] }
+fathom-rig = { workspace = true }
+fathom-stream = { workspace = true }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+qrcode = { version = "0.14.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.6"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time", "fs", "signal"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+toml = "1.2"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["fs"] }
+tracing = "0.1"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+parking_lot = "0.12"
+serde_ignored = "0.1.14"
+
+[dev-dependencies]
+fathom-client = { workspace = true }
+fathom-ipc = { workspace = true }
+fathom-receivers = { workspace = true, features = ["made-up"] }
+fathom-stationd = { workspace = true }
+futures-util = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+tokio-tungstenite = "0.30"

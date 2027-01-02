@@ -1,0 +1,17 @@
+[package]
+name = "fathomcw-station"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Confirmed CW spots and picked contacts on the suite station bus"
+publish = false
+
+[dependencies]
+fathom-core = { path = "../fathom-core" }
+fathom-client = { workspace = true }
+fathom-ipc = { workspace = true }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+fathom-stationd = { workspace = true }

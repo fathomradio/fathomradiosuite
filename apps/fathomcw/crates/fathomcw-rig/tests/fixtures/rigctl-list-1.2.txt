@@ -1,0 +1,4 @@
+ Rig #  Mfg              Model                   Vers.   Status
+     1  Hamlib           Dummy                   0.5     Beta
+   311  Kenwood          TS-2000                 0.8.2   Beta
+   370  Icom             IC-756PROIII            0.7     Buggy

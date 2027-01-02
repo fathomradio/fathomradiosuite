@@ -1,0 +1,25 @@
+[package]
+name = "fathomcw-rig"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hamlib and generic CAT clients for Fathom"
+publish = false
+
+[dependencies]
+fathom-rig.workspace = true
+log = "0.4"
+serialport = "4.10"
+serde = { version = "1", features = ["derive"], optional = true }
+
+[features]
+serde = ["dep:serde", "fathom-rig/serde"]
+
+[dev-dependencies]
+fathom-core = { path = "../fathom-core" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

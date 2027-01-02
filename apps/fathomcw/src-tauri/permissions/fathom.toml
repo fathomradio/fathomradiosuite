@@ -1,0 +1,70 @@
+[[permission]]
+identifier = "allow-tune-qsy"
+description = "Read and change the CAT radio. FATHOM_CAT overrides the saved link."
+commands.allow = ["tune_qsy", "cat_presets", "cat_ports", "cat_status", "cat_test", "cat_apply"]
+
+[[permission]]
+identifier = "allow-spots"
+description = "The telnet spot port, PSK Reporter, logger contacts, the desktop theme, and the diagnostics view (log lines, counters)."
+commands.allow = [
+  "spot_status",
+  "spot_logger",
+  "spot_set_port",
+  "spot_set_call",
+  "spot_set_tune",
+  "publish_spots",
+  "send_pick",
+  "spot_click",
+  "report_decode_stats",
+  "psk_configure",
+  "psk_status",
+  "log_listen",
+  "log_poll",
+  "system_theme",
+  "diagnostics",
+]
+
+[[permission]]
+identifier = "allow-native-capture"
+description = "List sound cards and read one natively (WASAPI, Core Audio, or a Linux sound server or ALSA card), past the webview's own capture, and decode it on native threads."
+commands.allow = ["native_inputs", "native_capture_start", "native_capture_stop", "native_decode_start", "native_decode_change"]
+
+[[permission]]
+identifier = "allow-rigctld"
+description = "List Hamlib radio models and start, watch and stop a rigctld for the Radio panel. Only Hamlib's rigctld can be started (picked in a native file dialog or found automatically), never a shell or another program."
+commands.allow = ["rig_models", "rigctld_find", "rigctld_choose_program", "rigctld_status", "rigctld_apply", "rigctld_stop"]
+
+[[permission]]
+identifier = "allow-sending"
+description = "Send CW through the station owner on this computer. It starts unarmed, and unarmed it transmits nothing."
+commands.allow = ["send_outputs", "send_key_ports", "send_open", "send_close", "send_arm", "send_text", "send_stop", "send_speed", "send_status"]
+
+[[permission]]
+identifier = "allow-station"
+description = "Choose which radio's station on this computer to use, hear which contest the logger is in, and read the callsign and grid that the operator wrote on its panel."
+commands.allow = ["radios_look", "radios_choose", "station_identity", "contest_view", "contest_show_again", "band_markers", "tell_station", "station_picked", "station_picked_elsewhere"]
+
+[[permission]]
+identifier = "allow-recordings"
+description = "Save a recording of the input as a new file in the download folder, and read the list of recordings that the Fathom apps share. Only sound files on that list can be read."
+commands.allow = ["recording_start", "recording_add", "recording_end", "recordings", "recording_forget", "recording_read"]
+
+[[permission]]
+identifier = "allow-window-picture"
+description = "Take a picture of this window and save it where the operator chooses."
+commands.allow = ["window_picture", "window_picture_save"]
+
+[[permission]]
+identifier = "allow-offline"
+description = "Read and change the switch that keeps the app off the internet."
+commands.allow = ["net_offline", "net_set_offline"]
+
+[[permission]]
+identifier = "allow-open-folder"
+description = "Show this window's settings folder or log folder in the file manager. The page cannot name another folder."
+commands.allow = ["open_folder"]
+
+[[permission]]
+identifier = "allow-updates"
+description = "Ask GitHub for the list of versions, and open the page of one in the browser. Nothing is downloaded or installed."
+commands.allow = ["updates_look", "updates_check", "updates_set", "updates_skip", "updates_get", "updates_install", "updates_open"]

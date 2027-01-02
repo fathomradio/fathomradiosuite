@@ -1,0 +1,216 @@
+name: CI
+
+# Checks run on a push to main, or when started by hand. Pull requests do not
+# run this workflow; contributors run the same checks locally (CONTRIBUTING.md).
+# The macOS and Windows apps are built twice a month and when started by hand,
+# because their machines cost several times as much as Linux.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 1,15 * *"
+  workflow_dispatch:
+
+# A newer push to main takes the place of a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  example-calls:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only fictional example calls
+        run: scripts/check-example-calls.sh
+
+  rust:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev
+      - name: Test
+        run: cargo test --workspace
+      - name: Server binary
+        run: cargo build -p fathom-server --release
+
+  # The browser decoder targets wasm32 on every desktop OS.
+  wasm:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Identify documentation-only pushes
+        id: changes
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Missing history, a multi-commit push outside the checkout or a
+          # comparison error must never suppress a desktop build.
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BEFORE" HEAD -- . \
+               ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+               ':(exclude)AGENTS.md' ':(exclude,glob)docs/**/*.md'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: WASM decoder
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          cargo build -p fathom-wasm --target wasm32-unknown-unknown --release
+          wasm-bindgen --target web --out-dir web/src/pkg \
+            target/wasm32-unknown-unknown/release/fathom_wasm.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decoder-${{ github.run_id }}
+          path: web/src/pkg/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  web:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    needs: wasm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: decoder-${{ github.run_id }}
+          path: web/src/pkg
+      - name: Test the UI
+        working-directory: web
+        run: npm ci && node --experimental-strip-types --test *.test.ts
+      - name: Build the UI
+        working-directory: web
+        run: npm run build
+
+  # Unsigned desktop bundles. These jobs upload build artifacts only; they do
+  # not create a GitHub release, sign, or notarize.
+  desktop:
+    needs: wasm
+    if: needs.wasm.outputs.docs_only != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(github.event_name == 'push'
+          && '[{"os":"ubuntu-24.04","artifact":"linux-x64","bundles":"deb,rpm"}]'
+          || '[{"os":"macos-latest","artifact":"macos-arm64","bundles":"app"},
+          {"os":"windows-latest","artifact":"windows-x64","bundles":"nsis"},
+          {"os":"ubuntu-24.04","artifact":"linux-x64","bundles":"deb,rpm"}]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/foundation
+        with:
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Desktop libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libjack-jackd2-dev libclang-dev \
+            libssl-dev
+      - name: Hamlib (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install hamlib pkg-config
+          echo "LIBRARY_PATH=$(brew --prefix hamlib)/lib" >> "$GITHUB_ENV"
+      - name: Hamlib (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest -Uri https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-w64-4.7.2.zip -OutFile hamlib.zip
+          $want = (Select-String -Path packaging/hamlib/sources.sha256 -Pattern "hamlib-w64-4.7.2.zip").Line.Split(" ")[0]
+          $got = (Get-FileHash hamlib.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "hamlib-w64-4.7.2.zip SHA-256 $got does not match $want" }
+          Expand-Archive hamlib.zip -DestinationPath hamlib
+          $root = "hamlib/hamlib-w64-4.7.2"
+          $def = Join-Path $root "lib/msvc/hamlib.def"
+          "LIBRARY libhamlib-4" | Set-Content -Encoding ascii $def
+          Get-Content (Join-Path $root "lib/msvc/libhamlib-4.def") | Add-Content $def
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          $libOut = Join-Path (Resolve-Path "$root/lib/msvc") "hamlib.lib"
+          cmd /c "call `"$vcvars`" && lib.exe /nologo /DEF:`"$def`" /OUT:`"$libOut`" /MACHINE:X64"
+          $lib = ((Resolve-Path "$root/lib/msvc").Path) -replace '\\','/'
+          Add-Content -Path $env:GITHUB_ENV -Value "RUSTFLAGS=-L native=$lib" -Encoding ascii
+      - uses: actions/download-artifact@v4
+        with:
+          name: decoder-${{ github.run_id }}
+          path: web/src/pkg
+      - name: Web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Tauri bundle
+        working-directory: src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: fathom-${{ matrix.artifact }}
+          path: |
+            src-tauri/target/release/bundle/macos
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 7
+      - name: Installer contains the Hamlib runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $seven = @(
+            "C:\Program Files\7-Zip\7z.exe",
+            "C:\Program Files\7-Zip\7za.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $seven) { throw "7-Zip is not installed; cannot inspect $($installer.FullName)" }
+          $listing = (& $seven l $installer.FullName | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip could not list $($installer.Name)" }
+          foreach ($file in @("libhamlib-4.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll", "libusb-1.0.dll", "rigctld.exe", "COPYING.txt", "COPYING.LIB.txt", "LICENSE.txt", "SOURCE.txt", "libusb-COPYING.txt", "gcc-COPYING3.txt", "gcc-COPYING.RUNTIME.txt", "winpthreads-COPYING.txt")) {
+            if ($listing -notlike "*$file*") { throw "$file is not inside $($installer.Name)" }
+            Write-Host "bundled $file"
+          }
+      - name: Upload Windows Hamlib runtime
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fathom-windows-hamlib-dlls
+          path: hamlib/hamlib-w64-4.7.2/bin/*.dll
+          if-no-files-found: error

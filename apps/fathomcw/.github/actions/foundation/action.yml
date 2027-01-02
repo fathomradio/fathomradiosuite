@@ -1,0 +1,22 @@
+name: Shared foundation
+description: Use a read-only checkout of the pinned suite dependency for Cargo
+inputs:
+  token:
+    description: Read access to fathomradio/fathom
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: fathomradio/fathom
+        ref: 2f4fd97fc8b08f4f9e591948685821805fe3e93b
+        path: .foundation
+        fetch-depth: 0
+        token: ${{ inputs.token }}
+        persist-credentials: false
+    - shell: bash
+      run: |
+        url=$(python3 -c 'from pathlib import Path; print(Path(".foundation").resolve().as_uri(), end="")')
+        git config --global url."$url".insteadOf https://github.com/fathomradio/fathom
+        echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"

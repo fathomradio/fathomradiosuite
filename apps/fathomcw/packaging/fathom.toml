@@ -1,0 +1,97 @@
+# /etc/fathom.toml
+# Every field is optional. A CLI flag overrides the same setting here.
+# `fathom serve` reads this file when it exists, or pass `--config`.
+
+# Browser access: serve the web page, /ws and the HTTP API on `http` below.
+# Off unless set to true; with it off only the telnet spot port is opened.
+browser = false
+http = "0.0.0.0:8787"
+telnet = "0.0.0.0:7300"
+web = "/usr/share/fathom/web"
+call = "N0CALL"
+dial_khz = 7000.0
+pitch_hz = 600.0
+sideband = "auto"
+dial_reference = "auto"
+
+# Sound card. A substring is enough: "USB Audio CODEC".
+audio = true
+# audio_device = "USB Audio CODEC"
+
+# Decoder threads. 0 (the default) is one per core less one.
+# decode_workers = 0
+
+# Minutes of input kept in memory for Copy again on the web page, 0 to 10.
+# keep_minutes = 2
+
+# Leave cat empty until the rig is on the network. The listener still starts.
+# cat = "rigctld:127.0.0.1:4532"
+# cat = "kenwood:127.0.0.1:5001"
+# cat = "hamlib:3073@/dev/ttyUSB0,115200"
+# cat = "flrig:127.0.0.1:12345"
+
+# Let Fathom start and watch rigctld for any Hamlib radio (off by default).
+# With cat unset, CAT then points at it. `fathom rig-models` lists model numbers.
+# start_rigctld = true
+# [send] and [rigctld] must stay at the end of this file (TOML tables run to the next one).
+
+# Required before another machine can QSY or upload. Loopback clients are exempt.
+# api_token = "change-me"
+
+# The page over TLS for phones and tablets you let in with `fathom devices
+# add`, at one private address of this computer. Off unless set. pair_dir must
+# be readable only by the user this service runs as.
+# pair = "192.168.1.20:8788"
+# pair_dir = "/var/lib/fathom/listener"
+
+# grid = "FN31"
+# qth = ""
+# telnet_password = ""
+
+# PSK Reporter: off unless set to true. Needs your call and grid above. Sends
+# your call, grid and antenna plus each confirmed station heard (call,
+# frequency, SNR, time) to pskreporter.info, at most every five minutes.
+# psk_reporter = false
+# antenna = ""
+# master_scp = "/var/lib/fathom/MASTER.SCP"
+# copies = 2
+# master_copies = 1
+# confirm_secs = 600
+# confirm_khz = 0.2
+
+# rtl_tcp = "127.0.0.1:1234"
+# center_hz = 14025000
+# rtl_rate = 240000
+# How much around the center to copy, in kHz: 24 to 192.
+# rtl_width = 24
+
+# I/Q streams on this computer, such as FathomSDR's. One entry for each band.
+# iq_stream = ["127.0.0.1:7312@7030", "127.0.0.1:7312@10110"]
+# A network radio that speaks TCI, and spots on its own display.
+# iq_stream = ["tci://192.168.1.20:40001"]
+# radio_spots = true
+# A receiver on this computer, in a build with SoapySDR.
+# iq_stream = ["soapy://driver=airspy@7030/96"]
+# A KiwiSDR on your network, 12 kHz of it.
+# iq_stream = ["kiwi://192.168.1.9@7030"]
+# The waterfall's lines for another program on this computer or a private
+# network, as UDP datagrams.
+# spectrum_udp = "127.0.0.1:7340"
+
+# CW sent from the page of a device you allowed. Needs `pair` above and
+# fathom-stationd on this computer with transmit allowed.
+# [send]
+# audio_out = "USB Audio CODEC"
+# level = 0.5
+# pitch_hz = 600.0
+# max_tx_s = 60
+# ptt_lead_ms = 100
+# ptt_tail_ms = 150
+
+# [rigctld]
+# model = 3073
+# device = "/dev/ttyUSB0"
+# baud = 115200
+# civaddr = "0x94"
+# extra = ""
+# listen = "127.0.0.1:4532"

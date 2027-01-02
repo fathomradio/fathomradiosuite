@@ -1,0 +1,39 @@
+Hamlib in the Fathom Windows installer
+======================================
+
+The Windows installer ships these files from the official Hamlib 4.7.2
+Windows build (hamlib-w64-4.7.2.zip), unmodified:
+
+  libhamlib-4.dll, libgcc_s_seh-1.dll, libwinpthread-1.dll, libusb-1.0.dll
+  rigctld.exe
+
+Licenses
+  - The Hamlib library (libhamlib-4.dll) is under the GNU Lesser General
+    Public License, version 2.1 or later: COPYING.LIB.txt.
+  - rigctld.exe is under the GNU General Public License, version 2 or later:
+    COPYING.txt.
+  - LICENSE.txt is Hamlib's own summary of both.
+  - libusb-1.0.dll is libusb 1.0.24, under the GNU Lesser General Public
+    License, version 2.1 or later: runtime/libusb-COPYING.txt.
+  - libgcc_s_seh-1.dll is the GCC runtime library, under the GNU General
+    Public License, version 3, with the GCC Runtime Library Exception 3.1:
+    runtime/gcc-COPYING3.txt and runtime/gcc-COPYING.RUNTIME.txt.
+  - libwinpthread-1.dll is the mingw-w64 winpthreads library, under the
+    MIT-style and BSD-style terms in runtime/winpthreads-COPYING.txt.
+
+Fathom (GPL-2.0-or-later) loads the library dynamically and runs rigctld.exe as a
+separate program; neither is changed or linked into Fathom's own code. You
+can replace both with another Hamlib build: put your own DLLs next to
+Fathom.exe, or set the rigctld program in Settings > Radio.
+
+Source code
+  The complete corresponding source for the Hamlib files is Hamlib 4.7.2:
+    https://github.com/Hamlib/Hamlib/releases/download/4.7.2/hamlib-4.7.2.tar.gz
+    https://github.com/Hamlib/Hamlib/tree/4.7.2
+  and for libusb-1.0.dll, libusb 1.0.24:
+    https://github.com/libusb/libusb/releases/download/v1.0.24/libusb-1.0.24.tar.bz2
+  Every Fathom release also carries a copy of both source archives among
+  its release files (attached automatically when the release is published).
+  Their SHA-256 sums are in sources.sha256 in Fathom's source tree.
+
+Hamlib project: https://hamlib.github.io/

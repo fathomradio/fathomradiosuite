@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Join · FathomCW</title>
+    <link rel="stylesheet" href="join.css" />
+    <script src="join.js" defer></script>
+  </head>
+  <body>
+    <h1>FathomCW</h1>
+    <noscript><p>This page needs JavaScript.</p></noscript>
+    <form id="out" hidden>
+      <h2>Add this device</h2>
+      <p>First compare the SHA-256 of the certificate your browser shows for this page with the fingerprint that <code>fathom devices add</code> printed. If they differ, stop: this may not be your listener.</p>
+      <label>Name for this device <input id="name" maxlength="40" autocomplete="off" required /></label>
+      <label>Code <input id="code" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required /></label>
+      <button>Join</button>
+    </form>
+    <section id="waiting" hidden>
+      <h2>Waiting for the operator</h2>
+      <p>Accept this device where <code>fathom devices add</code> runs.</p>
+    </section>
+    <p id="said" role="alert"></p>
+  </body>
+</html>

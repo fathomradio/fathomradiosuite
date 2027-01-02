@@ -1,0 +1,17 @@
+[package]
+name = "fathom-telnet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Fathom's local telnet spot port, shared by the listener and the desktop app"
+publish = false
+
+[dependencies]
+fathom-core = { path = "../fathom-core", features = ["serde"] }
+parking_lot = "0.12"
+socket2 = "0.6"
+tracing = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time"] }
