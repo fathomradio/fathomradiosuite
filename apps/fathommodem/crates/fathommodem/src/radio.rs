@@ -297,7 +297,12 @@ impl RadioArgs {
                 }
                 let lease = station::lease(self.station, Duration::from_secs(self.max_tx_s))
                     .map_err(|e| format!("station at {}: {e}", self.station))?;
-                (Box::new(lease), None)
+                let audio = if self.ptt_data {
+                    station::TxAudio::Data
+                } else {
+                    station::TxAudio::Usual
+                };
+                (Box::new(lease.with_audio(audio)), None)
             }
             PttKind::Rigctld => {
                 if station::is_running(self.station).map_err(|e| e.to_string())? {

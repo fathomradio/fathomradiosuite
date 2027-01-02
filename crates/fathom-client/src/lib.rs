@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 pub use fathom_ipc::{
     identity_of, ApiVersion, CatHealth, ChosenRadio, ClientReport, DecodeNotice, DecoderState,
     LeaseReport, RadioChoices, Session, StationAt, StationIdentity, StationLink, StationReport,
-    SuiteEvent, SuitePeer,
+    SuiteEvent, SuitePeer, TxAudio,
 };
 use fathom_rig::Ptt;
 
@@ -105,6 +105,7 @@ pub struct LeasePtt {
     lease: u64,
     requested: Duration,
     hold: Duration,
+    audio: TxAudio,
 }
 
 impl LeasePtt {
@@ -139,7 +140,16 @@ impl LeasePtt {
             lease,
             requested: hold,
             hold: granted,
+            audio: TxAudio::Usual,
         })
+    }
+
+    /// Take the audio of each transmission from `audio`. A station older than
+    /// API 1.49 keys as usual.
+    #[must_use]
+    pub fn with_audio(mut self, audio: TxAudio) -> Self {
+        self.audio = audio;
+        self
     }
 
     /// Lease number from the grant.
@@ -173,6 +183,17 @@ impl Ptt for LeasePtt {
         }
         let client = self.client.clone();
         let lease = self.lease;
+        // With every key: a renewed lease can be a new one.
+        if on
+            && self.audio != TxAudio::Usual
+            && self.session.peer_api().supports(ApiVersion::TUNING)
+        {
+            self.session.send(&SuiteEvent::PttAudio {
+                client: client.clone(),
+                lease,
+                audio: self.audio,
+            })?;
+        }
         let request = if on {
             SuiteEvent::PttKey {
                 client: client.clone(),

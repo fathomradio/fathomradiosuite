@@ -87,7 +87,11 @@ impl ApiVersion {
     /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
     /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers). 1.38 adds
     /// [`SuiteEvent::StationStop`](crate::SuiteEvent::StationStop). 1.39 adds
-    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.48 adds the
+    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.49 adds
+    /// [`SuiteEvent::TuneRequest`](crate::SuiteEvent::TuneRequest),
+    /// [`SuiteEvent::TuneAnswer`](crate::SuiteEvent::TuneAnswer),
+    /// [`SuiteEvent::PttAudio`](crate::SuiteEvent::PttAudio) and
+    /// [`RigSnapshot::cw_pitch_hz`](crate::RigSnapshot::cw_pitch_hz). 1.48 adds the
     /// mode of a [`MessageRequest`](crate::MessageRequest) and
     /// [`VoiceState::takes_parts`](crate::VoiceState::takes_parts). 1.43
     /// adds [`SuiteEvent::StationSelected`](crate::SuiteEvent::StationSelected)
@@ -99,7 +103,7 @@ impl ApiVersion {
     /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 48,
+        minor: 49,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -211,6 +215,12 @@ impl ApiVersion {
     pub const IDENTITY: Self = Self {
         major: 1,
         minor: 28,
+    };
+
+    /// The first version with tuning requests, the data input and the CW pitch.
+    pub const TUNING: Self = Self {
+        major: 1,
+        minor: 49,
     };
 
     /// The first version that reads and sets the radio's power.
@@ -1099,7 +1109,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.48");
+        assert_eq!(current.to_string(), "1.49");
     }
 
     #[test]

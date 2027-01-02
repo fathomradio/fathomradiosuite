@@ -22,7 +22,7 @@ use fathom_ipc::{
     LookupAnswer, LookupRequest, PowerAnswer, QsoNotice, QsyRequest, RadioExtras, RadioMeters,
     ReleaseReason, RigHub, RigSnapshot, RotatorState, SecondDial, Server, Session, SetupReport,
     SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
-    TrackingStep, VERSION,
+    TrackingStep, TuneAnswer, TuneRequest, TxAudio, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -296,6 +296,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     )?;
     // Whether an unkey reaches a radio. One that is missing may still come.
     let there = Arc::new(AtomicBool::new(false));
+    let data_audio = Arc::new(AtomicBool::new(false));
     let (tx, view) = if config.passive_rx {
         (None, KeyView::detached())
     } else {
@@ -307,6 +308,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             Some(ptt) => ptt,
             None => Box::new(RadioPtt {
                 radio: Arc::clone(&radio),
+                data: Arc::clone(&data_audio),
             }) as Box<dyn Ptt>,
         };
         let ptt = interlocks.guard(ptt, Arc::clone(&there));
@@ -378,6 +380,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 max_key,
                 radio_reason,
                 there,
+                data_audio,
                 cat,
                 clock,
                 grid_told: None,
@@ -480,6 +483,8 @@ struct World {
     radio_reason: String,
     /// An unkey reaches a radio.
     there: Arc<AtomicBool>,
+    /// The holder of the lease sends audio to the radio's data input.
+    data_audio: Arc<AtomicBool>,
     cat: CatTrack,
     /// The clock reference, when one is configured.
     clock: Option<Arc<Mutex<ClockState>>>,
@@ -727,6 +732,11 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                     };
                     if let Some(to) = clients.iter().position(|c| c.serial == serial) {
                         send_one(&mut clients, to, &SuiteEvent::PowerAnswer { answer });
+                    }
+                }
+                Done::Answered(serial, answer) => {
+                    if let Some(to) = clients.iter().position(|c| c.serial == serial) {
+                        send_one(&mut clients, to, &SuiteEvent::TuneAnswer { answer });
                     }
                 }
                 Done::Stepped(outcome) => on_stepped(&mut clients, &mut world, outcome),
@@ -1124,6 +1134,7 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                     // A longer hold on the same lease does not forget a trip.
                     if before != Some(grant.id) {
                         world.trips_at_grant = world.view.trips();
+                        world.data_audio.store(false, Ordering::SeqCst);
                     }
                     clients[index].last_grant = Some(grant.id);
                     broadcast(
@@ -1141,8 +1152,9 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
         SuiteEvent::PttKey { ref client, lease }
         | SuiteEvent::PttUnkey { ref client, lease }
         | SuiteEvent::PttRelease { ref client, lease }
-            if client != &clients[index].id || clients[index].last_grant != Some(lease) =>
-        {
+        | SuiteEvent::PttAudio {
+            ref client, lease, ..
+        } if client != &clients[index].id || clients[index].last_grant != Some(lease) => {
             send_one(
                 clients,
                 index,
@@ -1150,6 +1162,18 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                     text: "lease belongs to another session".into(),
                 },
             );
+        }
+        // For the next key. The one that lasts goes on as it began.
+        SuiteEvent::PttAudio {
+            client,
+            lease,
+            audio,
+        } => {
+            let holds = world.arbiter.authorize(&client, lease, Instant::now());
+            if holds.is_ok() {
+                let data = audio == TxAudio::Data;
+                world.data_audio.store(data, Ordering::SeqCst);
+            }
         }
         SuiteEvent::PttKey { client, lease } => {
             if world.passive || world.tx.is_none() {
@@ -1364,6 +1388,7 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 percent: request.percent,
             }),
         },
+        SuiteEvent::TuneRequest { request } => ask_tune(index, request, clients, world),
         SuiteEvent::LogRequest { request } => ask_log(index, request, clients, world),
         // Only the logger that was asked can answer, and only once.
         SuiteEvent::LookupAnswer { answer } if answer.invalid().is_none() => {
@@ -1860,14 +1885,40 @@ fn make_way(clients: &mut [Client], world: &mut World) {
     broadcast(clients, &SuiteEvent::Fault { text });
 }
 
+/// Tune for an app that gets an answer of its own.
+fn ask_tune(index: usize, request: TuneRequest, clients: &mut [Client], world: &mut World) {
+    if let Some(text) = request.problem() {
+        let text = text.to_string();
+        send_one(clients, index, &SuiteEvent::Fault { text });
+        return;
+    }
+    if let Err(problem) = may_move(world, request.freq_hz) {
+        let answer = TuneAnswer {
+            request_id: request.request_id,
+            problem,
+            ..TuneAnswer::default()
+        };
+        send_one(clients, index, &SuiteEvent::TuneAnswer { answer });
+        return;
+    }
+    taken_over(clients, world);
+    world.worker.send(Job::Tune {
+        asker: clients[index].serial,
+        request,
+    });
+}
+
 /// Note that the radio is about to move, and refuse it while it transmits.
+fn may_move(world: &World, hz: u64) -> Result<(), String> {
+    if world.view.is_keyed() {
+        return Err(TRANSMITS.into());
+    }
+    world.radios.as_ref().map_or(Ok(()), |r| r.moving(hz))
+}
+
+/// Say why the radio may not move now, if so.
 fn refuse_move(index: usize, clients: &mut [Client], world: &World, hz: u64) -> bool {
-    let allowed = if world.view.is_keyed() {
-        Err(TRANSMITS.into())
-    } else {
-        world.radios.as_ref().map_or(Ok(()), |r| r.moving(hz))
-    };
-    let Err(text) = allowed else {
+    let Err(text) = may_move(world, hz) else {
         return false;
     };
     send_one(clients, index, &SuiteEvent::Fault { text });
