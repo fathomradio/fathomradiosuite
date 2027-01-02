@@ -313,9 +313,21 @@ pub fn load_config(explicit: Option<PathBuf>) -> Result<(FileConfig, Option<Path
     };
     let text =
         fs::read_to_string(&path).map_err(|err| format!("config {}: {err}", path.display()))?;
-    let file: FileConfig =
-        toml::from_str(&text).map_err(|err| format!("config {}: {err}", path.display()))?;
+    let (file, unknown) =
+        parse(&text).map_err(|err| format!("config {}: {err}", path.display()))?;
+    for name in unknown {
+        eprintln!("config {}: there is no setting `{name}`", path.display());
+    }
     Ok((file, Some(path)))
+}
+
+/// The settings in `text`, and the names in it that are not settings.
+fn parse(text: &str) -> Result<(FileConfig, Vec<String>), toml::de::Error> {
+    let mut unknown = Vec::new();
+    let file = serde_ignored::deserialize(toml::Deserializer::parse(text)?, |name| {
+        unknown.push(name.to_string().replace(".?", ""));
+    })?;
+    Ok((file, unknown))
 }
 
 pub fn resolve(
@@ -908,6 +920,15 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(text.matches("cat = ").count(), 1, "{text}");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn misspelt_settings_are_named() {
+        let (file, unknown) =
+            parse("dail_khz = 7030\ncall = \"W1AMXY\"\n[rigctld]\nmodel = 1\nboud = 9600").unwrap();
+        assert_eq!(file.call.as_deref(), Some("W1AMXY"));
+        assert_eq!(unknown, ["dail_khz", "rigctld.boud"]);
+        assert!(parse("dial-khz = 7030").unwrap().1.is_empty());
     }
 
     #[test]

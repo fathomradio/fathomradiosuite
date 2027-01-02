@@ -44,6 +44,7 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 parking_lot = "0.12"
+serde_ignored = "0.1.14"
 
 [dev-dependencies]
 fathom-client = { workspace = true }

@@ -25,10 +25,10 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use fathom_core::{
-    copy_recording, format_cluster_spot, format_cluster_spot_now, load_offline,
-    write_wav, Analysis, AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger,
-    DialChoice, DialReference, IqImbalance, MasterList, Monitor, MonitorConfig, QualityUpdate,
-    SampleLayout, Sideband, Spot, Tune,
+    copy_recording, format_cluster_spot, format_cluster_spot_now, load_offline, write_wav,
+    Analysis, AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger, DialChoice,
+    DialReference, IqImbalance, MasterList, Monitor, MonitorConfig, QualityUpdate, SampleLayout,
+    Sideband, Spot, Tune,
 };
 use fathom_server::audio::CaptureEvent;
 use fathom_server::config::{self, ServeOverrides, ServeSettings};
@@ -537,7 +537,26 @@ enum CatTick {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("fathom: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Print a long text. A reader that stops early, such as `head`, ends it.
+fn print_all(text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    match std::io::stdout().write_all(text.as_bytes()) {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        done => done,
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 80 columns suit every terminal, as in the other Fathom programs.
     let matches = Cli::command().max_term_width(80).get_matches();
     let cli = match Cli::from_arg_matches(&matches) {
@@ -618,7 +637,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(parent) = output.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            write_wav(&output, rate, &audio)?;
+            write_wav(&output, rate, &audio)
+                .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
             println!(
                 "wrote {} ({} Hz, {} samples)",
                 output.display(),
@@ -645,7 +665,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             confirm_khz,
             master_scp,
         } => {
-            let file = fathom_core::read_wav(&wav)?;
+            let file = fathom_core::read_wav(&wav)
+                .map_err(|e| format!("cannot read {}: {e}", wav.display()))?;
             let tune = tune_from_flags(pitch_hz, &sideband, &dial_reference, None)?;
             let opts = AnalyzeOptions {
                 dial_khz,
@@ -670,6 +691,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "{:7.1} Hz  {:4.1} WPM  {:4.1} dB  {}",
                     channel.frequency_hz, channel.wpm, channel.snr_db, channel.text
                 );
+            }
+            if analysis.channels.is_empty() {
+                println!("No Morse found.");
             }
             print_judged(&call, &analysis.spots);
         }
@@ -798,13 +822,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let (models, source) =
                 fathomcw_rig::radio_models(rigctld_path.as_deref().unwrap_or(""));
-            println!("# {} models from {source}", models.len());
+            let mut list = format!("# {} models from {source}\n", models.len());
             for row in fathomcw_rig::search_models(&models, search.as_deref().unwrap_or("")) {
-                println!(
-                    "{:>6}  {:<24} {:<26} {}",
+                list += &format!(
+                    "{:>6}  {:<24} {:<26} {}\n",
                     row.id, row.maker, row.model, row.status
                 );
             }
+            print_all(&list)?;
         }
     }
     Ok(())
@@ -2986,7 +3011,9 @@ fn init_log(level: &str, file: Option<&std::path::Path>) {
     use tracing_subscriber::prelude::*;
     let filter = tracing_subscriber::EnvFilter::try_new(level)
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let stderr = tracing_subscriber::fmt::layer();
+    // Colors only where somebody reads along, not in a file.
+    let stderr = tracing_subscriber::fmt::layer()
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()));
     if let Some(path) = file {
         if let Ok(opened) = std::fs::OpenOptions::new()
             .create(true)
