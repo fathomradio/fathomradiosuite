@@ -1,0 +1,24 @@
+[package]
+name = "fathommodem-audio"
+version.workspace = true
+edition.workspace = true
+license = "GPL-2.0-or-later"
+publish = false
+repository.workspace = true
+description = "Sound card capture and playback for the FathomModem modem."
+
+[dependencies]
+fathom-stream = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# ALSA is loaded when a device is opened, so building needs no system
+# audio library.
+libloading = "0.9"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# Core Audio on macOS and WASAPI on Windows, through the suite's shared
+# audio crate.
+fathom-audio = { workspace = true }
+
+[lints]
+workspace = true

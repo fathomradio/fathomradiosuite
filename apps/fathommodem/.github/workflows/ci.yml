@@ -1,0 +1,54 @@
+name: CI
+
+# Checks run on a push to main, or when started by hand.
+# Pull requests do not run this workflow. Run the same commands locally
+# before opening a pull request. See CONTRIBUTING.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to main takes the place of a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: fmt, clippy, test, deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: fathomradio/fathom
+          ref: 55a318f03b6d89a076153a07c760964c9eb4a4cc
+          fetch-depth: 0
+          path: .foundation
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+          persist-credentials: false
+      - name: Use the checked-out foundation for Cargo
+        run: |
+          git config --global url."file://$GITHUB_WORKSPACE/.foundation".insteadOf https://github.com/fathomradio/fathom
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check example callsigns
+        run: python3 scripts/check-example-calls.py
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.22.3 --locked
+      - name: License check
+        run: cargo deny check

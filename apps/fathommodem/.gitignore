@@ -1,0 +1,19 @@
+# Build output
+/target
+**/target
+
+# Checkout of the shared crates
+/.foundation/
+
+# rustfmt backups
+**/*.rs.bk
+
+# Editor and OS files
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Local secrets
+.env
+.env.*

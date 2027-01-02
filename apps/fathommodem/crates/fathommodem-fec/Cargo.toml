@@ -1,0 +1,11 @@
+[package]
+name = "fathommodem-fec"
+version.workspace = true
+edition.workspace = true
+license = "GPL-2.0-or-later"
+publish = false
+repository.workspace = true
+description = "Forward error correction and interleaving for the FathomModem modem."
+
+[lints]
+workspace = true
