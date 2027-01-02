@@ -254,6 +254,7 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
     // differently, so both stay.
     let mut kept: Vec<Detection> = Vec::new();
     let mut kept_act: Vec<Vec<f32>> = Vec::new();
+    let mut keyed: Vec<Keyed> = Vec::new();
     for det in found.iter().cloned() {
         let act = track_activity(stft, det.frequency_hz);
         let ghost = kept
@@ -262,10 +263,12 @@ pub fn detect_signals(stft: &Stft, sensitivity: f32) -> Vec<Detection> {
             .any(|(other, other_act)| weaker_keying_image(other, &det, other_act, &act))
             || kept
                 .iter()
-                .any(|strong| keying_sideband(strong, &det, &p90, stft, noise));
+                .any(|strong| keying_sideband(strong, &det, &p90, stft, noise))
+            || made_by_others(det.frequency_hz, &act, &keyed, stft);
         if ghost {
             continue;
         }
+        keyed.push(Keyed::new(det.frequency_hz, act.clone()));
         kept.push(det);
         kept_act.push(act);
     }
@@ -708,6 +711,131 @@ fn weaker_keying_image(
     }
     // Same on/off pattern when the magnitudes really do follow the carrier.
     ratio < 0.35 && corr >= 0.80
+}
+
+/// A carrier this much weaker than another one (25 dB) can be made by it.
+const PRODUCT_LEVEL: f32 = 0.056;
+/// Seconds that the loud carrier has to be silent for before its silence says
+/// anything about the weak one.
+const PRODUCT_SILENCE_SEC: f32 = 1.5;
+/// Share of the loud carrier's keying that its product sounds in, and how much
+/// less often, as a fraction of that, it may sound in the silence.
+const PRODUCT_WITH: f32 = 0.5;
+const PRODUCT_WITHOUT: f32 = 0.2;
+/// Pauses of the loud carrier to look at. A station beside it may well pause
+/// in one of them too.
+const PRODUCT_PAUSES: u32 = 3;
+/// Distance of a mixing product from where two carriers put it, in hertz.
+const PRODUCT_HZ: f32 = 8.0;
+
+/// A carrier's level frame by frame.
+pub(crate) struct Keyed {
+    frequency_hz: f32,
+    level: f32,
+    act: Vec<f32>,
+}
+
+impl Keyed {
+    fn new(frequency_hz: f32, act: Vec<f32>) -> Self {
+        Self {
+            frequency_hz,
+            level: keyed_level(&act),
+            act,
+        }
+    }
+
+    pub(crate) fn at(stft: &Stft, frequency_hz: f32) -> Self {
+        Self::new(frequency_hz, track_activity(stft, frequency_hz))
+    }
+
+    /// Whether it sounds in frame `k`. None on an edge.
+    fn sounds(&self, k: usize) -> Option<bool> {
+        match self.act.get(k)? {
+            v if *v > self.level * 0.5 => Some(true),
+            v if *v < self.level * 0.05 => Some(false),
+            _ => None,
+        }
+    }
+}
+
+fn keyed_level(act: &[f32]) -> f32 {
+    let mut sorted = act.to_vec();
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let at = sorted.len() * 9 / 10;
+    *sorted.select_nth_unstable_by(at, f32::total_cmp).1
+}
+
+/// The carrier at `frequency_hz` of `stft` sounds whenever a much louder one
+/// does and never without it. It is splatter of that one's keying, or what an
+/// overloaded receiver makes of two stations, which sounds only while both of
+/// them send. A station of its own also keys in the other's pauses.
+pub(crate) fn rides_on_others(stft: &Stft, frequency_hz: f32, others: &[Keyed]) -> bool {
+    made_by_others(
+        frequency_hz,
+        &track_activity(stft, frequency_hz),
+        others,
+        stft,
+    )
+}
+
+fn made_by_others(frequency_hz: f32, act: &[f32], others: &[Keyed], stft: &Stft) -> bool {
+    let own = keyed_level(act);
+    let loud: Vec<&Keyed> = others
+        .iter()
+        .filter(|k| own <= k.level * PRODUCT_LEVEL)
+        .collect();
+    let least = PRODUCT_SILENCE_SEC * stft.sample_rate as f32 / stft.hop as f32;
+    let follows = |keyed: &dyn Fn(usize) -> Option<bool>, least: f32| {
+        let (mut with, mut on, mut without, mut off) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let (mut pauses, mut paused) = (0, false);
+        for (k, v) in act.iter().enumerate() {
+            let heard = f32::from(u8::from(*v > own * 0.35));
+            let state = keyed(k);
+            pauses += u32::from(state == Some(false) && !paused);
+            paused = state == Some(false) || (paused && state.is_none());
+            match state {
+                Some(true) => (with, on) = (with + heard, on + 1.0),
+                Some(false) => (without, off) = (without + heard, off + 1.0),
+                None => {}
+            }
+        }
+        off >= least
+            && on > 0.0
+            && pauses >= PRODUCT_PAUSES
+            && with >= on * PRODUCT_WITH
+            && without / off <= PRODUCT_WITHOUT * with / on
+    };
+    // An overtone is where it has to be, so less silence will do.
+    let overtone = |a: &Keyed| {
+        [2.0, 3.0]
+            .iter()
+            .any(|n| (n * a.frequency_hz - frequency_hz).abs() <= PRODUCT_HZ)
+    };
+    if loud.iter().any(|a| {
+        let least = if overtone(a) { least / 3.0 } else { least };
+        follows(&|k| a.sounds(k), least)
+    }) {
+        return true;
+    }
+    loud.iter().enumerate().any(|(n, a)| {
+        loud.iter().enumerate().any(|(m, b)| {
+            let (f, g) = (a.frequency_hz, b.frequency_hz);
+            n != m
+                && [2.0 * f - g, f + g, f - g]
+                    .iter()
+                    .any(|hz| (hz - frequency_hz).abs() <= PRODUCT_HZ)
+                && follows(
+                    &|k| match (a.sounds(k), b.sounds(k)) {
+                        (Some(true), Some(true)) => Some(true),
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        _ => None,
+                    },
+                    least,
+                )
+        })
+    })
 }
 
 fn activity_correlation(a: &[f32], b: &[f32]) -> f32 {

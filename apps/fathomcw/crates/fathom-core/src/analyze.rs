@@ -4,9 +4,12 @@ use crate::beneath::{beneath, Beneath, CENTRE_HZ};
 use crate::callsign::{base_call, extract_sending_calls, is_one_by_one, is_plausible_callsign};
 use crate::cancel::cancel_carrier;
 use crate::decode::{
-    decode_envelope_at, join_stretched_words, levenshtein, DecodedStream, SpeedRange, TimedChar,
+    decode_envelope_at, join_stretched_words, letter_seconds, levenshtein, DecodedStream,
+    SpeedRange, TimedChar,
 };
-use crate::detect::{detect_signals, spectrogram, stft_iq, stft_real, Spectrogram, Stft};
+use crate::detect::{
+    detect_signals, rides_on_others, spectrogram, stft_iq, stft_real, Keyed, Spectrogram, Stft,
+};
 use crate::envelope::{
     quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
     quadrature_envelope_with,
@@ -171,7 +174,7 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
         let look = carriers.look(idx);
         let audio = beside_loud.map_or(samples, |c| &c.audio[..]);
         let speed = opts.speed_at(det.frequency_hz);
-        let read = best_real(
+        let mut read = best_real(
             audio,
             sample_rate,
             det.frequency_hz,
@@ -179,6 +182,8 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
             &opts.prior,
             speed,
         );
+        let (env, rate) = look.envelope_real(audio, sample_rate, det.frequency_hz, WORD_LEVEL_HZ);
+        leave_out_noise(&mut read.0, &env, rate);
         (read, look.sharp || beside_loud.is_some())
     });
     let mut channels = Vec::new();
@@ -234,7 +239,7 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
         let det = &dets[idx];
         let look = carriers.look(idx);
         let speed = opts.speed_at(det.frequency_hz);
-        let read = best_iq(
+        let mut read = best_iq(
             i,
             q,
             sample_rate,
@@ -243,6 +248,8 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
             &opts.prior,
             speed,
         );
+        let (env, rate) = look.envelope_iq(i, q, sample_rate, det.frequency_hz, WORD_LEVEL_HZ);
+        leave_out_noise(&mut read.0, &env, rate);
         (read, look.sharp)
     });
     let mut channels = Vec::new();
@@ -568,6 +575,7 @@ fn without_splatter(
     dets: &mut Vec<crate::detect::Detection>,
     opts: &AnalyzeOptions,
 ) -> Option<Cleaned> {
+    let whole = stft;
     let carriers = Carriers::measure(stft, dets);
     let over = splatter_over_noise(stft);
     let loud: Vec<(f32, f32)> = carriers
@@ -686,6 +694,13 @@ fn without_splatter(
             dets.push(det);
         }
     }
+    // What is left may still be made by the carriers taken out: clicks that
+    // no subtraction fits, and what an overloaded receiver adds.
+    let loud: Vec<Keyed> = gone.iter().map(|g| Keyed::at(whole, *g)).collect();
+    dets.retain(|det| {
+        let f = det.frequency_hz;
+        !beside(&gone, f) || !rides_on_others(&stft, f, &loud)
+    });
     Some(Cleaned { audio, gone })
 }
 
@@ -917,6 +932,91 @@ fn blank_clicks(audio: &[f32], rate: u32, edges: &[bool]) -> Option<Vec<f32>> {
 /// out the sharp look already takes a 40 dB carrier down far enough.
 const NULL_FROM_HZ: f32 = 60.0;
 const NULL_TO_HZ: f32 = 450.0;
+
+/// Filter that the level of each word is measured through, in hertz.
+const WORD_LEVEL_HZ: f32 = 50.0;
+/// What the letters of receiver noise and key clicks are made of.
+const DITS_ONLY: &str = "EISH5";
+/// Words of noise in a station's pauses are this much weaker than it (9 dB).
+const IN_PAUSE: f32 = 0.35;
+/// A word of a fading station is no more than this much weaker than one
+/// beside it (4 dB).
+const FADED_ALIKE: f32 = 0.63;
+/// Letters with a dah that it takes to say how loud a station is.
+const LETTERS_FOR_LEVEL: usize = 4;
+
+/// Take out the words that receiver noise makes in the pauses of a station.
+///
+/// Noise reads as dits, so only words made of dits and lone letters are looked
+/// at, and only when the station's letters with dahs say how loud it is. Such a
+/// word goes when it is far weaker than those and than the longer words on both
+/// sides of it. Where the last words go, a space is left: the station did
+/// pause there.
+fn leave_out_noise(read: &mut DecodedStream, env: &[f32], rate: f32) {
+    let dits_only = |c: &TimedChar| DITS_ONLY.contains(c.ch) || c.ch == UNKNOWN;
+    let words = || read.chars.split(|c| c.ch == ' ').filter(|w| !w.is_empty());
+    if read.wpm < 5.0 || !words().any(|w| w.iter().all(dits_only)) {
+        return;
+    }
+    let dit = ((1.2 / read.wpm * rate) as usize).max(1);
+    let mut sum = vec![0.0f64; env.len() + 1];
+    for (k, v) in env.iter().enumerate() {
+        sum[k + 1] = sum[k] + f64::from(*v);
+    }
+    // The loudest dit of a character, which is stamped at its end.
+    let level = |c: &TimedChar| {
+        let end = ((c.time_sec * rate) as usize + dit / 2).min(env.len());
+        let length = (letter_seconds(c.ch, read.wpm) * rate) as usize + dit / 2;
+        let from = end.saturating_sub(length);
+        (from + dit..=end)
+            .map(|k| ((sum[k] - sum[k - dit]) / dit as f64) as f32)
+            .fold(0.0f32, f32::max)
+    };
+    let mut keyed: Vec<f32> = read
+        .chars
+        .iter()
+        .filter(|c| c.ch != ' ' && !dits_only(c))
+        .map(level)
+        .collect();
+    if keyed.len() < LETTERS_FOR_LEVEL {
+        return;
+    }
+    keyed.sort_unstable_by(f32::total_cmp);
+    let station = keyed[keyed.len() / 2];
+    // Each word, its level, and whether it is made of dits.
+    let words: Vec<(&[TimedChar], f32, bool)> = words()
+        .map(|w| {
+            let loudest = w.iter().map(level).fold(0.0f32, f32::max);
+            let lone = w.len() == 1 && w[0].ch != 'K';
+            (w, loudest, lone || w.iter().all(dits_only))
+        })
+        .collect();
+    let noise = |k: usize| {
+        let (_, own, dits) = words[k];
+        let beside = |w: Option<&(&[TimedChar], f32, bool)>| {
+            w.is_some_and(|(_, level, _)| own >= level * FADED_ALIKE)
+        };
+        let sent = |w: &&(&[TimedChar], f32, bool)| !w.2 && w.0.len() > 2;
+        dits && own < station * IN_PAUSE
+            && !beside(words[..k].iter().rev().find(sent))
+            && !beside(words[k + 1..].iter().find(sent))
+    };
+    let mut kept: Vec<TimedChar> = Vec::with_capacity(read.chars.len());
+    for (k, (word, _, _)) in words.iter().enumerate() {
+        let gap = word[0].time_sec;
+        if kept.last().is_some_and(|c| c.ch != ' ') {
+            kept.push(TimedChar {
+                ch: ' ',
+                time_sec: gap,
+            });
+        }
+        if !noise(k) {
+            kept.extend_from_slice(word);
+        }
+    }
+    read.chars = kept;
+    read.text = read.chars.iter().map(|c| c.ch).collect();
+}
 
 #[derive(Clone, Copy)]
 struct Look {
@@ -2118,6 +2218,109 @@ mod tests {
             let text = &read.channels[0].text;
             assert!(text.contains(" AND SO ON. THE GAM"), "cut {cut}: {text}");
         }
+    }
+
+    /// An overloaded receiver adds carriers where two loud stations mix. They
+    /// sound only while both send. A weak station among them stays.
+    #[test]
+    fn mixing_products_of_two_loud_stations_are_not_listed() {
+        let station = |text: &str, hz: f32, wpm: f32, snr: f32, seed: u64| {
+            let mut st = Station::new(text, hz, wpm, snr);
+            st.seed = seed;
+            st
+        };
+        let first = "CQ CQ DE W1AMXY W1AMXY K CQ DE W1AMXY W1AMXY K";
+        let second = "TEST K8AXLR K8AXLR TEST TEST K8AXLR K8AXLR TEST";
+        let third = "CQ CQ DE N7AXZR N7AXZR K CQ DE N7AXZR N7AXZR K";
+        let stations = [
+            station(first, 900.0, 24.0, 40.0, 1),
+            station(second, 1_310.0, 28.0, 38.0, 2),
+            station(third, 2_200.0, 22.0, 12.0, 3),
+        ];
+        let mut audio = render_audio(&stations, 8_000, 20.0, 0.002, 5);
+        for x in &mut audio {
+            *x += 0.05 * *x * *x + 0.15 * *x * *x * *x;
+        }
+        let read = analyze_audio(&audio, 8_000, &AnalyzeOptions::default());
+        let heard: Vec<i32> = read
+            .channels
+            .iter()
+            .map(|c| (c.frequency_hz / 10.0).round() as i32 * 10)
+            .collect();
+        assert_eq!(heard, [900, 1_310, 2_200], "{:?}", read.channels);
+    }
+
+    /// Short words made of dits go when they are far below the station, and stay
+    /// when the words beside them have faded as well.
+    #[test]
+    fn words_of_dits_go_only_when_the_station_has_not_faded() {
+        let copy = |faded: f32| {
+            let (rate, wpm) = (200.0f32, 24.0f32);
+            let dit = 1.2 / wpm;
+            let mut env: Vec<f32> = Vec::new();
+            let mut chars = Vec::new();
+            let hold = |env: &mut Vec<f32>, dits: f32, level: f32| {
+                let n = (dits * dit * rate).round() as usize;
+                env.extend(std::iter::repeat_n(level, n));
+            };
+            let words = [
+                ("CQ", 1.0),
+                ("DE", 1.0),
+                ("W1AMXY", 1.0),
+                ("TEST", faded),
+                ("IS", 0.2),
+                ("E", 0.2),
+                ("TEST", faded),
+                ("W1AMXY", 1.0),
+            ];
+            for (word, level) in words {
+                hold(&mut env, 4.0, 0.02);
+                if !chars.is_empty() {
+                    chars.push(TimedChar {
+                        ch: ' ',
+                        time_sec: env.len() as f32 / rate,
+                    });
+                }
+                for ch in word.chars() {
+                    for e in crate::morse::encode_morse(&ch.to_string()).chars() {
+                        hold(&mut env, if e == '-' { 3.0 } else { 1.0 }, level);
+                        hold(&mut env, 1.0, 0.02);
+                    }
+                    chars.push(TimedChar {
+                        ch,
+                        time_sec: env.len() as f32 / rate - dit,
+                    });
+                    hold(&mut env, 2.0, 0.02);
+                }
+            }
+            let mut read = DecodedStream {
+                text: chars.iter().map(|c| c.ch).collect(),
+                wpm,
+                snr_db: 20.0,
+                confidence: 1.0,
+                chars,
+            };
+            leave_out_noise(&mut read, &env, rate);
+            read.text
+        };
+        assert_eq!(copy(1.0), "CQ DE W1AMXY TEST TEST W1AMXY");
+        assert_eq!(copy(0.25), "CQ DE W1AMXY TEST IS E TEST W1AMXY");
+    }
+
+    /// Receiver noise in the pauses between overs does not fill a copy with E's.
+    #[test]
+    fn noise_in_the_pauses_is_not_copied() {
+        let mut words = Vec::new();
+        for seed in 0..4 {
+            let mut st = Station::new("TU W1AMXY TEST", 900.0, 30.0, 14.0);
+            st.start_sec = 0.5;
+            let mut later = Station::new("K8AXLR 5NN 14 TU", 900.0, 30.0, 14.0);
+            later.start_sec = 11.0;
+            let audio = render_audio(&[st, later], 8_000, 18.0, 0.02, 20 + seed);
+            let read = analyze_audio(&audio, 8_000, &AnalyzeOptions::default());
+            words.extend(read.channels.iter().map(|c| c.text.trim().to_string()));
+        }
+        assert_eq!(words, ["TU W1AMXY TEST K8AXLR 5NN 14 TU"; 4]);
     }
 
     /// A practice recording is silent between the elements, and the noise that

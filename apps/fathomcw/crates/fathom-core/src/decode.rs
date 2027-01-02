@@ -666,7 +666,7 @@ fn clear_hole(gaps: &[f32], dit: f32, low: f32, high: f32, ratio: f32) -> Option
 }
 
 /// How long a character lasts at a sending speed, first key-down to last key-up.
-fn letter_seconds(ch: char, wpm: f32) -> f32 {
+pub(crate) fn letter_seconds(ch: char, wpm: f32) -> f32 {
     let code = encode_morse(&ch.to_string());
     let marks: usize = code.chars().map(|e| if e == '-' { 3 } else { 1 }).sum();
     let gaps = code.chars().count().saturating_sub(1);

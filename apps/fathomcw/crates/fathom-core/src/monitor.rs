@@ -1104,9 +1104,11 @@ impl SpeedHold {
 fn call_is_finished(text: &str, call: &str) -> bool {
     let want = crate::callsign::base_call(call);
     let words: Vec<&str> = text.split_whitespace().collect();
+    // A space at the end is a pause that was heard.
+    let open = usize::from(!text.ends_with(' '));
     words
         .iter()
-        .take(words.len().saturating_sub(1))
+        .take(words.len().saturating_sub(open))
         .any(|word| crate::callsign::base_call(word).eq_ignore_ascii_case(want))
 }
 
@@ -1497,6 +1499,8 @@ mod tests {
         assert!(call_is_finished("CQ DE K6AXSS K", "K6AXSS"));
         assert!(call_is_finished("DE K6AXSS/P K", "K6AXSS/P"));
         assert!(!call_is_finished("", "K6AXSS"));
+        // A space at the end is a pause that was heard.
+        assert!(call_is_finished("CQ DE K6AXSS ", "K6AXSS"));
     }
 
     #[test]

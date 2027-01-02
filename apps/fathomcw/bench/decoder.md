@@ -227,6 +227,8 @@ The `hand` row used to show 16% CER and 25% of the calls. Its clip of 10 seconds
 
 A loud, hard-keyed carrier spreads clicks across the passband and can hide or imitate weak stations near it.
 
+- **Noise between overs.** In a station's pauses receiver noise reads as dits. A word of dits, or a lone letter other than K, is left out when it is 9 dB below the station's letters with dahs and 4 dB below the longer words on both sides of it, so a fading station keeps its own. On 90 seconds of two busy contest recordings, heard live, 202 words made only of dits became 68 and the same calls were found.
+- **Overloaded receivers.** A row at least 25 dB below a loud carrier is dropped when it sounds with that carrier and not in its pauses. The same holds for a row where two loud carriers mix, which sounds only while both send. Another station also keys in those pauses, so it stays.
 - **Key-click images.** A carrier tracker keeps the real tone and drops its click images. In the `ghosts` row (one carrier plus nine quieter images) the result is one channel, the call is copied, and there is no false spot. The text keeps some errors (about 40% CER) because the images remain in the audio.
 - **Weak stations beside a loud one.** In a test of a 30 to 50 dB station with weaker CQs 150 to 520 Hz away (24 runs, 45 weaker stations, 48 kHz), 32 of 45 neighbours are spotted with no wrong spots.
   - A clear carrier (four times the band's noise between the loud station's elements) is lifted to the loudest carrier's level before slicing. Noise is not lifted.
