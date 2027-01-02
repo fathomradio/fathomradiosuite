@@ -1439,6 +1439,14 @@ async fn a_tci_radio_is_copied_and_never_tuned_or_keyed() {
     let play =
         |out: &mut dyn FnMut(tungstenite::Message), (i, q): &(Vec<f32>, Vec<f32>), blocks| {
             for (i, q) in i.chunks(1_024).zip(q.chunks(1_024)).take(blocks) {
+                // No faster than this computer decodes: a decoder more than two
+                // seconds behind leaves audio out, and with it a copy.
+                while bands_value(&state)[0]["decoder"]["behindSec"]
+                    .as_f64()
+                    .is_some_and(|behind| behind > 0.5)
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
                 // Another receiver and the audio of this one are not its I/Q.
                 out(tci_block(0, 0, i, q));
                 out(tci_block(1, 1, i, q));
