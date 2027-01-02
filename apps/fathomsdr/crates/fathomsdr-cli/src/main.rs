@@ -135,7 +135,11 @@ fn memory(arg: &str, index: usize) -> Result<(Memory, Option<String>), String> {
         "usb" => Demod::Usb,
         "lsb" => Demod::Lsb,
         "cw" => Demod::Cw { pitch_hz: 600.0 },
-        _ => return Err(invalid()),
+        _ => {
+            return Err(format!(
+                "invalid memory {arg}: {mode} is not am, fm, usb, lsb or cw"
+            ))
+        }
     };
     Ok((
         Memory {
@@ -369,7 +373,9 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
         }
     }
     if memories.is_empty() {
-        return Err("expected at least one memory".into());
+        return Err(
+            "name what to scan as FREQ_HZ:WIDTH_HZ:MODE, or a list of memories with --bank".into(),
+        );
     }
     // With the centre said, the receiver stays there, as in a recording.
     let stays = receiver.iter().any(|(flag, _)| *flag == "--center");

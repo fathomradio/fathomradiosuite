@@ -96,6 +96,8 @@ fn a_station_is_found_and_written_in_stereo() {
 
     for args in [
         vec!["stations", &path("fm.sigmf-meta"), "dab"],
+        // The recording is of another band.
+        vec!["stations", &path("fm.sigmf-meta"), "am"],
         vec![
             "broadcast",
             &path("fm.sigmf-meta"),

@@ -60,8 +60,13 @@ pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
     let wanted = StationScan::samples_wanted(rate);
     let mut found: Vec<FoundStation> = Vec::new();
     let mut searched = 0;
+    // The center of a recording that holds no channel of the band.
+    let mut elsewhere = None;
     let mut search = |samples: Vec<Iq>, center: f64| {
         searched += 1;
+        if !band.channels().any(|hz| (hz - center).abs() < rate / 2.0) {
+            elsewhere = Some(center);
+        }
         let mut scan = StationScan::new(samples, center, rate, band);
         while let Some(station) = scan.step() {
             let Some(station) = station else { continue };
@@ -127,6 +132,13 @@ pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
         return Err(format!(
             "{name_of}: no tuning lasts {} with a known frequency",
             at(wanted as u64, rate)
+        ));
+    }
+    if let (Some(center), true) = (elsewhere, found.is_empty()) {
+        return Err(format!(
+            "{name_of}: nothing of this band is in it. It holds {:.3} to {:.3} MHz",
+            (center - rate / 2.0) / 1e6,
+            (center + rate / 2.0) / 1e6
         ));
     }
     found.sort_by(|a, b| a.hz.total_cmp(&b.hz));

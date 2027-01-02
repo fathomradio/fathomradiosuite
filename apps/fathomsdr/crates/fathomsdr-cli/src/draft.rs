@@ -49,7 +49,12 @@ pub fn draft(meta: &str, rest: &[String]) -> Result<(), String> {
     }
     let (hz, mode) = tuned
         .split_once(':')
-        .and_then(|(hz, mode)| Some((hz.parse::<u64>().ok()?, adif_mode(mode)?)))
+        .and_then(|(hz, mode)| {
+            Some((
+                hz.parse::<u64>().ok()?,
+                adif_mode(&mode.to_ascii_lowercase())?,
+            ))
+        })
         .ok_or("draft takes FREQ_HZ:MODE, with am, fm, usb, lsb or cw")?;
     let (recording, _) = open_recording(meta, None)?;
     let utc_ms = place(&recording, at_s, hz)?;
@@ -124,7 +129,7 @@ fn offer(addr: SocketAddr, request: DraftRequest) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let mut session = match link {
         StationLink::Live(session) => session,
-        StationLink::Standalone { reason } => return Err(format!("no draft was sent: {reason}")),
+        StationLink::Standalone { reason } => return Err(format!("no draft was sent: no Fathom Station answers ({reason})")),
     };
     if !has_logger(&mut session)? {
         return Err("no draft was sent: FathomLogger is not connected to the station".into());
