@@ -140,8 +140,6 @@ fn target(app: &AppHandle) -> Option<String> {
     let package = match bundle_type()? {
         BundleType::Deb => "deb",
         BundleType::Rpm => "rpm",
-        // One that was unpacked has no file to replace.
-        BundleType::AppImage if std::env::var_os("APPIMAGE").is_some() => "appimage",
         BundleType::Nsis => "nsis",
         BundleType::Msi => "msi",
         BundleType::App => "app",

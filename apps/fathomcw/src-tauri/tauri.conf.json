@@ -36,7 +36,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["deb", "rpm", "app", "dmg", "nsis", "msi"],
     "category": "Utility",
     "license": "GPL-3.0-or-later",
     "resources": { "../LICENSE": "licenses/GPL-2.0.txt", "../NOTICE.md": "licenses/NOTICE.md", "../licenses/GPL-3.0.txt": "licenses/GPL-3.0.txt", "../brand/OFL.txt": "licenses/OFL.txt", "../web/dist/third-party-licenses.txt": "licenses/third-party-licenses.txt" },
