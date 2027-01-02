@@ -725,7 +725,10 @@ fn a_dropped_session_stays_until_it_is_discarded() {
     let mut near = Client::new(server.ports()[0].native);
     near.send(b"{\"op\":\"connect\",\"to\":\"K1AMXT\",\"resumable\":true,\"text\":\"CQ FN31\"}\n");
     near.until_text("\"event\":\"delivered\"");
-    near.send(b"{\"op\":\"abort\"}\n{\"op\":\"saved\"}\n");
+    // The station gives its callsign once more, and keeps it until then.
+    near.send(b"{\"op\":\"abort\"}\n");
+    near.until_text("\"event\":\"identified\"");
+    near.send(b"{\"op\":\"saved\"}\n");
     near.until_text("\"peer\":\"K1AMXT\",\"sent\":7,\"received\":0,\"waiting\":0}]");
     // Another callsign has its own sessions, and the first one's wait.
     near.send(b"{\"op\":\"mycall\",\"call\":\"K1ABC\"}\n{\"op\":\"saved\",\"id\":1}\n");
